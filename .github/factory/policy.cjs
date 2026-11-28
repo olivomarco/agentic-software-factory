@@ -54,19 +54,23 @@ const HOLD_LABELS = ["hold", "needs-human"];
 // files: [{ filename, previous_filename?, additions, deletions }], labels: [string],
 // door: the author's Merge Danger door ("one-way" / "two-way" / null). The door
 // can only raise the risk: a two-way door never lowers it.
+// keys: the rules that fired which data may loosen (gate calibration in
+// retro-trigger.cjs); labels, doors and retro limits are never loosened.
 function classifyRisk({ files, labels = [], door = null, limits = LIMITS }) {
   const reasons = [];
+  const keys = [];
   const lines = files.reduce((sum, f) => sum + (f.additions || 0) + (f.deletions || 0), 0);
-  if (lines > limits.maxLines) reasons.push(`${lines} changed lines (limit ${limits.maxLines})`);
-  if (files.length > limits.maxFiles) reasons.push(`${files.length} files (limit ${limits.maxFiles})`);
+  if (lines > limits.maxLines) reasons.push(`${lines} changed lines (limit ${limits.maxLines})`), keys.push("size:lines");
+  if (files.length > limits.maxFiles) reasons.push(`${files.length} files (limit ${limits.maxFiles})`), keys.push("size:files");
   const paths = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
   const sensitive = [...new Set(paths.filter((p) => SENSITIVE.some((re) => re.test(p))))];
   if (sensitive.length) reasons.push(`sensitive paths: ${sensitive.join(", ")}`);
+  for (const re of SENSITIVE) if (paths.some((p) => re.test(p))) keys.push(`path:${re.source.replace(/^\^|\$$|\\/g, "")}`);
   for (const l of HOLD_LABELS) if (labels.includes(l)) reasons.push(`\`${l}\` label`);
   const outside = labels.includes(RETRO_LABEL) ? [...new Set(retroOutsideAutonomy(paths))] : [];
   if (outside.length) reasons.push(`retro change outside checks and docs/agents: ${outside.join(", ")}`);
   if (door === "one-way") reasons.push("author marked it a one-way door");
-  return { risk: reasons.length ? "high" : "low", reasons, lines };
+  return { risk: reasons.length ? "high" : "low", reasons, lines, keys };
 }
 
 // Issue numbers a PR body closes: "Fixes #12", "closes: #3", "Resolves owner/repo#4" (same repo only).
@@ -504,10 +508,11 @@ function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0 }) {
 const entryOf = (ledger, key) => ((ledger.keys ||= {})[key] ||= { hits: [] });
 
 // Adds this PR's hits, dropping hits outside the window and keeping the last few.
-function recordHits(ledger, keys, { pr, at, now = Date.now(), limits = RETRO_LIMITS }) {
+// clean (gate keys only): a human approved the held PR without changes.
+function recordHits(ledger, keys, { pr, at, clean, now = Date.now(), limits = RETRO_LIMITS }) {
   for (const key of keys) {
     const e = entryOf(ledger, key);
-    e.hits = [...e.hits.filter((h) => h.pr !== pr), { pr, at }]
+    e.hits = [...e.hits.filter((h) => h.pr !== pr), { pr, at, ...(clean !== undefined && { clean }) }]
       .filter((h) => now - Date.parse(h.at) < limits.windowMs)
       .slice(-limits.maxHits);
   }
@@ -527,6 +532,37 @@ function dueRetros(ledger, keys, { now = Date.now(), limits = RETRO_LIMITS } = {
     due.push({ key, mode: e.fix ? "recurrence" : "propose", prs: hits.map((h) => h.pr), ...(e.fix && { fix: e.fix.pr }) });
   }
   return due.slice(0, limits.maxDue);
+}
+
+// Gate calibration: a risk rule humans nearly always approve unchanged costs
+// review time for nothing, so a retro proposes loosening it (a human merges).
+const GATE_LIMITS = { windowMs: 90 * DAY_MS, maxHits: 20, minSamples: 10, cleanRate: 0.9, proposalMs: 14 * DAY_MS };
+const gateKey = (key) => `gate:${key}`;
+
+function dueGateReviews(ledger, keys, { now = Date.now(), limits = GATE_LIMITS } = {}) {
+  const due = [];
+  for (const key of keys) {
+    const e = ledger.keys?.[key];
+    if (!e || (e.proposedAt && now - Date.parse(e.proposedAt) < limits.proposalMs)) continue;
+    const since = Math.max(Date.parse(e.fix?.at || 0), Date.parse(e.rejectedAt || 0));
+    const hits = e.hits.filter((h) => Date.parse(h.at) > since);
+    const clean = hits.filter((h) => h.clean).length;
+    if (hits.length < limits.minSamples || clean / hits.length < limits.cleanRate) continue;
+    due.push({ key, mode: "loosen", prs: hits.map((h) => h.pr), clean, total: hits.length });
+  }
+  return due;
+}
+
+// After a PR was held (heldAt), did a human change the outcome? Any human
+// change request, inline comment, @copilot request or non-merge commit says yes.
+// Bots and Copilot (agent and reviewer) do not count.
+function approvedUnchanged({ heldAt, reviews = [], reviewComments = [], comments = [], commits = [] }) {
+  const human = (u) => u && u.type !== "Bot" && !/copilot/i.test(u.login || "");
+  const after = (t) => Date.parse(t) > Date.parse(heldAt);
+  if (reviews.some((r) => human(r.user) && r.state === "CHANGES_REQUESTED")) return false;
+  if (reviewComments.some((c) => human(c.user) && after(c.created_at))) return false;
+  if (comments.some((c) => human(c.user) && after(c.created_at) && /@copilot\b/i.test(c.body || ""))) return false;
+  return !commits.some((c) => (c.parents || []).length < 2 && human(c.author) && after(c.commit?.committer?.date));
 }
 
 function markProposed(ledger, keys, now = Date.now()) {
@@ -657,6 +693,10 @@ module.exports = {
   recordRetroOutcome,
   retroMarker,
   parseRetroKey,
+  GATE_LIMITS,
+  gateKey,
+  dueGateReviews,
+  approvedUnchanged,
   ATTENTION_LABELS,
   alertMarker,
   alertDue,

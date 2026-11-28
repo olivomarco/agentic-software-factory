@@ -1,8 +1,9 @@
 name: Retro trigger
 
-# The risk gate dispatches this when a PR merges, or when a retro PR closes.
-# It keeps the friction ledger (factory-retro branch) and starts the retro
-# workflow only for friction that repeats (.github/factory/retro-trigger.cjs).
+# The risk gate dispatches this when a PR merges, or when a retro or risk:high
+# PR closes. It keeps the ledger (factory-retro branch) and starts the retro
+# workflow only for friction that repeats or a gate rule humans approve
+# unchanged (.github/factory/retro-trigger.cjs).
 # Deterministic: no model.
 on:
   workflow_dispatch:

@@ -366,7 +366,9 @@ module.exports = async ({ github, context, core }) => {
   // factory/spec-* branch cannot reach, so it is dispatched on the default branch.
   if (context.eventName === "pull_request_target" && context.payload.action === "closed") {
     const closed = context.payload.pull_request;
-    if (closed.merged || closed.labels.some((l) => l.name === RETRO_LABEL)) await startRetroTrigger(closed.number);
+    // Merged PRs feed the retro; closed retro PRs record their outcome; closed
+    // high-risk PRs are a sample for gate calibration.
+    if (closed.merged || closed.labels.some((l) => [RETRO_LABEL, "risk:high"].includes(l.name))) await startRetroTrigger(closed.number);
     if (!closed.merged) return;
     await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
     return core.info(`#${context.payload.pull_request.number} merged: dispatcher and retro trigger started`);
