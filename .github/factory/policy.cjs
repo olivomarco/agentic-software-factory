@@ -454,6 +454,7 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
   const sessions = runsAt("dynamic/copilot-swe-agent/");
   const hours = merged.map((p) => (Date.parse(p.merged_at) - Date.parse(p.created_at)) / 3600000);
   const touched = merged.filter((p) => (p.labels || []).some((l) => HUMAN_TOUCH_LABELS.includes(l))).length;
+  const retro = prs.filter((p) => (p.labels || []).includes(RETRO_LABEL));
   return {
     opened: agent.filter((p) => inWindow(p.created_at)).length,
     merged: merged.length,
@@ -470,7 +471,22 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
     failedSessions: sessions.filter((r) => r.conclusion && !["success", "skipped"].includes(r.conclusion)).length,
     reviews: runsAt("dynamic/agents/copilot-pull-request-reviewer").length,
     reverts: commits.filter((c) => inWindow(c.date) && /^Revert\b/.test(c.message || "")).length,
+    retroOpened: retro.filter((p) => inWindow(p.created_at)).length,
+    retroMerged: retro.filter((p) => inWindow(p.merged_at)).length,
+    retroRejected: retro.filter((p) => !p.merged_at && inWindow(p.closed_at)).length,
   };
+}
+
+// Retro trigger (retro-trigger.yml): why a merged agent PR is worth a retro.
+// Empty for a smooth run, which has little to teach.
+const RETRO_LABEL = "retro";
+function retroReasons({ fixRounds = 0, retries = 0, failedRuns = 0, labels = [] }) {
+  const reasons = [];
+  if (fixRounds) reasons.push(`${fixRounds} review fix round(s)`);
+  if (retries) reasons.push(`${retries} agent session retry(ies)`);
+  if (failedRuns) reasons.push(`${failedRuns} failed check run(s)`);
+  if (labels.includes("needs-human")) reasons.push("handed to a human (needs-human)");
+  return reasons;
 }
 
 const SCORECARD_ROWS = [
@@ -489,6 +505,9 @@ const SCORECARD_ROWS = [
   ["failedSessions", "Cloud agent sessions that failed or were cancelled"],
   ["reviews", "Copilot code reviews"],
   ["reverts", "Reverts on the default branch"],
+  ["retroOpened", "Retro proposals opened"],
+  ["retroMerged", "Retro proposals merged"],
+  ["retroRejected", "Retro proposals closed without merging"],
 ];
 
 function scorecardTable(current, previous) {
@@ -561,6 +580,8 @@ module.exports = {
   ticketGate,
   scorecard,
   scorecardTable,
+  RETRO_LABEL,
+  retroReasons,
   ATTENTION_LABELS,
   alertMarker,
   alertDue,

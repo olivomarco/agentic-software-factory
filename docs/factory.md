@@ -100,7 +100,9 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Spec | `.github/workflows/spec.md` | `/spec` comment: appends `## Spec`, labels `spec`, optional draft docs PR (glossary, ADR) |
 | Plan | `.github/workflows/plan.md` | `spec:approved`: creates sub-issues with blocked-by edges, then labels the spec `tickets:ready`; dispatch runs when plan completes |
 | Architecture scout | `.github/workflows/architecture-scout.md` | Weekly (or on demand): improve-codebase-architecture steps 1-2 on recent hot spots, posts up to 4 deepening candidates as one `[architecture]` issue (older ones closed). Proposes only; a human picks one with **Review here** in the cockpit |
-| Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, retries, alerts, lead time, agent sessions, Copilot reviews, reverts. GitHub data only, no model; the previous scorecard is closed |
+| Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, retries, alerts, lead time, agent sessions, Copilot reviews, reverts, retro PRs opened, merged and closed. GitHub data only, no model; the previous scorecard is closed |
+| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger on every merge; for a `copilot/*` PR with friction (`retroReasons` in `policy.cjs`) it starts the retro skill on that PR, which opens up to 3 draft `retro` PRs changing the environment (one change each, 14-day expiry). Protected files get a requested-changes review, so a human always merges |
+| Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): counts `[Standards] <heading>` hits over 8 weeks and opens up to 2 draft `retro` PRs deleting rules or steering that no longer earn their place |
 | Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent, closes merged tickets, opens integration PRs |
 | Risk gate | `.github/workflows/risk-gate.yml`, `.github/factory/risk-gate.cjs` | Risk labels, `factory/risk-gate` status, automatic merge |
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
@@ -116,7 +118,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Dependency review | `.github/workflows/dependency-review.yml` | `dependency-review` check: fails a PR that adds a dependency with a known high or critical vulnerability |
 | Evidence | `.github/workflows/evidence.yml` + `evidence-publish.yml`, `.github/factory/evidence*.cjs` | For PRs touching `frontend/` or `backend/`: Playwright screenshots of the base branch and the PR (phone and desktop, light and dark), stored on the `factory-evidence` branch and posted as one Before/After comment. Taken by CI, not by the agent |
 | Implementer | `.github/agents/factory-implementer.agent.md` | Cloud agent: implement, tdd, code-review and pr skills, `Fixes #n` |
-| Models | `.github/factory/models.json`, `engine.model` in each gh-aw workflow | `implement` is the model the cloud agent is assigned with (`agent_assignment.model`); fix rounds are `@copilot` comments and keep it. Triage runs on Haiku, spec, plan and the architecture scout on Opus (pinned in their frontmatter; recompile with `gh aw compile`). Copilot code review has no model setting, only its effort level in the repository settings |
+| Models | `.github/factory/models.json`, `engine.model` in each gh-aw workflow | `implement` is the model the cloud agent is assigned with (`agent_assignment.model`); fix rounds are `@copilot` comments and keep it. Triage runs on Haiku, spec, plan, the architecture scout, retro and retro prune on Opus (pinned in their frontmatter; recompile with `gh aw compile`). Copilot code review has no model setting, only its effort level in the repository settings |
 | Environment | `scripts/bootstrap.sh`, `.devcontainer/devcontainer.json` | One setup for Codespaces, the cloud agent (`copilot-setup-steps.yml`) and CI |
 | Skills | `.github/skills/` | Matt Pocock's skills (MIT), see `.github/skills/README.md` |
 | Skill config | `docs/agents/*.md` | Issue tracker, label vocabulary, domain docs |
@@ -237,6 +239,15 @@ read/write works too.
   toolbar's **Architecture review** for a fresh scan: Copilot CLI writes the
   HTML report, grills you through the candidate you pick and files the agreed
   refactor as an issue; comment `/spec` on it and it follows the normal path.
+- **Learning from hard runs:** when an agent PR merges after friction (fix
+  rounds, retries, failed checks, `needs-human`), the retro workflow reads its
+  record and opens up to 3 draft `retro` PRs that change the environment
+  (pointers, a `npm test` check, a standard), never the app. Merge the ones
+  that help, close the rest: a closed one is not proposed again. Each week the
+  retro prune proposes deleting rules that stopped earning their place. The
+  scorecard counts retro PRs merged and closed next to fix rounds and retries,
+  so you can see whether the loop pays. After a hard local session, type
+  `/retro` in Copilot CLI.
 - **Reviewing a risky PR:** the gate's comment has an **Open in Codespace**
   badge. The codespace checks out the PR branch, starts the app on port 3000
   and opens the preview, with the GitHub Pull Requests extension showing the

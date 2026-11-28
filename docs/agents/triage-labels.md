@@ -27,6 +27,7 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `human-approved` | a maintainer | Human sign-off on a high-risk PR (counts as approval) |
 | `needs-human` | dispatch | The review fix loop gave up on a PR; a human resolves and approves |
 | `architecture` | architecture scout | Weekly report of deepening candidates; pick one in the cockpit, triage skips it |
+| `retro` | retro, retro prune | Draft PR changing the agent's environment after a hard run, or pruning it; merge or close it (closed = rejected, not proposed again) |
 | `lane:local` | the cockpit's Build here | The spec is built locally with `implement-spec`; dispatch skips its tickets |
 
 Only a maintainer adds `ready-for-agent` to a standalone issue; the plan

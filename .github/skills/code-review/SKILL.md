@@ -6,7 +6,8 @@ description: "Two-axis review of a pull request or branch: Standards (does the c
 <!-- Adapted from mattpocock/skills `code-review` (MIT, see ../LICENSE-mattpocock-skills)
      for Copilot code review: the fixed point is the PR base, the spec is read
      from the ticket the PR closes and that ticket's parent issue, and the two
-     axes are reviewed separately instead of in parallel sub-agents. -->
+     axes are reviewed separately instead of in parallel sub-agents. Standards
+     comments name the rule's heading, which the retro prune counts. -->
 
 Review the change along two separate axes:
 
@@ -83,7 +84,10 @@ other. When you can run sub-agents, run them in parallel with fresh context.
 
 - **Pull request review**: comment on the lines concerned and start each comment
   with `[Standards]` or `[Spec]`, so the factory and the author can tell the axes
-  apart. Prefix judgement calls with "Possible". Put spec findings that have no
+  apart. Follow `[Standards]` with the `CODING_STANDARDS.md` heading the rule
+  sits under (`[Standards] Backend API: …`, or `[Standards] Baseline: …` for a
+  smell), so the retro prune can count each rule's hits. Prefix judgement calls
+  with "Possible". Put spec findings that have no
   single line (a missing requirement) in the review summary.
 - **Local review**: present `## Standards` and `## Spec` side by side, verbatim
   or lightly cleaned.

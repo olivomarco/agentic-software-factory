@@ -10,6 +10,7 @@ const {
   ticketGate,
   scorecard,
   scorecardTable,
+  retroReasons,
   alertMarker,
   alertDue,
   mentions,
@@ -288,6 +289,9 @@ test("the scorecard counts only the window and only the agent's PRs", () => {
       { head_ref: "copilot/c", created_at: day(22), closed_at: day(24), labels: [] },
       { head_ref: "copilot/d", created_at: day(10), merged_at: day(11), labels: [] },
       { head_ref: "feature/x", created_at: day(21), merged_at: day(21, 1), labels: [] },
+      { head_ref: "retro/a", created_at: day(21), merged_at: day(22), labels: ["retro"] },
+      { head_ref: "retro/b", created_at: day(21), closed_at: day(23), labels: ["retro"] },
+      { head_ref: "retro/c", created_at: day(10), closed_at: day(12), labels: ["retro"] },
     ],
     comments: [
       { body: "x <!-- factory:fix-request sha=1 round=1 -->", created_at: day(22) },
@@ -309,8 +313,19 @@ test("the scorecard counts only the window and only the agent's PRs", () => {
   assert.strictEqual(s.fixRounds, 1);
   assert.strictEqual(s.leadMedianHours, 24);
   assert.deepStrictEqual([s.sessions, s.failedSessions, s.reviews, s.reverts], [2, 1, 1, 1]);
+  assert.deepStrictEqual([s.retroOpened, s.retroMerged, s.retroRejected], [2, 1, 1]);
   const table = scorecardTable(s, scorecard({ from: from - 7 * 864e5, to: from }));
   assert.match(table, /\| Success rate \(merged \/ finished\) \| 67% \| – \|/);
+});
+
+test("a retro runs only after friction", () => {
+  assert.deepStrictEqual(retroReasons({ labels: ["bug"] }), []);
+  assert.deepStrictEqual(retroReasons({ fixRounds: 2, retries: 1, failedRuns: 3, labels: ["needs-human"] }), [
+    "2 review fix round(s)",
+    "1 agent session retry(ies)",
+    "3 failed check run(s)",
+    "handed to a human (needs-human)",
+  ]);
 });
 
 test("alerts announce each attention label once per time it is added", () => {
