@@ -32,6 +32,7 @@ const {
   blockingThreads,
   parseFixRequest,
   isInfraFailure,
+  RETRO_LABEL,
 } = require("./policy.cjs");
 
 const CONTEXT = "factory/risk-gate";
@@ -340,7 +341,7 @@ module.exports = async ({ github, context, core }) => {
   }
 
   // A merge by this gate's token fires no pull_request event, so both merge
-  // paths start the retro trigger, which skips smooth runs.
+  // paths start the retro trigger (closed retro PRs too: their outcome).
   async function startRetroTrigger(number) {
     await github.rest.actions
       .createWorkflowDispatch({ owner, repo, workflow_id: "retro-trigger.yml", ref: repoInfo.default_branch, inputs: { pr: String(number) } })
@@ -364,9 +365,10 @@ module.exports = async ({ github, context, core }) => {
   // schedule. It runs with the agent token, which pull_request_target into a
   // factory/spec-* branch cannot reach, so it is dispatched on the default branch.
   if (context.eventName === "pull_request_target" && context.payload.action === "closed") {
-    if (!context.payload.pull_request.merged) return;
+    const closed = context.payload.pull_request;
+    if (closed.merged || closed.labels.some((l) => l.name === RETRO_LABEL)) await startRetroTrigger(closed.number);
+    if (!closed.merged) return;
     await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
-    await startRetroTrigger(context.payload.pull_request.number);
     return core.info(`#${context.payload.pull_request.number} merged: dispatcher and retro trigger started`);
   }
 

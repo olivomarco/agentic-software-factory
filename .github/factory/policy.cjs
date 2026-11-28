@@ -63,6 +63,8 @@ function classifyRisk({ files, labels = [], door = null, limits = LIMITS }) {
   const sensitive = [...new Set(paths.filter((p) => SENSITIVE.some((re) => re.test(p))))];
   if (sensitive.length) reasons.push(`sensitive paths: ${sensitive.join(", ")}`);
   for (const l of HOLD_LABELS) if (labels.includes(l)) reasons.push(`\`${l}\` label`);
+  const outside = labels.includes(RETRO_LABEL) ? [...new Set(retroOutsideAutonomy(paths))] : [];
+  if (outside.length) reasons.push(`retro change outside checks and docs/agents: ${outside.join(", ")}`);
   if (door === "one-way") reasons.push("author marked it a one-way door");
   return { risk: reasons.length ? "high" : "low", reasons, lines };
 }
@@ -477,16 +479,82 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
   };
 }
 
-// Retro trigger (retro-trigger.yml): why a merged agent PR is worth a retro.
-// Empty for a smooth run, which has little to teach.
+// Retro loop (retro-trigger.cjs). A merged agent PR's friction becomes a few
+// canonical keys, counted in a small ledger on the factory-retro branch, so a
+// run costs O(keys of this PR) and never compares PRs with each other.
+// reviewComments: [{ body, path }] (Copilot's), failedRuns: [workflow name].
 const RETRO_LABEL = "retro";
-function retroReasons({ fixRounds = 0, retries = 0, failedRuns = 0, labels = [] }) {
-  const reasons = [];
-  if (fixRounds) reasons.push(`${fixRounds} review fix round(s)`);
-  if (retries) reasons.push(`${retries} agent session retry(ies)`);
-  if (failedRuns) reasons.push(`${failedRuns} failed check run(s)`);
-  if (labels.includes("needs-human")) reasons.push("handed to a human (needs-human)");
-  return reasons;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RETRO_LIMITS = { threshold: 2, windowMs: 56 * DAY_MS, maxHits: 5, proposalMs: 14 * DAY_MS, maxDue: 3 };
+const STANDARDS_RE = /^(?:Possible\s+)?\[Standards\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
+const SPEC_RE = /^(?:Possible\s+)?\[Spec\]/i;
+
+function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0 }) {
+  const keys = new Set();
+  for (const c of reviewComments) {
+    const m = STANDARDS_RE.exec(c.body || "");
+    if (m) keys.add(`standard:${m[1].trim()}`);
+    else if (SPEC_RE.test(c.body || "")) keys.add(`spec:${(c.path || "").split("/")[0] || "root"}`);
+  }
+  for (const name of failedRuns) keys.add(`check:${name}`);
+  if (retries) keys.add("agent:retry");
+  return [...keys].sort();
+}
+
+const entryOf = (ledger, key) => ((ledger.keys ||= {})[key] ||= { hits: [] });
+
+// Adds this PR's hits, dropping hits outside the window and keeping the last few.
+function recordHits(ledger, keys, { pr, at, now = Date.now(), limits = RETRO_LIMITS }) {
+  for (const key of keys) {
+    const e = entryOf(ledger, key);
+    e.hits = [...e.hits.filter((h) => h.pr !== pr), { pr, at }]
+      .filter((h) => now - Date.parse(h.at) < limits.windowMs)
+      .slice(-limits.maxHits);
+  }
+  return ledger;
+}
+
+// Keys worth a retro now: enough hits since the last fix or rejection, and no
+// proposal still open. "recurrence" means a merged fix did not stop it.
+function dueRetros(ledger, keys, { now = Date.now(), limits = RETRO_LIMITS } = {}) {
+  const due = [];
+  for (const key of keys) {
+    const e = ledger.keys?.[key];
+    if (!e || (e.proposedAt && now - Date.parse(e.proposedAt) < limits.proposalMs)) continue;
+    const since = Math.max(Date.parse(e.fix?.at || 0), Date.parse(e.rejectedAt || 0));
+    const hits = e.hits.filter((h) => Date.parse(h.at) > since);
+    if (hits.length < limits.threshold) continue;
+    due.push({ key, mode: e.fix ? "recurrence" : "propose", prs: hits.map((h) => h.pr), ...(e.fix && { fix: e.fix.pr }) });
+  }
+  return due.slice(0, limits.maxDue);
+}
+
+function markProposed(ledger, keys, now = Date.now()) {
+  for (const key of keys) entryOf(ledger, key).proposedAt = new Date(now).toISOString();
+  return ledger;
+}
+
+// A retro PR closed: merged sets the fix (later hits are recurrences), closed
+// unmerged is a rejection (only new hits count again).
+function recordRetroOutcome(ledger, key, { pr, merged, at }) {
+  const e = entryOf(ledger, key);
+  delete e.proposedAt;
+  if (merged) e.fix = { pr, at };
+  else e.rejectedAt = at;
+  return ledger;
+}
+
+const retroMarker = (key) => `<!-- factory:retro key=${key} -->`;
+function parseRetroKey(body) {
+  const m = /<!-- factory:retro key=([^\n]+?) -->/.exec(body || "");
+  return m ? m[1] : null;
+}
+
+// A retro PR may merge without a human only when it adds checks (test files)
+// or pointers in docs/agents/; anything else steers agents and needs review.
+const RETRO_AUTONOMOUS = [/^docs\/agents\/[^/]+\.md$/];
+function retroOutsideAutonomy(paths) {
+  return paths.filter((p) => !isTestFile(p) && !RETRO_AUTONOMOUS.some((re) => re.test(p)));
 }
 
 const SCORECARD_ROWS = [
@@ -581,7 +649,14 @@ module.exports = {
   scorecard,
   scorecardTable,
   RETRO_LABEL,
-  retroReasons,
+  RETRO_LIMITS,
+  frictionKeys,
+  recordHits,
+  dueRetros,
+  markProposed,
+  recordRetroOutcome,
+  retroMarker,
+  parseRetroKey,
   ATTENTION_LABELS,
   alertMarker,
   alertDue,
