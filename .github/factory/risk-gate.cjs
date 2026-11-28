@@ -336,6 +336,15 @@ module.exports = async ({ github, context, core }) => {
     }
     log(`merged into ${pr.base.ref}`);
     await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
+    await startRetroTrigger(number);
+  }
+
+  // A merge by this gate's token fires no pull_request event, so both merge
+  // paths start the retro trigger, which skips smooth runs.
+  async function startRetroTrigger(number) {
+    await github.rest.actions
+      .createWorkflowDispatch({ owner, repo, workflow_id: "retro-trigger.yml", ref: repoInfo.default_branch, inputs: { pr: String(number) } })
+      .catch((e) => core.warning(`could not start the retro trigger for #${number}: ${e.message}`));
   }
 
   // First attempts only, so a real breakage is never retried in a loop.
@@ -357,7 +366,8 @@ module.exports = async ({ github, context, core }) => {
   if (context.eventName === "pull_request_target" && context.payload.action === "closed") {
     if (!context.payload.pull_request.merged) return;
     await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
-    return core.info(`#${context.payload.pull_request.number} merged: dispatcher started`);
+    await startRetroTrigger(context.payload.pull_request.number);
+    return core.info(`#${context.payload.pull_request.number} merged: dispatcher and retro trigger started`);
   }
 
   for (const n of await prNumbers()) await evaluate(n);

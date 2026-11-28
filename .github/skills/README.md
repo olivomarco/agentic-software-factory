@@ -4,7 +4,9 @@ Except `ponytail`, vendored from [mattpocock/skills](https://github.com/mattpoco
 commit `6f7f7831a625f040a8e06a0e7954826b87ce775a`, MIT licence (see
 `LICENSE-mattpocock-skills`). Copied unchanged, minus the `agents/` metadata,
 except `code-review`, adapted so Copilot code review can run it on pull
-requests (see the note at the top of its `SKILL.md`).
+requests (see the note at the top of its `SKILL.md`). `retro` and
+`writing-for-agents` come from the later commit
+`bbadaa631c37af594e5a05c9cefacd9956136b18`, copied unchanged.
 
 `ponytail` is copied unchanged from
 [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) at commit
@@ -26,6 +28,8 @@ not exceptions to the factory's testing, review or PR evidence requirements.
 | `code-review` | Copilot code review on every pull request; `implement` for its self-review |
 | `improve-codebase-architecture` | the weekly `architecture-scout` workflow (report only) and the cockpit's Architecture review (report and grilling) |
 | `codebase-design` | `tdd` and `improve-codebase-architecture`: deep modules, seams, the deletion test |
+| `retro` | the `retro` workflow on merged agent PRs with friction, and the weekly `retro-prune` workflow (both open draft `retro` PRs); `/retro` in a local session after a hard run |
+| `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
 
 `implement`, `implement-spec`, `pr` and `improve-codebase-architecture` only
