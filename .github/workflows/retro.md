@@ -1,14 +1,14 @@
 ---
-description: Retrospective on friction that repeated across merged agent PRs (started by retro-trigger.yml with the due ledger keys). Runs the retro skill on those PRs' records and opens one small PR labelled retro per key, changing the agent's environment, never the app.
+description: Retrospective on ledger keys that are due (started by retro-trigger.yml) - friction that repeated across merged agent PRs, or a risk gate rule humans approve unchanged. Runs the retro skill on those PRs' records and opens one small PR labelled retro per key, changing the agent's environment, never the app.
 intent: Close the loop between a hard agent run and the environment that made it hard, so each friction becomes a reviewable, revertible change and the scorecard shows whether it helped.
 on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Merged agent pull request number
+        description: Closed agent pull request number
         required: true
       retros:
-        description: 'Due ledger keys, JSON: [{ key, mode: propose|recurrence, prs, fix? }]'
+        description: 'Due ledger keys, JSON: [{ key, mode: propose|recurrence|loosen, prs, fix?, clean?, total? }]'
         required: true
 concurrency:
   group: retro-${{ inputs.pr }}
@@ -44,18 +44,24 @@ checkout:
 
 # Retro
 
-Pull request #${{ github.event.inputs.pr }} merged, and some of its friction
-has now repeated. The friction ledger says which keys are due:
+Pull request #${{ github.event.inputs.pr }} closed, and the ledger says some
+keys are due:
 
 ```json
 ${{ github.event.inputs.retros }}
 ```
 
-Each entry is a **key** (`standard:<CODING_STANDARDS.md heading>`,
-`spec:<top directory>`, `check:<workflow>`, `agent:retry`), the PRs that hit
-it, and a **mode**: `propose` (no fix yet) or `recurrence` (the fix merged in
-`fix` did not stop it). Propose environment changes as pull requests. Never
-change application code to fix the PRs' own bugs.
+Each entry is a **key**, the PRs that hit it, and a **mode**:
+
+- `propose` or `recurrence`: friction (`standard:<CODING_STANDARDS.md
+  heading>`, `spec:<top directory>`, `check:<workflow>`, `agent:retry`)
+  repeated, with no fix yet or despite the fix merged in `fix`;
+- `loosen`: a risk gate rule (`gate:size:lines`, `gate:size:files`,
+  `gate:path:<pattern>`) held these agent PRs for a human, who approved
+  `clean` of `total` without any change. The hold cost review time for nothing.
+
+Propose environment changes as pull requests. Never change application code
+to fix the PRs' own bugs.
 
 Read `.github/skills/retro/SKILL.md` and follow it. Its step 1 skill is
 `.github/skills/writing-for-agents/SKILL.md`: read it from the repository.
@@ -86,6 +92,7 @@ closed, unmerged one with the same key to see why it was rejected.
 | Coding standard (judgement call) | A yes/no rule under an existing `CODING_STANDARDS.md` heading, read by the reviewer |
 | Implementer behaviour | `.github/agents/factory-implementer.agent.md` |
 | No-op or misplaced steering | Delete it, or move it to standards or a check |
+| Risk gate rule (`loosen`) | `LIMITS` or `SENSITIVE` in `.github/factory/policy.cjs`, with its case in `policy.test.cjs`; run `node --test .github/factory/*.test.cjs` |
 
 Do not edit `.github/workflows/` or the vendored skills in `.github/skills/`
 (except `code-review`, which is adapted). If that is the right fix, describe it
@@ -95,6 +102,13 @@ Prefer a check or a `docs/agents/` pointer: the risk gate merges a retro PR
 touching only test files and `docs/agents/*.md` without a human once CI and
 review pass. Anything else waits for a human, so use it only when a check or
 a pointer cannot fix the friction.
+
+For `loosen`, read the listed PRs' diffs and find what the clean ones share
+(a size just over the limit, one subpath under a sensitive pattern). Propose
+the smallest change that would have let those through and still holds the
+others: raise a limit to what they needed, or narrow a pattern. Never remove
+a whole pattern for `.github/`, `scripts/` or `CODING_STANDARDS.md`. A human
+always merges this PR.
 
 For `recurrence`, read the fix PR first. If it was wrong, revert it
 (`git revert` its merge commit) and, if you can, replace it with a better fix
@@ -109,7 +123,7 @@ each time:
    file), run `npm test`, commit it.
 2. Call `create_pull_request` with that branch. Title in Conventional Commits
    with the `retro` scope (`test(retro): …`, `docs(retro): …`,
-   `revert(retro): …`). Body written with `.github/skills/pr/SKILL.md`, plus a
+   `revert(retro): …`, `fix(retro): …` for `loosen`). Body written with `.github/skills/pr/SKILL.md`, plus a
    **Retro** section: the key and mode, the PRs that hit it (links), the
    category, and the expected effect (which friction should stop). End the
    body with the key marker on its own line, exactly:

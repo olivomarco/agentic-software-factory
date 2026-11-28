@@ -17,6 +17,9 @@ const {
   recordRetroOutcome,
   retroMarker,
   parseRetroKey,
+  GATE_LIMITS,
+  dueGateReviews,
+  approvedUnchanged,
   alertMarker,
   alertDue,
   mentions,
@@ -364,6 +367,33 @@ test("a retro is due after repeated friction, and recurrences follow a fix", () 
   assert.deepStrictEqual(old.keys[key].hits.map((h) => h.pr), [6], "hits outside the window drop");
   assert.strictEqual(parseRetroKey(`body\n${retroMarker(key)}`), key);
   assert.strictEqual(parseRetroKey("no marker"), null);
+});
+
+test("a risk rule humans approve unchanged is due for loosening", () => {
+  const now = Date.parse("2026-11-28T00:00:00Z");
+  assert.deepStrictEqual(classifyRisk({ files: [file("scripts/a.sh"), file("AGENTS.md")], labels: ["hold"] }).keys, ["path:scripts/", "path:AGENTS.md"]);
+  const key = "gate:path:scripts/";
+  const ledger = {};
+  for (let pr = 1; pr <= 9; pr++) recordHits(ledger, [key], { pr, at: "2026-11-20T00:00:00Z", clean: true, now, limits: GATE_LIMITS });
+  assert.deepStrictEqual(dueGateReviews(ledger, [key], { now }), [], "fewer than 10 samples");
+  recordHits(ledger, [key], { pr: 10, at: "2026-11-21T00:00:00Z", clean: true, now, limits: GATE_LIMITS });
+  assert.deepStrictEqual(dueGateReviews(ledger, [key], { now })[0], { key, mode: "loosen", prs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], clean: 10, total: 10 });
+  recordHits(ledger, [key], { pr: 11, at: "2026-11-22T00:00:00Z", clean: false, now, limits: GATE_LIMITS });
+  recordHits(ledger, [key], { pr: 12, at: "2026-11-22T00:00:00Z", clean: false, now, limits: GATE_LIMITS });
+  assert.deepStrictEqual(dueGateReviews(ledger, [key], { now }), [], "10 of 12 is under 90%");
+});
+
+test("a held PR counts as approved unchanged only without human changes", () => {
+  const heldAt = "2026-11-20T10:00:00Z";
+  const human = { login: "marco", type: "User" };
+  const agent = { login: "Copilot", type: "Bot" };
+  const later = "2026-11-20T11:00:00Z";
+  const commit = (author, date, parents = 1) => ({ author, parents: Array(parents).fill({}), commit: { committer: { date } } });
+  assert.strictEqual(approvedUnchanged({ heldAt, reviews: [{ user: human, state: "APPROVED" }], commits: [commit(human, "2026-11-20T09:00:00Z"), commit(agent, later), commit(human, later, 2)] }), true);
+  assert.strictEqual(approvedUnchanged({ heldAt, reviews: [{ user: human, state: "CHANGES_REQUESTED" }] }), false);
+  assert.strictEqual(approvedUnchanged({ heldAt, reviewComments: [{ user: human, created_at: later }] }), false);
+  assert.strictEqual(approvedUnchanged({ heldAt, comments: [{ user: human, created_at: later, body: "@copilot rename it" }] }), false);
+  assert.strictEqual(approvedUnchanged({ heldAt, commits: [commit(human, later)] }), false);
 });
 
 test("a retro PR stays low risk only for checks and docs/agents pointers", () => {
