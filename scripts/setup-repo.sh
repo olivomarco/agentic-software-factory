@@ -27,6 +27,8 @@
 #                      (a token allowed to assign the Copilot cloud agent)
 #   FACTORY_PROJECT_TOKEN  if set, stored as a secret of the copilot-agent environment
 #                      (classic token with the project scope; project-sync.yml writes the board)
+#   GH_AW_CI_TRIGGER_TOKEN  if set, stored as a repository secret (fine-grained, this repository,
+#                      Contents read and write): starts CI on PRs opened by gh-aw workflows
 # Needs: gh (logged in, admin on the repository), python3, node (for --project).
 set -euo pipefail
 
@@ -144,6 +146,15 @@ fi
 if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_AGENT_TOKEN; then
   echo "  WARNING: GH_AW_AGENT_TOKEN is also a repository secret, readable from any branch."
   echo "    Delete it once the environment secret is set: gh secret delete GH_AW_AGENT_TOKEN --repo $repo"
+fi
+
+# gh-aw's safe-outputs job runs without an environment, so this one is a repository secret.
+if [ -n "${GH_AW_CI_TRIGGER_TOKEN:-}" ]; then
+  gh secret set GH_AW_CI_TRIGGER_TOKEN --repo "$repo" --body "$GH_AW_CI_TRIGGER_TOKEN" >/dev/null
+  echo "  GH_AW_CI_TRIGGER_TOKEN stored as a repository secret"
+elif ! gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_CI_TRIGGER_TOKEN; then
+  echo "  GH_AW_CI_TRIGGER_TOKEN missing: PRs opened by gh-aw (retro, /spec docs) start no CI until you run"
+  echo "    gh secret set GH_AW_CI_TRIGGER_TOKEN --repo $repo"
 fi
 
 if $ruleset; then
