@@ -101,8 +101,8 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Plan | `.github/workflows/plan.md` | `spec:approved`: creates sub-issues with blocked-by edges, then labels the spec `tickets:ready`; dispatch runs when plan completes |
 | Architecture scout | `.github/workflows/architecture-scout.md` | Weekly (or on demand): improve-codebase-architecture steps 1-2 on recent hot spots, posts up to 4 deepening candidates as one `[architecture]` issue (older ones closed). Proposes only; a human picks one with **Review here** in the cockpit |
 | Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, retries, alerts, lead time, agent sessions, Copilot reviews, reverts, retro PRs opened, merged and closed. GitHub data only, no model; the previous scorecard is closed |
-| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger on every merge; for a `copilot/*` PR with friction (`retroReasons` in `policy.cjs`) it starts the retro skill on that PR, which opens up to 3 draft `retro` PRs changing the environment (one change each, 14-day expiry). Protected files get a requested-changes review, so a human always merges |
-| Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): counts `[Standards] <heading>` hits over 8 weeks and opens up to 2 draft `retro` PRs deleting rules or steering that no longer earn their place |
+| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it |
+| Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): reads the ledger's `standard:<heading>` hits and opens up to 2 `retro` PRs deleting rules or steering that no longer earn their place |
 | Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent, closes merged tickets, opens integration PRs |
 | Risk gate | `.github/workflows/risk-gate.yml`, `.github/factory/risk-gate.cjs` | Risk labels, `factory/risk-gate` status, automatic merge |
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
@@ -239,15 +239,18 @@ read/write works too.
   toolbar's **Architecture review** for a fresh scan: Copilot CLI writes the
   HTML report, grills you through the candidate you pick and files the agreed
   refactor as an issue; comment `/spec` on it and it follows the normal path.
-- **Learning from hard runs:** when an agent PR merges after friction (fix
-  rounds, retries, failed checks, `needs-human`), the retro workflow reads its
-  record and opens up to 3 draft `retro` PRs that change the environment
-  (pointers, a `npm test` check, a standard), never the app. Merge the ones
-  that help, close the rest: a closed one is not proposed again. Each week the
-  retro prune proposes deleting rules that stopped earning their place. The
-  scorecard counts retro PRs merged and closed next to fix rounds and retries,
-  so you can see whether the loop pays. After a hard local session, type
-  `/retro` in Copilot CLI.
+- **Learning from hard runs:** each merged agent PR's friction becomes keys
+  (a cited standard, a `[Spec]` miss by area, a failed check, a retry) in a
+  ledger on the `factory-retro` branch. When a key repeats (2+ PRs in 8
+  weeks), the retro workflow reads only those PRs and opens one `retro` PR
+  that changes the environment, never the app. A PR touching only test files
+  and `docs/agents/*.md` merges through the risk gate like any low-risk PR;
+  anything else (standards, instructions, `.github/`) waits for you. A closed
+  one is a rejection: only new friction reopens the key. If the friction comes
+  back after a merged fix, the next retro reverts or reworks that fix. Each
+  week the retro prune proposes deleting rules the ledger shows unused. The
+  scorecard counts retro PRs merged and closed next to fix rounds and retries.
+  After a hard local session, type `/retro` in Copilot CLI.
 - **Reviewing a risky PR:** the gate's comment has an **Open in Codespace**
   badge. The codespace checks out the PR branch, starts the app on port 3000
   and opens the preview, with the GitHub Pull Requests extension showing the
@@ -378,7 +381,11 @@ off for team repositories.
 - There are no repository-level secrets. The gh-aw workflows authenticate with
   the run's own token (`copilot-requests: write`), and both tokens live in the
   `copilot-agent` environment. A `COPILOT_GITHUB_TOKEN` repository secret left
-  from older gh-aw versions is unused: delete it.
+  from older gh-aw versions is unused: delete it. One optional exception:
+  PRs opened by a workflow token do not start CI, so retro PRs cannot pass the
+  risk gate on their own. A `GH_AW_CI_TRIGGER_TOKEN` repository secret (a
+  fine-grained token with Contents read and write) makes gh-aw push an empty
+  commit that starts CI; without it, push to a retro PR to start CI.
 - Copilot's PRs show the token owner as author. GitHub does not let authors
   approve their own PRs, which is why `human-approved` exists. When a writer
   adds it, the gate records a `factory/human-approval` status on that exact

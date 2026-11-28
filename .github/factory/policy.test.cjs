@@ -10,7 +10,13 @@ const {
   ticketGate,
   scorecard,
   scorecardTable,
-  retroReasons,
+  frictionKeys,
+  recordHits,
+  dueRetros,
+  markProposed,
+  recordRetroOutcome,
+  retroMarker,
+  parseRetroKey,
   alertMarker,
   alertDue,
   mentions,
@@ -318,14 +324,54 @@ test("the scorecard counts only the window and only the agent's PRs", () => {
   assert.match(table, /\| Success rate \(merged \/ finished\) \| 67% \| – \|/);
 });
 
-test("a retro runs only after friction", () => {
-  assert.deepStrictEqual(retroReasons({ labels: ["bug"] }), []);
-  assert.deepStrictEqual(retroReasons({ fixRounds: 2, retries: 1, failedRuns: 3, labels: ["needs-human"] }), [
-    "2 review fix round(s)",
-    "1 agent session retry(ies)",
-    "3 failed check run(s)",
-    "handed to a human (needs-human)",
-  ]);
+test("friction becomes canonical keys, once per PR", () => {
+  const keys = frictionKeys({
+    reviewComments: [
+      { body: "[Standards] Backend API: return 404", path: "backend/app.js" },
+      { body: "[Standards] Possible Backend API: trim", path: "backend/app.js" },
+      { body: "[Spec] Missing the empty state", path: "frontend/app.js" },
+      { body: "nit, no prefix", path: "x.js" },
+    ],
+    failedRuns: ["CI", "CI"],
+    retries: 1,
+  });
+  assert.deepStrictEqual(keys, ["agent:retry", "check:CI", "spec:frontend", "standard:Backend API"]);
+  assert.deepStrictEqual(frictionKeys({}), []);
+});
+
+test("a retro is due after repeated friction, and recurrences follow a fix", () => {
+  const day = (d) => `2026-11-${String(d).padStart(2, "0")}T00:00:00Z`;
+  const now = Date.parse(day(28));
+  const key = "standard:Backend API";
+  const l = recordHits({}, [key], { pr: 1, at: day(20), now });
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), []);
+  recordHits(l, [key], { pr: 1, at: day(20), now });
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), [], "the same PR counts once");
+  recordHits(l, [key], { pr: 2, at: day(21), now });
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), [{ key, mode: "propose", prs: [1, 2] }]);
+
+  markProposed(l, [key], now);
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), [], "an open proposal blocks a second one");
+  recordRetroOutcome(l, key, { pr: 9, merged: false, at: day(22) });
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), [], "after a rejection only new hits count");
+  recordRetroOutcome(l, key, { pr: 10, merged: true, at: day(23) });
+  recordHits(l, [key], { pr: 3, at: day(24), now });
+  recordHits(l, [key], { pr: 4, at: day(25), now });
+  assert.deepStrictEqual(dueRetros(l, [key], { now }), [{ key, mode: "recurrence", prs: [3, 4], fix: 10 }]);
+
+  const old = recordHits({}, [key], { pr: 5, at: "2026-09-01T00:00:00Z", now });
+  recordHits(old, [key], { pr: 6, at: day(27), now });
+  assert.deepStrictEqual(old.keys[key].hits.map((h) => h.pr), [6], "hits outside the window drop");
+  assert.strictEqual(parseRetroKey(`body\n${retroMarker(key)}`), key);
+  assert.strictEqual(parseRetroKey("no marker"), null);
+});
+
+test("a retro PR stays low risk only for checks and docs/agents pointers", () => {
+  const retro = (paths) => classifyRisk({ files: paths.map((p) => file(p, 5)), labels: ["retro"] });
+  assert.strictEqual(retro(["backend/standards.test.js", "docs/agents/domain.md"]).risk, "low");
+  assert.match(retro(["backend/app.js"]).reasons[0], /retro change outside checks and docs\/agents: backend\/app\.js/);
+  assert.strictEqual(retro(["docs/factory.md"]).risk, "high");
+  assert.strictEqual(classifyRisk({ files: [file("docs/factory.md", 5)] }).risk, "low", "only retro PRs are limited");
 });
 
 test("alerts announce each attention label once per time it is added", () => {

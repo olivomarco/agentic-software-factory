@@ -1,5 +1,5 @@
 ---
-description: Weekly prune of the agent's environment. Finds steering and standards that no longer earn their place (never cited, cited on good code, duplicated by a check, no-ops) and opens up to 2 draft PRs labelled retro, one deletion each.
+description: Weekly prune of the agent's environment. Finds steering and standards that no longer earn their place (never cited, cited on good code, duplicated by a check, no-ops) and opens up to 2 PRs labelled retro, one deletion each.
 intent: Keep the retro loop from only adding rules, so the context every agent loads stays small and every rule keeps paying for itself.
 on:
   schedule: weekly
@@ -20,7 +20,7 @@ tools:
 safe-outputs:
   create-pull-request:
     labels: [retro]
-    draft: true
+    draft: false
     max: 2
     expires: 14
     exclude-lock-yml: true
@@ -35,7 +35,7 @@ checkout:
 # Retro prune
 
 Find steering and standards that no longer earn their place, and propose
-deleting them as draft pull requests for a human to merge or close. You only
+deleting them as pull requests for a human to merge or close. You only
 remove or merge text; you never add a rule.
 
 Read `.github/skills/retro/SKILL.md` (its **No-ops** and **Global AGENTS.md**
@@ -47,10 +47,13 @@ categories and its Reference) and `.github/skills/writing-for-agents/SKILL.md`.
   `.github/instructions/*.instructions.md`,
   `.github/agents/factory-implementer.agent.md`, `CODING_STANDARDS.md`.
 - The checks: the `*.test.js` files `npm test` runs.
-- Rule hits: Copilot code review comments on pull requests from the last 8
-  weeks. Each Standards comment starts `[Standards] <CODING_STANDARDS.md
-  heading>:`. Count hits per heading, and note the ones the author declined
-  with a reason and no new commit (the rule fired on good code).
+- Rule hits: `ledger.json` on the `factory-retro` branch (read it with
+  `get_file_contents`, ref `factory-retro`). Each `standard:<heading>` key
+  lists the recent PRs whose review cited that `CODING_STANDARDS.md` heading;
+  a heading with no key had no hits in the last 8 weeks. Do not scan review
+  comments to count. To check whether a rule fired on good code, read the
+  comments of the few PRs a key lists: the author declined with a reason and
+  made no new commit.
 - `retro` pull requests from the last 90 days: do not re-propose a deletion a
   human closed unless the evidence changed, and skip what an open one covers.
 
@@ -72,7 +75,7 @@ make the change, run `npm test`, commit, and call `create_pull_request` with
 that branch. Title `docs(retro): remove …`. Body written with
 `.github/skills/pr/SKILL.md`, plus a **Retro** section: category (prune), the
 hit counts or the duplicate it removes, and what to watch in the scorecard if
-it was wrong.
+it was wrong. Prune PRs touch steering, so a human always merges them.
 
 If nothing is worth deleting, call `noop` with one sentence on why.
 

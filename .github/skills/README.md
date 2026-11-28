@@ -28,7 +28,7 @@ not exceptions to the factory's testing, review or PR evidence requirements.
 | `code-review` | Copilot code review on every pull request; `implement` for its self-review |
 | `improve-codebase-architecture` | the weekly `architecture-scout` workflow (report only) and the cockpit's Architecture review (report and grilling) |
 | `codebase-design` | `tdd` and `improve-codebase-architecture`: deep modules, seams, the deletion test |
-| `retro` | the `retro` workflow on merged agent PRs with friction, and the weekly `retro-prune` workflow (both open draft `retro` PRs); `/retro` in a local session after a hard run |
+| `retro` | the `retro` workflow on friction that repeats across merged agent PRs, and the weekly `retro-prune` workflow (both open `retro` PRs); `/retro` in a local session after a hard run |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
 
