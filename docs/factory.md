@@ -384,8 +384,10 @@ off for team repositories.
   from older gh-aw versions is unused: delete it. One optional exception:
   PRs opened by a workflow token do not start CI, so retro PRs cannot pass the
   risk gate on their own. A `GH_AW_CI_TRIGGER_TOKEN` repository secret (a
-  fine-grained token with Contents read and write) makes gh-aw push an empty
-  commit that starts CI; without it, push to a retro PR to start CI.
+  fine-grained token for this repository with Contents read and write) makes
+  gh-aw push an empty commit that starts CI; `scripts/setup-repo.sh` stores
+  it when `GH_AW_CI_TRIGGER_TOKEN` is set. It is readable from any branch, so
+  only use it with the `workflows: admins only` ruleset.
 - Copilot's PRs show the token owner as author. GitHub does not let authors
   approve their own PRs, which is why `human-approved` exists. When a writer
   adds it, the gate records a `factory/human-approval` status on that exact
@@ -439,11 +441,10 @@ off for team repositories.
   assigned to Copilot and closes one only when a merged PR from a `copilot/*`
   branch of this repository into that ticket's own spec branch says
   `Fixes #n`.
-- Pull requests opened by gh-aw with `GITHUB_TOKEN` (the docs PR from `/spec`)
-  start no CI; push a commit or close and reopen them to start checks.
+- Pull requests opened by gh-aw (retro PRs, the docs PR from `/spec`) start
+  CI only when the `GH_AW_CI_TRIGGER_TOKEN` secret is set (see "Security");
+  without it, push a commit or close and reopen them.
 - Merge queues need an organization-owned repository.
-- A stale `status:in-progress` ticket (agent gave up) counts against
-  `FACTORY_MAX_ACTIVE` until a human removes the label.
 
 After changing any `.github/workflows/*.md`, run `gh aw compile --actionlint`
 and commit the `.lock.yml` files with it.
