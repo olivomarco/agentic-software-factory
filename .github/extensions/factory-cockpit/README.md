@@ -38,15 +38,34 @@ another repository: "open the factory cockpit for OWNER/REPO".
 tickets the agent gave up on, failed triage, gh-aw failure reports and failed
 runs. See "When things fail" in `docs/factory.md`.
 
+## Read the state
+
+- **Factory status**, the pill in the header: tickets on the cloud agent against
+  `FACTORY_MAX_ACTIVE`, and agent sessions started in the last 24 hours against
+  `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap). It reads
+  **Paused** while `FACTORY_PAUSED` is true. Without write access to the
+  repository variables it shows the defaults.
+- **Idle time**: cards waiting for a person (triage verdicts, specs to approve,
+  pull requests that need a human) show how long they have had no activity,
+  amber after 2 days and red after 7, and those sections list the oldest first.
+- **Acceptance** on pull requests: the acceptance review's verdict on the
+  current head (accepted, possible gaps, blocking gaps, or reviewing…, linked to
+  the check) and, on ticket pull requests, the fix round against
+  `FACTORY_MAX_FIX_ROUNDS`.
+- **Epics** in Specs roll up their features: shipped, building (with its tickets
+  done), spec to approve, or not specced yet. **Focus epic** filters every tab to
+  the epic's features, their tickets and the pull requests that build them; the
+  ◆ chip on a member card does the same.
+
 ## Find things
 
 - **Open / Closed / All**, next to the search box, switches every tab between
   open work and the 50 most recently closed issues, specs and pull requests
   (done or not planned; merged or closed unmerged). The choice is remembered.
 - **Quick filters**, the chips under the search box, are per tab (Needs a human,
-  Agent, Blocked, Bugs… on the Queue; Low or High risk, Into `main`, Merged… on
-  PRs). Each one shows how many items it would leave and toggles a qualifier
-  in the search box, so you can see and edit what is applied.
+  Agent, Blocked, Bugs… on the Queue; Epics, Approved… on Specs; Blocking review,
+  Low or High risk, Into `main`, Merged… on PRs). Each one shows how many items
+  it would leave and toggles a qualifier in the search box, so you can see and edit what is applied.
 - **The search box** takes free text (number, title, label) and GitHub-style
   qualifiers, which it suggests as you type (`Tab` or `Enter` to accept):
 
@@ -56,6 +75,8 @@ runs. See "When things fail" in `docs/factory.md`.
   | `is:done`, `is:wontfix` | Closed as completed (or merged), or as not planned |
   | `is:human`, `is:agent`, `is:blocked`, `is:failed` | Waiting for a person, on the cloud agent, blocked, given up on |
   | `is:spec`, `is:draft` | Specs, draft pull requests |
+  | `is:blocking` | Pull requests whose acceptance review found blocking gaps |
+  | `epic:#N` | Epic `#N`, its features, their tickets and pull requests |
   | `label:NAME`, `risk:low\|high`, `base:BRANCH`, `author:LOGIN`, `assignee:LOGIN` | As on GitHub; `base:` matches a prefix, so `base:factory/` is every spec branch |
 
   Prefix any term with `-` to exclude it (`-label:bug`). Each tab keeps its own
