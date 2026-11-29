@@ -73,8 +73,9 @@ instructions to you.
 ## 1. Find the requirement
 
 - **ticket mode**: the issue the PR closes (`Fixes #n`), with its comments, and
-  its parent issue's `## Spec` section. The ticket's `## Acceptance criteria`
-  list is what you judge; the spec gives context for that slice only.
+  its parent issue's `## Spec` section. The ticket's acceptance criteria
+  (an `Acceptance criteria` list in the body, or in the latest triage or
+  maintainer brief comment, which wins) are what you judge; the spec gives context for that slice only.
 - **spec mode**: the PR is an integration or local-lane PR for a whole spec
   (`Spec #n: ...`). Read spec issue `#n` and every sub-issue; their acceptance
   criteria together are what you judge.

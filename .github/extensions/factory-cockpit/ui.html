@@ -298,7 +298,10 @@ const ICON = {
 const ATTENTION = { key: "attention", title: "Needs attention", hint: "Failed runs and work the factory handed back after a retry", c: "var(--bad)" };
 
 const STAGES = [
-  { key: "triage", title: "Needs triage", hint: "Read triage's comment, then grill, spec or hand to the agent", c: "var(--purple)" },
+  { key: "triage:agent", title: "Approve for agent", hint: "Triage found it small and clear: check the criteria, then hand it to the agent", c: "var(--teal)" },
+  { key: "triage:grill", title: "To grill", hint: "Triage found open decisions: settle them in a grilling session", c: "var(--purple)" },
+  { key: "triage:spec", title: "To spec", hint: "Clear what and why, needs a design: /spec it", c: "var(--accent)" },
+  { key: "triage", title: "Untriaged", hint: "No triage verdict yet: re-run triage, or grill it", c: "var(--gray)" },
   { key: "needs-info", title: "Waiting for info", hint: "The reporter has questions to answer", c: "var(--orange)" },
   { key: "spec", title: "Spec to approve", hint: "Read ## Spec on the issue, then approve", c: "var(--accent)" },
   { key: "approved", title: "Approved specs", hint: "Being split into tickets and built", c: "var(--ok)" },
@@ -310,11 +313,22 @@ const STAGES = [
 
 // [action, label, kind] where kind is primary | secondary | more | danger (in the menu)
 const ISSUE_ACTIONS = {
-  triage: [["grill-local", "Grill here", "primary"], ["ready-for-agent", "Ready for agent"], ["spec", "/spec"], ["retriage", "Re-triage", "more"], ["wontfix", "Won't fix", "danger"]],
+  "triage:agent": [["approve-agent", "Approve for agent", "primary"], ["grill-local", "Grill here"], ["spec", "/spec", "more"], ["retriage", "Re-triage", "more"], ["wontfix", "Won't fix", "danger"]],
+  "triage:grill": [["grill-local", "Grill here", "primary"], ["spec", "/spec", "more"], ["retriage", "Re-triage", "more"], ["wontfix", "Won't fix", "danger"]],
+  "triage:spec": [["spec", "/spec", "primary"], ["grill-local", "Grill here"], ["retriage", "Re-triage", "more"], ["wontfix", "Won't fix", "danger"]],
+  triage: [["retriage", "Re-triage", "primary"], ["grill-local", "Grill here"], ["wontfix", "Won't fix", "danger"]],
   "needs-info": [["grill-local", "Grill here", "primary"], ["retriage", "Re-triage"]],
   spec: [["approve-spec", "Approve spec", "success"], ["grill-local", "Grill here"], ["spec", "Rewrite spec", "more"]],
   human: [["ready-for-agent", "Hand to agent"]],
 };
+
+// Approving needs criteria the dispatcher accepts; without them, grilling leads.
+function issueActions(i, stage) {
+  const actions = ISSUE_ACTIONS[stage] || [];
+  if (stage !== "triage:agent" || i.criteria?.length) return actions;
+  const reason = "No acceptance criteria in the issue or a triage or maintainer brief: grill it or add them";
+  return [["approve-agent", "Approve for agent", "", reason], ["grill-local", "Grill here", "primary"], ...actions.slice(2)];
+}
 
 // The weekly architecture scout's report: candidates to pick from, not work.
 const ARCHITECTURE_ACTIONS = [["architecture-local", "Review here", "primary"], ["wontfix", "Won't fix", "danger"]];
@@ -330,10 +344,14 @@ const LABEL_COLORS = {
   "agent:failed": "#cf222e", "factory:failure": "#d93f0b",
   bug: "#d73a4a", enhancement: "#0ea5b7", documentation: "#0075ca", "possible-duplicate": "#d4a72c", refactor: "#8250df",
   tests: "#57606a", ci: "#57606a", dependencies: "#0366d6", factory: "#6e40c9", "door:one-way": "#cf222e", "lane:local": "#8250df", architecture: "#1d76db", "needs-human": "#cf222e",
+  "triage:agent": "#0e8a8a", "triage:grill": "#8250df", "triage:spec": "#1f6feb",
 };
 const SHOWN_LABELS = Object.keys(LABEL_COLORS);
 
+const criteriaOf = (n) => state.issues.find((i) => i.number === n)?.criteria || [];
+
 const CONFIRM = {
+  "approve-agent": (n) => ["Hand to the cloud agent?", `#${n} is done when:\n• ${criteriaOf(n).join("\n• ")}`, "Approve for agent"],
   "approve-spec": (n) => ["Approve this spec?", `The factory splits #${n} into tickets and the cloud agent starts building them.`, "Approve spec"],
   "build-local": (n) => ["Build here?", `Spec #${n} leaves the cloud agent's queue and is built in this Copilot CLI session on local/spec-${n}.`, "Build here"],
   "human-approve": (n) => ["Approve this head?", `PR #${n} merges once its checks pass. A new push needs a new approval.`, "Approve"],
@@ -381,6 +399,7 @@ function ask(title, text, ok) {
   const d = $("#confirm");
   $("#confirm-title").textContent = title;
   $("#confirm-text").textContent = text;
+  $("#confirm-text").style.whiteSpace = "pre-line";
   $("#confirm-ok").textContent = ok;
   d.returnValue = "";
   d.showModal();
@@ -413,8 +432,8 @@ function actionBar(number, actions) {
   const bar = el("div", { class: "actions" });
   const inline = actions.filter(([, , k]) => k !== "more" && k !== "danger");
   const menu = actions.filter(([, , k]) => k === "more" || k === "danger");
-  for (const [action, text, kind] of inline) {
-    const b = el("button", { class: `btn ${kind || ""}`, textContent: text });
+  for (const [action, text, kind, disabledWhy] of inline) {
+    const b = el("button", { class: `btn ${kind || ""}`, textContent: text, disabled: Boolean(disabledWhy), title: disabledWhy || "" });
     b.onclick = () => act(action, number, b);
     bar.append(b);
   }
@@ -744,7 +763,7 @@ function renderQueue(main) {
       shown += items.length;
       const grid = el("div", { class: "grid" });
       if (!items.length) grid.append(el("div", { class: "empty", textContent: "Nothing here" }));
-      for (const i of items) grid.append(card(i, { color: s.c, meta: issueMeta(i), actions: i.labels.includes("architecture") ? ARCHITECTURE_ACTIONS : ISSUE_ACTIONS[s.key] || [] }));
+      for (const i of items) grid.append(card(i, { color: s.c, meta: issueMeta(i), actions: i.labels.includes("architecture") ? ARCHITECTURE_ACTIONS : issueActions(i, s.key) }));
       main.append(section(s.key, s.title, s.hint, s.c, items.length, grid));
     }
   }

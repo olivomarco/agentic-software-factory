@@ -6,7 +6,7 @@ same strings.
 | Role in mattpocock/skills | Label in this repo | Meaning |
 | --- | --- | --- |
 | `needs-triage` | `needs-triage` | A maintainer needs to evaluate this issue |
-| `needs-info` | `needs-info` | Waiting on the reporter for more information |
+| `needs-info` | `needs-info` | Waiting on the reporter for facts only they have (open decisions get `triage:grill` instead) |
 | `ready-for-agent` | `ready-for-agent` | Fully specified; the factory assigns the Copilot cloud agent |
 | `ready-for-human` | `ready-for-human` | Needs a human implementer |
 | `wontfix` | `wontfix` | Will not be actioned |
@@ -22,6 +22,9 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `tickets:ready` | plan | Every ticket of the spec is published; until then dispatch starts none of them |
 | `status:in-progress` | dispatch | The cloud agent is working on this ticket |
 | `possible-duplicate` | triage | Triage found a likely duplicate |
+| `triage:agent` | triage | With `needs-triage`: small and clear, with a brief; a maintainer approves it (`ready-for-agent`) |
+| `triage:grill` | triage | With `needs-triage`: open decisions to settle in a grilling session |
+| `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it |
 | `risk:low` / `risk:high` | risk gate | Result of the merge risk policy on a PR |
 | `hold` | a maintainer | Force human review on a PR, whatever its risk |
 | `human-approved` | a maintainer | Human sign-off on a high-risk PR (counts as approval) |

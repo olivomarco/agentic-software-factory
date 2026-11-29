@@ -311,11 +311,22 @@ function acceptanceAction({ verdict, dispatches, now = Date.now(), waitMs = ACCE
   return dispatches.length >= 2 ? "escalate" : "dispatch";
 }
 
-// A ticket the agent may build states what "done" means: a heading
-// "Acceptance criteria" followed, before the next heading, by a checkbox.
-function hasAcceptanceCriteria(body) {
-  const m = /^#{1,6}\s*Acceptance criteria\s*$([\s\S]*?)(?=^#{1,6}\s|(?![\s\S]))/im.exec(body || "");
-  return Boolean(m && /^\s*[-*]\s+\[[ xX]\]\s+\S/m.test(m[1]));
+// A ticket the agent may build states what "done" means: a heading (or the
+// triage brief's bold label) "Acceptance criteria" followed, before the next
+// heading or bold label, by list items (plain or checkbox). Returns their text.
+function acceptanceCriteria(text) {
+  const m = /^(?:#{1,6}\s*Acceptance criteria|\*\*Acceptance criteria:?\*\*:?)\s*$([\s\S]*?)(?=^#{1,6}\s|^\*\*[^*\n]+\*\*:?\s*$|(?![\s\S]))/im.exec(text || "");
+  return m ? [...m[1].matchAll(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/gm)].map((x) => x[1]) : [];
+}
+
+// Criteria live in the issue body or in a brief commented by triage or a
+// maintainer (trusted(comment)); the latest trusted brief wins.
+function ticketCriteria({ body, comments = [], trusted }) {
+  for (const c of [...comments].reverse()) {
+    const items = trusted(c) ? acceptanceCriteria(c.body) : [];
+    if (items.length) return items;
+  }
+  return acceptanceCriteria(body);
 }
 
 // Stage of an open issue from its labels. The cockpit groups its queue by it
@@ -718,7 +729,8 @@ module.exports = {
   fixLoopAction,
   acceptanceMode,
   acceptanceAction,
-  hasAcceptanceCriteria,
+  acceptanceCriteria,
+  ticketCriteria,
   ACCEPTANCE_MARKER_RE,
   isLocalSpecBranch,
   specBranch,

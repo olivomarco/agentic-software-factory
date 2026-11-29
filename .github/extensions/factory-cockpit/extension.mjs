@@ -41,12 +41,14 @@ function grillPrompt(repo, number) {
   ].join("\n");
 }
 
+const LEAVE_TRIAGE = "needs-triage,triage:agent,triage:grill,triage:spec";
+
 // The grilling decides how big the work is; the human only confirms it.
 function sizePrompt(repo, number) {
   return [
     "Finally, propose the size of the work with your reason, and ask me to confirm it with the ask_user tool:",
-    `- Task (small and clear): put an agent brief on the issue (what to change, a "## Acceptance criteria" section of "- [ ]" items a user can observe, how to verify; the factory refuses a ticket without that section) with \`gh issue comment ${number} --repo ${repo} --body-file -\`, then ask me whether to add ready-for-agent (\`gh issue edit ${number} --repo ${repo} --add-label ready-for-agent\`).`,
-    `- Feature (one coherent change): ask me whether to comment /spec on the issue (\`gh issue comment ${number} --repo ${repo} --body /spec\`) to have the factory write the spec.`,
+    `- Task (small and clear): put an agent brief on the issue (what to change, a "## Acceptance criteria" section of "- [ ]" items a user can observe, how to verify; the factory refuses a ticket without that section) with \`gh issue comment ${number} --repo ${repo} --body-file -\`, then ask me whether to approve it for the agent (\`gh issue edit ${number} --repo ${repo} --add-label ready-for-agent --remove-label ${LEAVE_TRIAGE}\`).`,
+    `- Feature (one coherent change): ask me whether to comment /spec on the issue (\`gh issue comment ${number} --repo ${repo} --body /spec && gh issue edit ${number} --repo ${repo} --remove-label ${LEAVE_TRIAGE}\`) to have the factory write the spec.`,
     `- Epic (several features): propose the list of features and let me edit it. For each one, create a child issue with \`gh issue create --repo ${repo} --title "<feature title>" --label needs-triage --body-file -\` holding that feature's slice of the grilling summary and "Part of #${number}", then link it as a sub-issue: \`gh api -X POST repos/${repo}/issues/${number}/sub_issues -F sub_issue_id=$(gh api repos/${repo}/issues/<child> --jq .id)\`. Then \`gh issue edit ${number} --repo ${repo} --add-label epic --remove-label needs-triage\`. Never comment /spec on the epic itself; each child gets grilled or /spec'd later.`,
   ].join("\n");
 }
@@ -143,6 +145,7 @@ async function perform(entry, action, number, text) {
   entry.cache = null;
   if (action === "dispatch") return "Dispatcher started";
   if (action === "rerun-run") return `Re-running workflow run ${number}`;
+  if (action === "approve-agent") return `#${number} is approved for the agent; the dispatcher picks it up`;
   if (action === "retry-agent") return `#${number} is ready for the agent again; the dispatcher picks it up`;
   return `${action} done on #${number}`;
 }

@@ -52,7 +52,8 @@ factory specifics:
    or `scripts/`: they define the factory and the environments it runs in.
 5. Self-review with the `code-review` skill against the pull request's base
    branch, and fix what it finds before finishing.
-6. Check every item of the ticket's `## Acceptance criteria` against your
+6. Check every item of the ticket's acceptance criteria (in the body, or in
+   the latest triage or maintainer brief comment) against your
    change, as the acceptance review will: name the code that does it and the
    test that would fail without it. Finish anything partial or missing.
 

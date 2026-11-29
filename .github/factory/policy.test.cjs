@@ -41,7 +41,8 @@ const {
   fixLoopAction,
   acceptanceMode,
   acceptanceAction,
-  hasAcceptanceCriteria,
+  acceptanceCriteria,
+  ticketCriteria,
   parseFixRequest,
 } = require("./policy.cjs");
 
@@ -188,11 +189,20 @@ test("acceptance is dispatched once per head, retried once, then handed to a hum
 });
 
 test("a ticket needs an acceptance criteria section with at least one checkbox", () => {
-  assert.strictEqual(hasAcceptanceCriteria("## What\nx\n\n## Acceptance criteria\n\n- [ ] Empty list shows a hint\n"), true);
-  assert.strictEqual(hasAcceptanceCriteria("### Acceptance criteria\n- [x] done"), true);
-  assert.strictEqual(hasAcceptanceCriteria("## Acceptance criteria\n\nTBD\n## Notes\n- [ ] not here"), false);
-  assert.strictEqual(hasAcceptanceCriteria("- [ ] a checkbox without the section"), false);
-  assert.strictEqual(hasAcceptanceCriteria(null), false);
+  assert.deepStrictEqual(acceptanceCriteria("## What\nx\n\n## Acceptance criteria\n\n- [ ] Empty list shows a hint\n- [x] done\n"), ["Empty list shows a hint", "done"]);
+  assert.deepStrictEqual(acceptanceCriteria("### Acceptance criteria\n- Title reads `My todos`\n* Adding still works"), ["Title reads `My todos`", "Adding still works"]);
+  assert.deepStrictEqual(acceptanceCriteria("## Acceptance criteria\n\nTBD\n## Notes\n- not here"), []);
+  assert.deepStrictEqual(acceptanceCriteria("- a bullet without the section"), []);
+  assert.deepStrictEqual(acceptanceCriteria(null), []);
+  assert.deepStrictEqual(acceptanceCriteria("**Acceptance criteria:**\n- [ ] Title reads `My todos`\n\n**Out of scope:**\n- the favicon"), ["Title reads `My todos`"], "the triage brief's bold label");
+});
+
+test("a ticket's criteria come from its body or a trusted brief, the latest brief winning", () => {
+  const brief = (author, item) => ({ author, body: `## Agent brief\n\n## Acceptance criteria\n- ${item}` });
+  const trusted = (c) => c.author !== "stranger";
+  assert.deepStrictEqual(ticketCriteria({ body: "## Acceptance criteria\n- from body", comments: [], trusted }), ["from body"]);
+  assert.deepStrictEqual(ticketCriteria({ body: "", comments: [brief("github-actions[bot]", "old"), brief("marco", "new")], trusted }), ["new"]);
+  assert.deepStrictEqual(ticketCriteria({ body: "no criteria", comments: [brief("stranger", "injected")], trusted }), []);
 });
 
 test("closingRefs finds same-repo closing keywords only", () => {

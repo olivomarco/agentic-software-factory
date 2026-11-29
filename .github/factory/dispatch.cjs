@@ -17,8 +17,9 @@
 //      [Acceptance] threads and new CodeQL alerts on its PRs, at most
 //      MAX_FIX_ROUNDS times, then label the PR `needs-human`.
 //      @copilot only answers users with write access, hence the agent token.
-// A ticket without an "Acceptance criteria" checklist is never assigned: it
-// goes back to `needs-info`.
+// A ticket without an "Acceptance criteria" list (in its body, or in a brief
+// commented by triage or a maintainer) is never assigned: it goes back to
+// `needs-info`.
 // Recovery from failures (infrastructure included):
 //   - watchdog (in 1.): a ticket whose agent session failed, stalled or never
 //     opened a PR is retried MAX_AGENT_RETRIES times, then handed to a human
@@ -41,7 +42,7 @@ const {
   fixLoopAction,
   acceptanceMode,
   acceptanceAction,
-  hasAcceptanceCriteria,
+  ticketCriteria,
   ACCEPTANCE_MARKER_RE,
   parseFixRequest,
   AGENT_LIMITS,
@@ -110,6 +111,21 @@ module.exports = async ({ github, bot = github, context, core }) => {
   async function canWrite(login) {
     const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: login }).catch(() => ({ data: {} }));
     return WRITE_ROLES.has(data.role_name) || WRITE_ROLES.has(data.permission);
+  }
+
+  const writers = new Map();
+  const isWriter = async (login) => {
+    if (!writers.has(login)) writers.set(login, await canWrite(login));
+    return writers.get(login);
+  };
+  async function hasCriteria(issue) {
+    const raw = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
+    const comments = [];
+    for (const c of raw.filter((c) => /acceptance criteria/i.test(c.body || ""))) {
+      const login = c.user?.login || "";
+      comments.push({ body: c.body, ok: login === "github-actions[bot]" || (c.user?.type !== "Bot" && (await isWriter(login))) });
+    }
+    return ticketCriteria({ body: issue.body, comments, trusted: (c) => c.ok }).length > 0;
   }
 
   // Who added the label last? A maintainer, or this repo's own workflows (plan).
@@ -368,10 +384,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
         await removeLabel(n, "ready-for-agent");
         return "skipped";
       }
-      if (!hasAcceptanceCriteria(issue.body)) {
+      if (!(await hasCriteria(issue))) {
         await comment(
           n,
-          "This ticket has no `## Acceptance criteria` checklist, so the factory cannot judge when it is done. Add the user-observable criteria as `- [ ]` items, then label it `ready-for-agent` again.",
+          "This ticket has no `## Acceptance criteria` list, in its description or in a brief from triage or a maintainer, so the factory cannot judge when it is done. Add the user-observable criteria as list items under that heading, then label it `ready-for-agent` again.",
         );
         await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["needs-info"] });
         await removeLabel(n, "ready-for-agent");
