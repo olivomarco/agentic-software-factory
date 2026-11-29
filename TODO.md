@@ -6,6 +6,7 @@
 - App rebuild skills for Azure.
 - Skills for Azure AI agents and apps.
 - Cloud architecture diagram skill.
+- `impeccable`: vendored but unused. Decide how agents use it on UI tickets (auto-load or explicit), whether to add its edit hook, and whether the cloud agent can reach its engine download.
 
 ## 2. Shared understanding between humans and agents
 

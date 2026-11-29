@@ -1,0 +1,32 @@
+name: Release
+
+# Tags a release when a spec's integration pull request merges
+# (.github/factory/release.cjs). No model, no agent token.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: factory-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/factory
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        env:
+          PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}
+        with:
+          script: |
+            const { release } = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/release.cjs`);
+            await release({ github, context, core, paused: process.env.PAUSED === "true" });
