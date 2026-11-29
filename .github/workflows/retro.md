@@ -119,7 +119,7 @@ in the same PR. If it was right but incomplete, extend it.
 At most one pull request per key. For each, starting from the default branch
 each time:
 
-1. `git checkout -b retro/<slug> origin/HEAD`, make one change (ideally one
+1. `git checkout -b retro/<slug> origin/${{ github.event.repository.default_branch }}`, make one change (ideally one
    file), run `npm test`, commit it.
 2. Call `create_pull_request` with that branch. Title in Conventional Commits
    with the `retro` scope (`test(retro): …`, `docs(retro): …`,

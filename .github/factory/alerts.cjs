@@ -62,10 +62,13 @@ module.exports = async ({ github, context, core }) => {
     }
   }
 
-  // 1. A factory workflow failing (or recovering) on the default branch.
-  const run = context.payload.workflow_run;
-  if (run && WATCHED.includes(run.name) && run.head_branch === repoInfo.default_branch && !/^pull_request/.test(run.event)) {
-    if (["failure", "success"].includes(run.conclusion)) {
+  // 1. A factory workflow failing (or recovering) on the default branch. Swept
+  // from each watched workflow's latest finished run, not read from the
+  // triggering event: the concurrency group drops queued runs, events included.
+  const { data: recent } = await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, branch: repoInfo.default_branch, status: "completed", per_page: 100 });
+  for (const name of WATCHED) {
+    const run = recent.workflow_runs.find((r) => r.name === name && !/^pull_request/.test(r.event) && ["failure", "success"].includes(r.conclusion));
+    if (run) {
       await condition(
         `[factory] ${run.name} is failing`,
         run.conclusion === "failure",

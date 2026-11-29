@@ -158,6 +158,10 @@ elif ! gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_A
   echo "    gh secret set GH_AW_CI_TRIGGER_TOKEN --repo $repo"
 fi
 
+# CodeQL and dependency review need GitHub Code Security on private repositories;
+# without it their checks can never pass, so nothing may require them.
+code_security="$(gh api "repos/$repo" --jq '.visibility == "public" or .security_and_analysis.code_security.status == "enabled" or .security_and_analysis.advanced_security.status == "enabled"')"
+
 if $ruleset; then
   echo "== Branch rulesets"
   err="$(mktemp)"
@@ -183,7 +187,7 @@ if $ruleset; then
     }
     # Admins (role id 5) may bypass the default branch's ruleset through a pull
     # request only; every other ruleset, and every run without the flag, has none.
-    python3 - "$file" "$prepared" "$admin_bypass" <<'PY'
+    python3 - "$file" "$prepared" "$admin_bypass" "$code_security" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 main = "~DEFAULT_BRANCH" in d["conditions"]["ref_name"]["include"]
@@ -192,6 +196,12 @@ d["bypass_actors"] = (
     if sys.argv[3] == "true" and main
     else []
 )
+if sys.argv[4] != "true":
+    d["rules"] = [r for r in d["rules"] if r["type"] != "code_scanning"]
+    for r in d["rules"]:
+        if r["type"] == "required_status_checks":
+            p = r["parameters"]
+            p["required_status_checks"] = [c for c in p["required_status_checks"] if c["context"] not in ("analyze", "dependency-review")]
 json.dump(d, open(sys.argv[2], "w"))
 PY
     if apply "$prepared" 2>"$err"; then
@@ -199,17 +209,17 @@ PY
       echo "  '$name' applied$bypass_note"
       continue
     fi
+    $code_security || echo "  no Code Security here: '$name' leaves out code_scanning, analyze and dependency-review"
     # The copilot_code_review rule is not available on every plan.
     python3 - "$prepared" "$fallback" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-d["rules"] = [r for r in d["rules"] if r["type"] not in ("copilot_code_review", "code_scanning")]
+d["rules"] = [r for r in d["rules"] if r["type"] != "copilot_code_review"]
 json.dump(d, open(sys.argv[2], "w"))
 PY
     if apply "$fallback" 2>>"$err"; then
-      echo "  '$name' applied WITHOUT copilot_code_review and code_scanning (not accepted here)."
-      echo "  Enable automatic Copilot code review in the repository settings; CodeQL"
-      echo "  still runs and the risk gate still waits for its check."
+      echo "  '$name' applied WITHOUT copilot_code_review (not accepted here)."
+      echo "  Enable automatic Copilot code review in the repository settings."
     else
       cat "$err" >&2
       echo "  Could not apply '$name'. You need admin rights on $repo." >&2
@@ -247,7 +257,11 @@ seed_var() {
 seed_var FACTORY_MAX_ACTIVE 3
 seed_var FACTORY_MAX_SESSIONS_PER_DAY 20
 seed_var FACTORY_MAX_FIX_ROUNDS 2
-seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite,analyze,dependency-review,CodeQL"
+if $code_security; then
+  seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite,analyze,dependency-review,CodeQL"
+else
+  seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite"
+fi
 seed_var FACTORY_START_CMD "npm start"
 seed_var FACTORY_EVIDENCE_PATHS "/"
 seed_var FACTORY_TEST_CMD "node --test"

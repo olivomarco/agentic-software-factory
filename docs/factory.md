@@ -108,7 +108,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
 | External timer | `scripts/factory-tick.sh`, `docs/external-timer.md` (+ Logic App definition) | Starts the dispatcher and gate sweeps every 10 minutes from a scheduler you trust; GitHub's own schedules stay as a fallback |
 | Alerts | `.github/workflows/alerts.yml`, `.github/factory/alerts.cjs` | @-mentions `FACTORY_OWNERS` on items labelled `agent:failed`, `factory:failure` or `needs-human` (once per time the label is added); opens and closes `[factory] … is failing` and `[factory] Agent session cap reached` issues; optional webhook |
-| Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, triage re-runs or automatic merges; `--hard` also disables the factory workflows; `off` resumes |
+| Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: Standards and Spec axes, reads the ticket and its parent spec |
 | Review fix loop | `.github/factory/dispatch.cjs` (step 4) | `@copilot` addresses Copilot's comments, `FACTORY_MAX_FIX_ROUNDS` times, then `needs-human`; also `needs-human` when a round ends without a new commit |
@@ -428,8 +428,10 @@ off for team repositories.
   for a human (the gate shows which check is missing).
 - CodeQL reports its `CodeQL` check a little after the `analyze` run ends,
   so the gate may merge on its next sweep (every 15 minutes) instead of
-  right away. On plans without code scanning rulesets the setup script drops
-  the `code_scanning` rule; the gate still waits for the check.
+  right away. Without GitHub Code Security (private repositories) CodeQL and
+  dependency review cannot pass, so the setup script leaves `code_scanning`,
+  `analyze` and `dependency-review` out of the rulesets and `CodeQL` out of
+  `FACTORY_REQUIRED_CHECKS`.
 - The `factory-evidence` branch keeps every screenshot ever published; delete
   it now and then (`git push origin --delete factory-evidence`), older
   comments then show broken images. Screenshots use the app's synthetic

@@ -47,7 +47,7 @@ function sizePrompt(repo, number) {
     "Finally, propose the size of the work with your reason, and ask me to confirm it with the ask_user tool:",
     `- Task (small and clear): put an agent brief on the issue (what to change, acceptance criteria, how to verify) with \`gh issue comment ${number} --repo ${repo} --body-file -\`, then ask me whether to add ready-for-agent (\`gh issue edit ${number} --repo ${repo} --add-label ready-for-agent\`).`,
     `- Feature (one coherent change): ask me whether to comment /spec on the issue (\`gh issue comment ${number} --repo ${repo} --body /spec\`) to have the factory write the spec.`,
-    `- Epic (several features): propose the list of features and let me edit it. For each one, create a child issue with \`gh issue create --repo ${repo} --label needs-triage --body-file -\` holding that feature's slice of the grilling summary and "Part of #${number}", then link it as a sub-issue: \`gh api -X POST repos/${repo}/issues/${number}/sub_issues -F sub_issue_id=$(gh api repos/${repo}/issues/<child> --jq .id)\`. Then \`gh issue edit ${number} --repo ${repo} --add-label epic --remove-label needs-triage\`. Never comment /spec on the epic itself; each child gets grilled or /spec'd later.`,
+    `- Epic (several features): propose the list of features and let me edit it. For each one, create a child issue with \`gh issue create --repo ${repo} --title "<feature title>" --label needs-triage --body-file -\` holding that feature's slice of the grilling summary and "Part of #${number}", then link it as a sub-issue: \`gh api -X POST repos/${repo}/issues/${number}/sub_issues -F sub_issue_id=$(gh api repos/${repo}/issues/<child> --jq .id)\`. Then \`gh issue edit ${number} --repo ${repo} --add-label epic --remove-label needs-triage\`. Never comment /spec on the epic itself; each child gets grilled or /spec'd later.`,
   ].join("\n");
 }
 
@@ -73,7 +73,7 @@ function architecturePrompt(repo, number) {
       : "Write the HTML report and open it in the browser.",
     "Then ask me which candidate to explore, with the ask_user tool, and grill me through it one question at a time.",
     prototypeLine(repo, number),
-    `When we settle on a deepening, file it as an issue with \`gh issue create --repo ${repo} --label refactor --body-file -\`: the problem, the deepened module and its seam, what tests change, and a "## Grilling summary (local session)" with the decisions and their reasons${number > 0 ? `, linking back to #${number}` : ""}. Then ask me whether to comment /spec on it so the factory writes the spec.`,
+    `When we settle on a deepening, file it as an issue with \`gh issue create --repo ${repo} --title "<refactor title>" --label refactor --body-file -\`: the problem, the deepened module and its seam, what tests change, and a "## Grilling summary (local session)" with the decisions and their reasons${number > 0 ? `, linking back to #${number}` : ""}. Then ask me whether to comment /spec on it so the factory writes the spec.`,
     "GLOSSARY.md and ADR changes the skill makes stay uncommitted: show me the diff and ask before committing or pushing anything.",
   ].join("\n");
 }
@@ -147,14 +147,15 @@ async function perform(entry, action, number, text) {
   return `${action} done on #${number}`;
 }
 
+// Well above the idea box's 8,000 characters once JSON-escaped; an oversized
+// body is drained and answered, not cut off, so the panel can show why.
 function readBody(req) {
   return new Promise((ok, fail) => {
     let s = "";
     req.on("data", (c) => {
-      s += c;
-      if (s.length > 10_000) req.destroy();
+      if (s.length <= 64_000) s += c;
     });
-    req.on("end", () => ok(s));
+    req.on("end", () => (s.length > 64_000 ? fail(new CanvasError("too_large", "The request is too large")) : ok(s)));
     req.on("error", fail);
   });
 }
