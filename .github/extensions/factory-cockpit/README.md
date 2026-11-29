@@ -62,10 +62,11 @@ runs. See "When things fail" in `docs/factory.md`.
 - **Open / Closed / All**, next to the search box, switches every tab between
   open work and the 50 most recently closed issues, specs and pull requests
   (done or not planned; merged or closed unmerged). The choice is remembered.
-- **Quick filters**, the chips under the search box, are per tab (Needs a human,
-  Agent, Blocked, Bugs… on the Queue; Epics, Approved… on Specs; Blocking review,
+- **Quick filters**, the chips under the search box, are per tab (the stages,
+  then Blocked, Bugs… on the Queue; Epics, Approved… on Specs; Blocking review,
   Low or High risk, Into `main`, Merged… on PRs). Each one shows how many items
-  it would leave and toggles a qualifier in the search box, so you can see and edit what is applied.
+  it would leave, is hidden when that is none, and toggles a qualifier in the
+  search box, so you can see and edit what is applied.
 - **The search box** takes free text (number, title, label) and GitHub-style
   qualifiers, which it suggests as you type (`Tab` or `Enter` to accept):
 
@@ -77,6 +78,7 @@ runs. See "When things fail" in `docs/factory.md`.
   | `is:spec`, `is:draft` | Specs, draft pull requests |
   | `is:blocking` | Pull requests whose acceptance review found blocking gaps |
   | `epic:#N` | Epic `#N`, its features, their tickets and pull requests |
+  | `stage:KEY` | Queue stage: `attention`, `triage:agent`, `triage:grill`, `triage:spec`, `triage`, `needs-info`, `spec`, `approved`, `ready`, `in-progress`, `human`, `scorecard` |
   | `label:NAME`, `risk:low\|high`, `base:BRANCH`, `author:LOGIN`, `assignee:LOGIN` | As on GitHub; `base:` matches a prefix, so `base:factory/` is every spec branch |
 
   Prefix any term with `-` to exclude it (`-label:bug`). Each tab keeps its own
