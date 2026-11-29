@@ -940,9 +940,11 @@ const idea = $("#idea");
 const ideaButtons = [$("#capture"), $("#grill-new")];
 const syncIdea = () => ideaButtons.forEach((b) => (b.disabled = !idea.value.trim()));
 async function submitIdea(action) {
-  if (!idea.value.trim()) return;
+  if (idea.readOnly || !idea.value.trim()) return;
+  idea.readOnly = true; // one issue per submit, and no typing lost to the clear below
   ideaButtons.forEach((b) => (b.disabled = true));
   if (await act(action, 0, null, idea.value)) idea.value = "";
+  idea.readOnly = false;
   syncIdea();
 }
 idea.addEventListener("input", syncIdea);
