@@ -19,6 +19,7 @@ const {
   isCopilotDone,
   isCopilotUnfinished,
   acceptanceMode,
+  acceptancePasses,
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
@@ -108,15 +109,20 @@ module.exports = async ({ github, context, core }) => {
     return null;
   }
 
-  // Agent, integration and local-lane PRs also need the acceptance review;
-  // its advisory verdict (neutral) passes.
-  async function checksPassed(pr) {
+  // Agent, integration and local-lane PRs also need the acceptance review.
+  // Fix rounds count only when a writer (the dispatcher's token) asked for them.
+  async function checksPassed(pr, comments) {
     const missing = [];
-    const names = acceptanceMode(pr.head.ref) ? [...requiredChecks, "acceptance"] : requiredChecks;
-    for (const name of names) {
+    const mode = acceptanceMode(pr.head.ref);
+    let fixRounds = 0;
+    for (const c of comments) if (parseFixRequest(c.body) && c.user?.type === "User" && (await canWrite(c.user.login))) fixRounds++;
+    for (const name of requiredChecks) {
       const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: name, filter: "latest" });
-      const ok = name === "acceptance" ? ["success", "neutral"] : ["success"];
-      if (!data.check_runs.some((c) => ok.includes(c.conclusion))) missing.push(name);
+      if (!data.check_runs.some((c) => c.conclusion === "success")) missing.push(name);
+    }
+    if (mode) {
+      const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: "acceptance", filter: "latest" });
+      if (!data.check_runs.some((c) => acceptancePasses({ conclusion: c.conclusion, mode, fixRounds }))) missing.push("acceptance");
     }
     return missing;
   }
@@ -312,7 +318,7 @@ module.exports = async ({ github, context, core }) => {
     // A session that died before its wrap-up leaves "[WIP]": the squash commit
     // would carry it and the description is unfinished. The dispatcher retries.
     if (isCopilotUnfinished(pr)) return log("the agent has not finished: the title still starts with [WIP]");
-    const missing = await checksPassed(pr);
+    const missing = await checksPassed(pr, comments);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
     if (requireCopilotReview && !copilotReviewed) {

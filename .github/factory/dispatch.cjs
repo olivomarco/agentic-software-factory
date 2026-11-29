@@ -489,8 +489,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const latestCheck = async (sha, name) =>
     (await bot.rest.checks.listForRef({ owner, repo, ref: sha, check_name: name, filter: "latest" })).data.check_runs.find((c) => c.status === "completed");
 
-  // CodeQL alerts on the PR that the default branch does not have.
-  async function newAlerts(number) {
+  // CodeQL alerts on the PR that neither its base nor the default branch has
+  // (a factory/spec-N base may already carry earlier tickets' alerts).
+  async function newAlerts({ number, base }) {
     const list = (ref) =>
       bot.paginate(bot.rest.codeScanning.listAlertsForRepo, { owner, repo, ref, state: "open", per_page: 100 }).catch((e) => {
         if ([403, 404].includes(e.status)) return null;
@@ -498,7 +499,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
       });
     const onPr = await list(`refs/pull/${number}/head`);
     if (!onPr) return [];
-    const known = new Set(((await list(`refs/heads/${defaultBranch}`)) || []).map((a) => a.number));
+    const known = new Set();
+    for (const ref of new Set([defaultBranch, base.ref])) for (const a of (await list(`refs/heads/${ref}`)) || []) known.add(a.number);
     return onPr.filter((a) => !known.has(a.number));
   }
 
@@ -566,7 +568,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const acceptanceThreads = threads.filter((c) => /^github-actions(\[bot\])?$/.test(c.author?.login || "") && /^\[Acceptance\]/.test(c.body || "")).length;
     // A failed verdict blocks even when the review anchored no thread.
     const acceptance = Math.max(acceptanceThreads, verdict.conclusion === "failure" ? 1 : 0);
-    const alerts = reviewedHead ? await newAlerts(pr.number) : [];
+    const alerts = reviewedHead ? await newAlerts(pr) : [];
     const blocking = copilotThreads + acceptance + alerts.length;
     const requestedForHead = requests.some((r) => r.sha === pr.head.sha);
 

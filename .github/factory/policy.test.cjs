@@ -39,6 +39,7 @@ const {
   triageRetry,
   blockingThreads,
   fixLoopAction,
+  acceptancePasses,
   acceptanceMode,
   acceptanceAction,
   acceptanceCriteria,
@@ -167,6 +168,15 @@ test("the fix loop waits for both reviews and gives advisory findings one round"
   assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
   assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "request");
   assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral", rounds: 1 }), "none", "advisory never escalates");
+});
+
+test("an advisory verdict lets an agent PR merge only after its fix round was asked for", () => {
+  assert.strictEqual(acceptancePasses({ conclusion: "success", mode: "ticket", fixRounds: 0 }), true);
+  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 0 }), false, "the dispatcher has not asked yet");
+  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 1 }), true);
+  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "spec", fixRounds: 0 }), true, "no agent to fix a spec PR");
+  assert.strictEqual(acceptancePasses({ conclusion: "failure", mode: "ticket", fixRounds: 2 }), false);
+  assert.strictEqual(acceptancePasses({ conclusion: undefined, mode: "spec", fixRounds: 0 }), false);
 });
 
 test("acceptance reviews agent, integration and local-lane PRs only", () => {

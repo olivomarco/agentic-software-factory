@@ -288,6 +288,14 @@ function fixLoopAction({ reviewedHead, acceptance, blocking, busy, requestedForH
   return acceptance === "neutral" && rounds === 0 ? "request" : "none";
 }
 
+// Whether the acceptance check lets the gate merge. An advisory verdict
+// (neutral) on an agent PR first gets the fix round fixLoopAction promises it,
+// so it passes only once the dispatcher has asked for one (fixRounds > 0).
+function acceptancePasses({ conclusion, mode, fixRounds }) {
+  if (conclusion === "success") return true;
+  return conclusion === "neutral" && (mode !== "ticket" || fixRounds > 0);
+}
+
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
 // an agent PR against its ticket, an integration or local-lane PR against the
 // whole spec. Everything else (humans', retro) has no acceptance check.
@@ -727,6 +735,7 @@ module.exports = {
   blockingThreads,
   parseFixRequest,
   fixLoopAction,
+  acceptancePasses,
   acceptanceMode,
   acceptanceAction,
   acceptanceCriteria,

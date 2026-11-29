@@ -5,8 +5,8 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [] }) {
-  const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" }, assignees: [] };
+async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [] }) {
+  const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
@@ -16,7 +16,7 @@ async function sweep({ checks = {}, reviews = [], threads = [] }) {
   const lists = {
     "pulls.list": [pr],
     "pulls.listReviews": reviews,
-    "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : []),
+    "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
   };
   const rest = new Proxy({}, {
     get: (_, ns) => new Proxy({}, {
@@ -63,4 +63,10 @@ test("one fix round covers acceptance findings and new CodeQL alerts", async () 
 
 test("the fix loop waits for Copilot code review of the head", async () => {
   assert.deepStrictEqual(await sweep({ checks: { test: "success", acceptance: "failure" } }), []);
+});
+
+test("CodeQL alerts the spec branch already has are not the ticket's to fix", async () => {
+  const thread = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Acceptance] missing", author: { login: "github-actions" } }] } };
+  const [ask] = await sweep({ checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed, threads: [thread], base: "factory/spec-3", baseAlerts: [{ number: 9 }] });
+  assert.doesNotMatch(ask.body, /CodeQL/);
 });
