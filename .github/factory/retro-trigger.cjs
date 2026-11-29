@@ -26,6 +26,7 @@ const {
   closingRefs,
   isCopilotReviewerLogin,
   AGENT_RETRY_MARKER,
+  parseFixRequest,
 } = require("./policy.cjs");
 
 const BRANCH = "factory-retro";
@@ -69,12 +70,15 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
   const labels = pr.labels.map((l) => l.name);
   const at = pr.merged_at || pr.closed_at;
   const list = (fn, args) => github.paginate(fn, { owner, repo, per_page: 100, ...args });
+  const riskKeys = labels.includes("risk:high")
+    ? classifyRisk({ files: await list(github.rest.pulls.listFiles, { pull_number: pr.number }), labels, door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body) }).keys
+    : [];
+  const prComments = await list(github.rest.issues.listComments, { issue_number: pr.number });
 
   // Gate calibration. A hold label means a human was asked for, whatever the rules.
   let gate = null;
   if (labels.includes("risk:high") && !labels.some((l) => ["hold", "needs-human"].includes(l))) {
-    const files = await list(github.rest.pulls.listFiles, { pull_number: pr.number });
-    const keys = classifyRisk({ files, labels, door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body) }).keys.map(gateKey);
+    const keys = riskKeys.map(gateKey);
     const events = await list(github.rest.issues.listEvents, { issue_number: pr.number });
     const heldAt = events.find((e) => e.event === "labeled" && e.label?.name === "risk:high")?.created_at;
     if (keys.length && heldAt) {
@@ -82,7 +86,7 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
         heldAt,
         reviews: await list(github.rest.pulls.listReviews, { pull_number: pr.number }),
         reviewComments: await list(github.rest.pulls.listReviewComments, { pull_number: pr.number }),
-        comments: await list(github.rest.issues.listComments, { issue_number: pr.number }),
+        comments: prComments,
         commits: await list(github.rest.pulls.listCommits, { pull_number: pr.number }),
       });
       gate = { keys, clean };
@@ -98,7 +102,13 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
       const comments = await list(github.rest.issues.listComments, { issue_number: n });
       retries += comments.filter((c) => (c.body || "").includes(AGENT_RETRY_MARKER)).length;
     }
-    keys = frictionKeys({ reviewComments, failedRuns: runs.filter((r) => r.conclusion === "failure").map((r) => r.name), retries });
+    keys = frictionKeys({
+      reviewComments,
+      failedRuns: runs.filter((r) => r.conclusion === "failure").map((r) => r.name),
+      retries,
+      fixRounds: new Set(prComments.map((c) => parseFixRequest(c.body)?.round).filter(Boolean)).size,
+      sizeHeld: riskKeys.some((k) => k.startsWith("size:")),
+    });
   }
   if (!keys.length && !gate) return core.info(`#${pr.number}: smooth run, no retro`);
 

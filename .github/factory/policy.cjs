@@ -548,7 +548,9 @@ const RETRO_LIMITS = { threshold: 2, windowMs: 56 * DAY_MS, maxHits: 5, proposal
 const STANDARDS_RE = /^(?:Possible\s+)?\[Standards\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
 const ACCEPTANCE_RE = /^(?:Possible\s+)?\[Acceptance\]/i;
 
-function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0 }) {
+// fixRounds: dispatcher fix requests on the PR; sizeHeld: the size gate held it.
+// Either one is a proxy for a ticket too big for one agent session.
+function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0, fixRounds = 0, sizeHeld = false }) {
   const keys = new Set();
   for (const c of reviewComments) {
     const m = STANDARDS_RE.exec(c.body || "");
@@ -557,6 +559,7 @@ function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0 }) {
   }
   for (const name of failedRuns) keys.add(`check:${name}`);
   if (retries) keys.add("agent:retry");
+  if (fixRounds >= 2 || sizeHeld) keys.add("ticket:oversized");
   return [...keys].sort();
 }
 
