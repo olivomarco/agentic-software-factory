@@ -43,7 +43,13 @@
   .live.stale { background: var(--subtle); animation: none; }
   .live.err { background: var(--bad); animation: none; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
-  .tools { display: flex; gap: 4px; }
+  .tools { display: flex; align-items: center; gap: 4px; }
+  .fstat { display: inline-flex; align-items: center; gap: 6px; height: 24px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .fstat b { color: var(--fg); font-weight: 600; }
+  .fstat .sep { width: 1px; height: 12px; background: var(--line); }
+  .fstat.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); color: var(--warn); }
+  .fstat.bad { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-soft); color: var(--bad); }
+  .fstat.warn b, .fstat.bad b { color: inherit; }
   .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; text-decoration: none; }
   .icon-btn:hover { background: var(--hover); color: var(--fg); border-color: var(--line-soft); }
   .icon-btn.spin svg { animation: spin .8s linear infinite; }
@@ -178,12 +184,23 @@
   .tickets a:hover { color: var(--accent); }
   .tickets .closed a { color: var(--subtle); text-decoration: line-through; }
   .st { width: 16px; height: 16px; display: grid; place-items: center; }
+  .tickets .sub { flex: none; color: var(--subtle); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .epic-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--line-soft)); border-radius: 999px; background: color-mix(in srgb, var(--purple) 10%, transparent); color: var(--purple); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; max-width: 220px; }
+  .epic-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .epic-chip:hover { background: color-mix(in srgb, var(--purple) 18%, transparent); }
+  .epic-chip:focus-visible, .fstat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend .dot { width: 7px; height: 7px; }
 
   /* Pull requests */
   .diff { font-variant-numeric: tabular-nums; }
   .diff .add { color: var(--ok); } .diff .del { color: var(--bad); }
   .checks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .checks span { display: inline-flex; align-items: center; gap: 5px; }
+  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .verdict a.badge { text-decoration: none; }
+  .verdict a.badge:hover { box-shadow: 0 0 0 1px currentColor; }
   .gate-note { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--canvas); color: var(--muted); font-size: 12px; }
 
   /* States */
@@ -205,6 +222,9 @@
   dialog p { margin: 0; color: var(--muted); }
   dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
 
+  .result .epic-chip { max-width: 200px; }
+  @media (max-width: 640px) { .fstat .wide { display: none; } .result .epic-chip { max-width: 120px; } }
+  @media (max-width: 480px) { .fstat:not(.warn):not(.bad) { display: none; } }
   @media (max-width: 520px) { .search kbd { display: none; } .seg { flex: 1; } .seg button { flex: 1; justify-content: center; } .section > summary .hint { display: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
@@ -220,6 +240,7 @@
       <div class="sub"><span id="live" class="live stale" title="Live updates"></span><a id="repo" target="_blank" rel="noopener">…</a><span>·</span><span id="fetched">loading</span></div>
     </div>
     <div class="tools">
+      <span id="fstat" class="fstat" hidden></span>
       <a id="project" class="icon-btn" target="_blank" rel="noopener" title="Project board" hidden></a>
       <button id="architecture" class="icon-btn" title="Architecture review in this Copilot CLI session"></button>
       <button id="dispatch" class="icon-btn" title="Run the dispatcher now"></button>
@@ -297,17 +318,18 @@ const ICON = {
 // Failures the factory could not recover from on its own (docs/factory.md, "When things fail").
 const ATTENTION = { key: "attention", title: "Needs attention", hint: "Failed runs and work the factory handed back after a retry", c: "var(--bad)" };
 
+// waiting: the next step is a person's, so cards show how long they sat idle, oldest first.
 const STAGES = [
-  { key: "triage:agent", title: "Approve for agent", hint: "Triage found it small and clear: check the criteria, then hand it to the agent", c: "var(--teal)" },
-  { key: "triage:grill", title: "To grill", hint: "Triage found open decisions: settle them in a grilling session", c: "var(--purple)" },
-  { key: "triage:spec", title: "To spec", hint: "Clear what and why, needs a design: /spec it", c: "var(--accent)" },
-  { key: "triage", title: "Untriaged", hint: "No triage verdict yet: re-run triage, or grill it", c: "var(--gray)" },
+  { key: "triage:agent", title: "Approve for agent", hint: "Triage found it small and clear: check the criteria, then hand it to the agent", c: "var(--teal)", waiting: true },
+  { key: "triage:grill", title: "To grill", hint: "Triage found open decisions: settle them in a grilling session", c: "var(--purple)", waiting: true },
+  { key: "triage:spec", title: "To spec", hint: "Clear what and why, needs a design: /spec it", c: "var(--accent)", waiting: true },
+  { key: "triage", title: "Untriaged", hint: "No triage verdict yet: re-run triage, or grill it", c: "var(--gray)", waiting: true },
   { key: "needs-info", title: "Waiting for info", hint: "The reporter has questions to answer", c: "var(--orange)" },
-  { key: "spec", title: "Spec to approve", hint: "Read ## Spec on the issue, then approve", c: "var(--accent)" },
+  { key: "spec", title: "Spec to approve", hint: "Read ## Spec on the issue, then approve", c: "var(--accent)", waiting: true },
   { key: "approved", title: "Approved specs", hint: "Being split into tickets and built", c: "var(--ok)" },
   { key: "ready", title: "Ready for agent", hint: "Waiting for a dispatch slot or a blocker", c: "var(--teal)" },
   { key: "in-progress", title: "In progress", hint: "The cloud agent is working", c: "var(--warn)" },
-  { key: "human", title: "Ready for human", hint: "Needs a person to implement", c: "var(--gray)" },
+  { key: "human", title: "Ready for human", hint: "Needs a person to implement", c: "var(--gray)", waiting: true },
   { key: "scorecard", title: "Scorecards", hint: "Weekly factory reports, nothing to act on", c: "var(--gray)" },
 ];
 
@@ -385,6 +407,62 @@ function ago(iso) {
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return `${Math.round(s / 86400)}d ago`;
+}
+
+// How long a card waiting for a person has had no activity: amber after 2 days, red after 7.
+function idle(iso) {
+  const days = (Date.now() - new Date(iso)) / 86400000;
+  if (!iso || days < 1 / 24) return iso ? el("span", { class: "item", textContent: ago(iso) }) : null;
+  const b = badge(`idle ${ago(iso).replace(/ ago$/, "")}`, days >= 7 ? "bad" : days >= 2 ? "warn" : "neutral");
+  b.title = `No activity since ${new Date(iso).toLocaleString()}`;
+  return b;
+}
+const oldestFirst = (a, b) => (a.updated || "").localeCompare(b.updated || "");
+
+// Epic membership: the epic, its features, their tickets, and the pull requests
+// that build them (from a feature's spec branch, or closing a member). Issues and
+// pull requests share one number space, so one map covers both.
+const isEpic = (s) => s.stage === "epic" || s.labels.includes("epic");
+const allSpecs = () => [...(state.specs || []), ...(state.closed?.specs || [])];
+let epicCache = {};
+function epicIndex() {
+  if (epicCache.state === state) return epicCache.map;
+  const specOf = new Map(allSpecs().map((s) => [s.number, s]));
+  const map = new Map();
+  const add = (n, e) => (map.get(n) || map.set(n, new Set()).get(n)).add(e);
+  for (const e of allSpecs().filter(isEpic)) {
+    add(e.number, e.number);
+    for (const f of e.tickets) {
+      add(f.number, e.number);
+      for (const t of specOf.get(f.number)?.tickets || []) add(t.number, e.number);
+    }
+  }
+  for (const p of [...(state.pulls || []), ...(state.closed?.pulls || [])]) {
+    const spec = /^(?:factory|local)\/spec-(\d+)$/.exec(p.head) || /^(?:factory|local)\/spec-(\d+)$/.exec(p.base);
+    for (const n of [spec && Number(spec[1]), ...(p.closes || [])]) for (const e of map.get(n) || []) add(p.number, e);
+  }
+  epicCache = { state, map, specOf };
+  return map;
+}
+const epicsOf = (x) => epicIndex().get(x.number) || new Set();
+const specByNumber = (n) => (epicIndex(), epicCache.specOf.get(n));
+
+// Focusing an epic filters every tab to it, keeping their other filters; focusing it again clears it.
+function focusEpic(n) {
+  const on = filters.some((f) => f.key === "epic" && f.value === `#${n}` && !f.neg);
+  for (const t of Object.keys(queries)) {
+    const rest = parseQuery(queries[t]).filter((f) => f.key !== "epic").map(tokenOf);
+    queries[t] = [...rest, ...(on ? [] : [`epic:#${n}`])].join(" ") + (on && !rest.length ? "" : " ");
+  }
+  setQuery(queries[tab]);
+}
+function epicChips(x) {
+  return [...epicsOf(x)].filter((n) => n !== x.number).map((n) => {
+    const e = specByNumber(n);
+    const b = el("button", { type: "button", class: "epic-chip", title: `In epic #${n}${e ? `: ${e.title}` : ""}. Click to focus every tab on it` }, "◆", el("span", { textContent: e ? e.title : `#${n}` }));
+    b.onclick = () => focusEpic(n);
+    return b;
+  });
 }
 
 function toast(msg, ok = true) {
@@ -470,19 +548,19 @@ function avatars(logins) {
     ...logins.slice(0, 3).map((l) => el("img", { src: `https://github.com/${encodeURIComponent(l.replace(/\[bot\]$/, ""))}.png?size=40`, alt: l, loading: "lazy", onerror() { this.style.visibility = "hidden"; } })));
 }
 
-function issueMeta(i) {
-  const m = i.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label);
+function issueMeta(i, waiting = false) {
+  const m = [...epicChips(i), ...i.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label)];
   if (i.blockedBy) m.push(badge(`blocked by ${i.blockedBy}`, "bad", "block"));
   if (i.subIssues) m.push(metaItem("branch", `${i.subIssues} tickets`));
   if (i.comments) m.push(metaItem("comment", String(i.comments), `${i.comments} comments`));
-  if (i.updated) m.push(el("span", { class: "item", textContent: ago(i.updated) }));
+  if (i.updated) m.push(waiting ? idle(i.updated) : el("span", { class: "item", textContent: ago(i.updated) }));
   const av = avatars(i.assignees);
   if (av) m.push(av);
   return m;
 }
 
 // Filtering. The search box is the one source of truth: GitHub-style
-// qualifiers (is:, label:, risk:, base:, author:, assignee:), "-" to negate,
+// qualifiers (is:, label:, risk:, base:, author:, assignee:, epic:), "-" to negate,
 // anything else matches the number, title and labels. Chips edit the same text.
 const isCopilot = (login) => /copilot/i.test(login || "");
 const IS = {
@@ -498,6 +576,7 @@ const IS = {
   human: ["Waiting for a human decision", (x) => x.state === "open" && (x.stage === "human" || x.stage === "spec" || x.gate === "pending" || x.gate === "failure")],
   spec: ["Specs", (x) => x.kind === "issue" && (x.subIssues > 0 || ["spec", "approved"].includes(x.stage) || x.labels.includes("spec"))],
   draft: ["Draft pull requests", (x) => !!x.draft],
+  blocking: ["The acceptance review found blocking gaps", (x) => x.acceptance?.verdict === "failure"],
 };
 const QUALIFIERS = {
   is: "State or condition",
@@ -506,6 +585,7 @@ const QUALIFIERS = {
   base: "Pull requests into a branch (prefix)",
   author: "Opened by",
   assignee: "Assigned to",
+  epic: "In an epic: its features, their tickets and pull requests",
 };
 
 function parseQuery(text) {
@@ -529,6 +609,7 @@ function test(x, { key, value }) {
     case "base": return (x.base || "").toLowerCase().startsWith(value);
     case "author": return (x.author || "").toLowerCase().includes(value);
     case "assignee": return (x.assignees || []).some((a) => a.toLowerCase().includes(value));
+    case "epic": return epicsOf(x).has(Number(value.replace(/^#/, "")));
     default: return `#${x.number} ${x.title} ${x.labels.join(" ")}`.toLowerCase().includes(value);
   }
 }
@@ -576,8 +657,8 @@ function toggleToken(token) {
 // The quick filters above the list: each one toggles a qualifier in the search box.
 const FACETS = {
   queue: [["is:human", "Needs a human", "var(--accent)"], ["is:agent", "Agent", "var(--warn)"], ["is:blocked", "Blocked", "var(--bad)"], ["is:failed", "Failed", "var(--bad)"], ["label:bug", "Bugs", "#d73a4a"], ["label:enhancement", "Enhancements", "#0ea5b7"], ["is:spec", "Specs", "var(--accent)"], ["is:done", "Done", "var(--purple)", "closed"], ["is:wontfix", "Won't fix", "var(--gray)", "closed"]],
-  specs: [["label:spec:approved", "Approved", "var(--ok)"], ["-label:spec:approved", "Awaiting approval", "var(--warn)"], ["label:lane:local", "Built locally", "var(--purple)"], ["is:done", "Shipped", "var(--purple)", "closed"]],
-  pulls: [["is:human", "Needs a human", "var(--bad)"], ["risk:low", "Low risk", "var(--ok)"], ["risk:high", "High risk", "var(--bad)"], ["base:factory/", "Into factory/*", "var(--teal)"], ["base:main", "Into main", "var(--accent)"], ["is:agent", "By the agent", "var(--warn)"], ["is:draft", "Drafts", "var(--gray)"], ["label:hold", "On hold", "var(--orange)"], ["is:merged", "Merged", "var(--purple)", "closed"], ["is:unmerged", "Closed unmerged", "var(--gray)", "closed"]],
+  specs: [["label:epic", "Epics", "var(--purple)"], ["label:spec:approved", "Approved", "var(--ok)"], ["-label:spec:approved", "Awaiting approval", "var(--warn)"], ["label:lane:local", "Built locally", "var(--purple)"], ["is:done", "Shipped", "var(--purple)", "closed"]],
+  pulls: [["is:human", "Needs a human", "var(--bad)"], ["is:blocking", "Blocking review", "var(--bad)"], ["risk:low", "Low risk", "var(--ok)"], ["risk:high", "High risk", "var(--bad)"], ["base:factory/", "Into factory/*", "var(--teal)"], ["base:main", "Into main", "var(--accent)"], ["is:agent", "By the agent", "var(--warn)"], ["is:draft", "Drafts", "var(--gray)"], ["label:hold", "On hold", "var(--orange)"], ["is:merged", "Merged", "var(--purple)", "closed"], ["is:unmerged", "Closed unmerged", "var(--gray)", "closed"]],
 };
 
 function renderFacets() {
@@ -601,6 +682,9 @@ function renderFacets() {
   requestAnimationFrame(() => list.classList.toggle("fade", list.scrollWidth > list.clientWidth + 1));
   const shown = items.filter(matches).length;
   const res = el("div", { class: "result" });
+  const focus = filters.find((f) => f.key === "epic" && !f.neg);
+  const epic = focus && specByNumber(Number(focus.value.replace(/^#/, "")));
+  if (epic) res.append(el("span", { class: "epic-chip", style: "cursor:default", title: `Focused on epic #${epic.number}` }, "◆", el("span", { textContent: epic.title })));
   if (filtering()) res.append(`${shown} of ${items.length}`, Object.assign(el("button", { class: "linkbtn", textContent: "Clear" }), { onclick: () => setQuery("") }));
   else if (view !== "open" && state.closed) res.append(el("span", { title: `The ${state.closed.limit} most recently closed issues and pull requests`, textContent: `last ${state.closed.limit} closed` }));
   box.append(res);
@@ -619,6 +703,7 @@ function suggestionPool() {
     ...uniq(all.map((x) => x.base)).map((b) => [`base:${b}`, "Base branch"]),
     ...uniq(all.map((x) => x.author)).map((a) => [`author:${a}`, "Author"]),
     ...uniq(all.flatMap((x) => x.assignees || [])).map((a) => [`assignee:${a}`, "Assignee"]),
+    ...allSpecs().filter(isEpic).map((e) => [`epic:#${e.number}`, e.title]),
   ];
 }
 
@@ -761,10 +846,11 @@ function renderQueue(main) {
       const items = open.filter((i) => i.stage === s.key && matches(i));
       if (!items.length && (filtering() || view === "all" || ["human", "approved", "scorecard"].includes(s.key))) continue;
       shown += items.length;
+      if (s.waiting) items.sort(oldestFirst);
       const grid = el("div", { class: "grid" });
       if (!items.length) grid.append(el("div", { class: "empty", textContent: "Nothing here" }));
-      for (const i of items) grid.append(card(i, { color: s.c, meta: issueMeta(i), actions: i.labels.includes("architecture") ? ARCHITECTURE_ACTIONS : issueActions(i, s.key) }));
-      main.append(section(s.key, s.title, s.hint, s.c, items.length, grid));
+      for (const i of items) grid.append(card(i, { color: s.c, meta: issueMeta(i, s.waiting), actions: i.labels.includes("architecture") ? ARCHITECTURE_ACTIONS : issueActions(i, s.key) }));
+      main.append(section(s.key, s.title, s.waiting && items.length > 1 ? `${s.hint} · oldest first` : s.hint, s.c, items.length, grid));
     }
   }
   if (view !== "open") shown += renderClosed(main, closed, closedIssueCard, ["Done", "Closed as completed"], ["Not planned", "Closed as not planned or duplicate"]);
@@ -777,6 +863,43 @@ function ticketIcon(t) {
   if (t.labels.includes("status:in-progress")) return "bot";
   if (t.blockedBy) return "blocked";
   return "open";
+}
+
+// Where each feature of an epic stands, from its own spec.
+const FEATURE = {
+  shipped: ["shipped", "var(--purple)", "done"],
+  building: ["building", "var(--warn)", "bot"],
+  spec: ["spec to approve", "var(--accent)", "open"],
+  todo: ["not specced", "var(--gray)", "open"],
+};
+function featureStatus(f) {
+  if (f.state === "closed") return "shipped";
+  const spec = specByNumber(f.number);
+  return spec?.stage === "approved" ? "building" : spec?.stage === "spec" ? "spec" : "todo";
+}
+
+function epicRollup(s) {
+  const total = s.tickets.length;
+  const by = Object.groupBy(s.tickets, featureStatus);
+  const shipped = by.shipped?.length || 0;
+  const pct = (n) => `${(100 * (n || 0)) / total}%`;
+  const ul = el("ul", { class: "tickets" });
+  for (const f of s.tickets) {
+    const st = featureStatus(f);
+    const spec = specByNumber(f.number);
+    const done = spec?.tickets.filter((t) => t.state === "closed").length;
+    ul.append(el("li", { class: f.state === "closed" ? "closed" : "" },
+      icon(FEATURE[st][2]),
+      el("a", { href: f.url, target: "_blank", rel: "noopener", title: f.title }, el("span", { class: "num", textContent: `#${f.number} ` }), f.title),
+      el("span", { class: "sub", textContent: st === "building" && spec.tickets.length ? `${done}/${spec.tickets.length} tickets` : FEATURE[st][0] })));
+  }
+  return [
+    el("div", { class: "progress" },
+      el("div", { class: "bar-track" }, ...Object.keys(FEATURE).map((k) => el("span", { style: `width:${pct(by[k]?.length)};background:${FEATURE[k][1]}` }))),
+      `${shipped}/${total} shipped`),
+    el("div", { class: "legend" }, ...Object.keys(FEATURE).filter((k) => by[k]).map((k) => el("span", {}, el("span", { class: "dot", style: `--c:${FEATURE[k][1]}` }), `${by[k].length} ${FEATURE[k][0]}`))),
+    ul,
+  ];
 }
 
 function renderSpecs(main) {
@@ -792,13 +915,21 @@ function renderSpecs(main) {
     const busy = s.tickets.filter((t) => t.state !== "closed" && t.labels.includes("status:in-progress")).length;
     const local = (s.labels || []).includes("lane:local");
     const approved = s.stage === "approved";
-    const meta = s.stage === "epic" ? [] : [metaItem("branch", el("span", { class: "mono", textContent: local ? `local/spec-${s.number}` : s.branch }))];
+    const epic = isEpic(s);
+    const meta = epic ? [] : [...epicChips(s), metaItem("branch", el("span", { class: "mono", textContent: local ? `local/spec-${s.number}` : s.branch }))];
     if (local) meta.push(label("lane:local"));
     const pr = [...state.pulls, ...(state.closed?.pulls || [])].find((p) => p.head === s.branch || p.head === `local/spec-${s.number}`);
     if (pr) meta.push(el("a", { href: pr.url, target: "_blank", rel: "noopener", class: "item", textContent: `PR #${pr.number}` }));
     if (!isOpen) meta.push(closedAt(s));
+    else if (s.stage === "spec") meta.push(idle(s.updated));
     const extra = [];
-    if (total) {
+    if (epic && total) {
+      extra.push(...epicRollup(s));
+      const focused = filters.some((f) => f.key === "epic" && f.value === `#${s.number}` && !f.neg);
+      const b = el("button", { class: `btn${focused ? "" : " primary"}`, textContent: focused ? "Clear focus" : "Focus epic", title: focused ? "Show everything again" : "Filter every tab to this epic's features, tickets and pull requests" });
+      b.onclick = () => focusEpic(s.number);
+      extra.push(el("div", { class: "actions" }, b));
+    } else if (total) {
       const pct = (n) => `${(100 * n) / total}%`;
       extra.push(el("div", { class: "progress" },
         el("div", { class: "bar-track" }, el("span", { style: `width:${pct(done)};background:var(--purple)` }), el("span", { style: `width:${pct(busy)};background:var(--warn)` })),
@@ -815,8 +946,8 @@ function renderSpecs(main) {
     // Nothing left to build once every ticket is closed; only the integration PR is open.
     const actions = !isOpen ? [] : s.stage === "spec" ? ISSUE_ACTIONS.spec : approved && !local && !(total && done === total) ? [["build-local", "Build here", "primary"]] : [];
     grid.append(card(s, {
-      color: !isOpen ? (isDone(s) ? "var(--purple)" : "var(--gray)") : approved ? "var(--ok)" : "var(--accent)",
-      right: !isOpen ? badge(isDone(s) ? "shipped" : closedLabel(s), isDone(s) ? "merged" : "neutral", isDone(s) ? "done" : "skip") : s.stage === "epic" ? badge("epic", "info") : badge(approved ? "approved" : "awaiting approval", approved ? "ok" : "warn"),
+      color: !isOpen ? (isDone(s) ? "var(--purple)" : "var(--gray)") : epic ? "var(--purple)" : approved ? "var(--ok)" : "var(--accent)",
+      right: !isOpen ? badge(isDone(s) ? "shipped" : closedLabel(s), isDone(s) ? "merged" : "neutral", isDone(s) ? "done" : "skip") : epic ? badge("epic", "info") : badge(approved ? "approved" : "awaiting approval", approved ? "ok" : "warn"),
       meta, extra, actions,
     }));
   }
@@ -825,8 +956,9 @@ function renderSpecs(main) {
 
 function checkIcon(st) { return st === "success" ? "check" : st === "failure" || st === "cancelled" || st === "timed_out" ? "x" : "pending"; }
 
-function prMeta(p) {
+function prMeta(p, waiting = false) {
   const meta = [
+    ...epicChips(p),
     metaItem("branch", el("span", { class: "mono", textContent: p.base })),
     el("span", { class: "item diff", title: `${p.size.files} files` }, el("span", { class: "add", textContent: `+${p.size.additions}` }), el("span", { class: "del", textContent: `−${p.size.deletions}` }), `· ${p.size.files} files`),
     ...p.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label),
@@ -834,9 +966,34 @@ function prMeta(p) {
   if (p.state !== "open") meta.push(closedAt(p));
   if (p.draft && p.state === "open") meta.push(badge("draft"));
   if (p.labels.includes("hold") && p.state === "open") meta.push(badge("on hold", "bad"));
+  if (waiting && p.updated) meta.push(idle(p.updated));
   const av = avatars(p.author ? [p.author] : []);
   if (av) meta.push(av);
   return meta;
+}
+// The acceptance review's verdict on this head, and the fix rounds it asked for (docs/factory.md).
+const VERDICT = {
+  success: ["accepted", "ok", "check", "Every acceptance criterion is met"],
+  neutral: ["possible gaps", "warn", null, "Advisory only: possible gaps, nothing blocking"],
+  failure: ["blocking gaps", "bad", "x", "Criteria not met: on a ticket the factory asks the agent for a fix; on a spec a human decides"],
+  reviewing: ["reviewing…", "info", "pending", "The acceptance review is running on this head"],
+};
+function verdictRow(p) {
+  const a = p.acceptance;
+  if (!a || (!a.verdict && !a.rounds)) return null;
+  const row = el("div", { class: "verdict" }, a.mode === "spec" ? "Spec acceptance" : "Acceptance");
+  const v = VERDICT[a.verdict];
+  if (v) {
+    const b = el(a.url ? "a" : "span", { class: `badge ${v[1]}`, title: v[3], ...(a.url ? { href: a.url, target: "_blank", rel: "noopener" } : {}) }, v[2] ? el("span", { html: ICON[v[2]], style: "display:inline-flex" }) : null, v[0]);
+    row.append(b);
+  } else if (a.verdict) row.append(badge(a.verdict));
+  if (a.rounds) {
+    const max = state.factory?.maxFixRounds ?? 2;
+    const b = badge(a.rounds >= max ? `fix rounds used ${a.rounds}/${max}` : `fix round ${a.rounds}/${max}`, a.rounds >= max ? "bad" : "warn");
+    b.title = a.rounds >= max ? "No fix rounds left: another failure hands the ticket to a human" : "The agent is fixing what the acceptance review found";
+    row.append(b);
+  }
+  return row;
 }
 const riskBadge = (p) => (p.risk ? badge(`${p.risk} risk`, p.risk === "low" ? "ok" : "bad") : badge("unclassified"));
 
@@ -857,17 +1014,20 @@ function renderPulls(main) {
     const items = open.filter((p) => keep(p) && matches(p));
     if (!items.length && (filtering() || view === "all")) continue;
     shown += items.length;
+    if (key === "human") items.sort(oldestFirst);
     const grid = el("div", { class: "grid" });
     if (!items.length) grid.append(el("div", { class: "empty", textContent: "Nothing here" }));
     for (const p of items) {
       const extra = [];
       const checks = p.checks.filter((c) => c.name);
       if (checks.length) extra.push(el("div", { class: "checks" }, ...checks.map((c) => el("span", { title: `${c.name}: ${c.state || "pending"}` }, el("span", { html: ICON[checkIcon(c.state)], style: "display:inline-flex" }), c.name))));
+      const verdict = verdictRow(p);
+      if (verdict) extra.push(verdict);
       if (p.gateText) extra.push(el("div", { class: "gate-note", textContent: p.gateText }));
       grid.append(card(p, {
         color,
         right: riskBadge(p),
-        meta: prMeta(p), extra,
+        meta: prMeta(p, key === "human"), extra,
         actions: [
           ...(p.gate === "pending" ? [["human-approve", "Approve head", "success"]] : []),
           p.labels.includes("hold") ? ["unhold", "Release hold"] : ["hold", "Hold", p.gate === "pending" ? "more" : undefined],
@@ -875,7 +1035,7 @@ function renderPulls(main) {
         ],
       }));
     }
-    main.append(section(`pr-${key}`, title, hint, color, items.length, grid));
+    main.append(section(`pr-${key}`, title, key === "human" && items.length > 1 ? `${hint} · oldest first` : hint, color, items.length, grid));
   }
   if (view !== "open") shown += renderClosed(main, closed, closedPullCard, ["Merged", "Into a spec branch or the default branch"], ["Closed without merging", "Abandoned or replaced"]);
   if (!shown && (filtering() || view === "closed")) main.append(noMatch());
@@ -905,7 +1065,28 @@ function renderHeader() {
   const kind = TAB_KIND[tab];
   $("#v-open").textContent = state[kind]?.length ?? "";
   $("#v-closed").textContent = state.closed ? `${state.closed[kind].length}${state.closed[kind].length >= state.closed.limit ? "+" : ""}` : "–";
+  renderFactory();
   tick();
+}
+
+// The dispatcher's throttles: paused, or tickets building and agent sessions in the last 24 hours against their caps.
+function renderFactory() {
+  const f = state.factory;
+  const box = $("#fstat");
+  box.hidden = !f;
+  if (!f) return;
+  const note = f.known ? "" : "\nShowing defaults: reading repository variables needs write access.";
+  if (f.paused) {
+    box.className = "fstat bad";
+    box.replaceChildren("⏸", el("b", { textContent: "Paused" }));
+    box.title = `FACTORY_PAUSED is true: no agent sessions, fix rounds, acceptance reviews or automatic merges start. Resume with scripts/factory-pause.sh off.${note}`;
+    return;
+  }
+  const s = f.sessions;
+  box.className = `fstat${s == null ? "" : s >= f.maxSessions ? " bad" : s >= 0.8 * f.maxSessions ? " warn" : ""}`;
+  box.replaceChildren(el("b", { textContent: `${f.active}/${f.maxActive}` }), el("span", { class: "wide", textContent: "building" }),
+    ...(s == null ? [] : [el("span", { class: "sep" }), el("b", { textContent: `${s}/${f.maxSessions}` }), el("span", { class: "wide", textContent: "sessions in 24h" })]));
+  box.title = `${f.active} of ${f.maxActive} tickets on the cloud agent (FACTORY_MAX_ACTIVE)${s == null ? "" : `\n${s} of ${f.maxSessions} agent sessions started in the last 24 hours (FACTORY_MAX_SESSIONS_PER_DAY)${s >= f.maxSessions ? ": no new sessions until older ones age out" : ""}`}${note}`;
 }
 
 function tick() {
