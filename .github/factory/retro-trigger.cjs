@@ -16,6 +16,7 @@ const {
   recordRetroOutcome,
   parseRetroKey,
   GATE_LIMITS,
+  RETRO_LIMITS,
   gateKey,
   dueGateReviews,
   approvedUnchanged,
@@ -32,7 +33,8 @@ const FILE = "ledger.json";
 
 module.exports = async ({ github, context, core, now = Date.now() }) => {
   const { owner, repo } = context.repo;
-  if (process.env.PAUSED === "true") return core.info("factory paused (FACTORY_PAUSED): no retro");
+  // Paused: the ledger still records (closes come once), only the retro run waits.
+  const paused = process.env.PAUSED === "true";
   const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR) });
 
   // Read, change and write the ledger; retry when another run moved the branch.
@@ -104,11 +106,13 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
   const due = await updateLedger((l) => {
     recordHits(l, keys, { pr: pr.number, at, now });
     if (gate) recordHits(l, gate.keys, { pr: pr.number, at, clean: gate.clean, now, limits: GATE_LIMITS });
-    const d = [...dueRetros(l, keys, { now }), ...(gate ? dueGateReviews(l, gate.keys, { now }) : [])];
-    markProposed(l, d.map((r) => r.key), now);
+    // One retro run opens at most maxDue pull requests: later keys stay due.
+    const d = [...dueRetros(l, keys, { now }), ...(gate ? dueGateReviews(l, gate.keys, { now }) : [])].slice(0, RETRO_LIMITS.maxDue);
+    if (!paused) markProposed(l, d.map((r) => r.key), now);
     return d;
   }, `retro: #${pr.number} hit ${touched.join(", ")}`);
   if (!due.length) return core.info(`#${pr.number}: recorded ${touched.join(", ")}; nothing due for a retro`);
+  if (paused) return core.info(`#${pr.number}: recorded ${touched.join(", ")}; factory paused (FACTORY_PAUSED), no retro`);
 
   await github.rest.actions.createWorkflowDispatch({
     owner,

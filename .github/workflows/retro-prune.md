@@ -69,8 +69,9 @@ categories and its Reference) and `.github/skills/writing-for-agents/SKILL.md`.
 
 ## Output
 
-At most 2 candidates, strongest first, one deletion each. For each, starting
-from the default branch: `git checkout -b retro/prune-<slug> origin/HEAD`,
+At most 2 candidates, strongest first, one deletion each. Before the first,
+note the commit this run started on (`git rev-parse HEAD`, the default branch).
+For each, starting from that commit: `git checkout -b retro/prune-<slug> <sha>`,
 make the change, run `npm test`, commit, and call `create_pull_request` with
 that branch. Title `docs(retro): remove …`. Body written with
 `.github/skills/pr/SKILL.md`, plus a **Retro** section: category (prune), the

@@ -3,6 +3,7 @@
 // "[factory] Scorecard" issue comparing the last 7 days with the 7 before.
 // The previous scorecard issue is closed. Metrics: scorecard() in policy.cjs.
 const { scorecard, scorecardTable } = require("./policy.cjs");
+const { runsSince } = require("./sessions.cjs");
 
 const DAY = 24 * 60 * 60 * 1000;
 const BOT = "github-actions[bot]";
@@ -31,7 +32,7 @@ module.exports = async ({ github, context, core }) => {
     rows.push({ head_ref: p.head.ref, created_at: p.created_at, merged_at: p.merged_at, closed_at: p.closed_at, merged_by: mergedBy, labels: p.labels.map((l) => l.name) });
   }
   const comments = await github.paginate(github.rest.issues.listCommentsForRepo, { owner, repo, since, per_page: 100 });
-  const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { owner, repo, created: `>=${since}`, per_page: 100 });
+  const runs = await runsSince({ github, owner, repo, since: start });
   const commits = (await github.paginate(github.rest.repos.listCommits, { owner, repo, sha: repoInfo.default_branch, since, per_page: 100 })).map((c) => ({
     message: c.commit.message,
     date: c.commit.committer?.date,
