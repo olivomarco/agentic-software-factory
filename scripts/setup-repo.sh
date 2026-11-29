@@ -74,6 +74,7 @@ create_label "architecture"       1d76db "Architecture scout report: deepening c
 create_label "retro"              fbca04 "Retro proposal: a change to the agent's environment (retro.md, retro-prune.md)"
 # Spec and delivery
 create_label "spec"               c5def5 "The issue carries a spec (## Spec) waiting for approval"
+create_label "epic"               5319e7 "Parent of several feature issues (sub-issues), set by a grilling session; never /spec'd itself"
 create_label "spec:approved"      0e8a16 "Human gate: break the spec into tickets"
 create_label "tickets:ready"      0e8a16 "plan published every ticket of this spec: the dispatcher may start them"
 create_label "status:in-progress" fbca04 "The cloud agent is working on this"

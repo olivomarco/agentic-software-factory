@@ -29,6 +29,7 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `architecture` | architecture scout | Weekly report of deepening candidates; pick one in the cockpit, triage skips it |
 | `retro` | retro, retro prune | PR changing the agent's environment after repeated friction, or pruning it. Test files and `docs/agents/` only: the risk gate may merge it; otherwise merge or close it (closed = rejected) |
 | `lane:local` | the cockpit's Build here | The spec is built locally with `implement-spec`; dispatch skips its tickets |
+| `epic` | a cockpit grilling session | Parent of several feature issues (sub-issues), each grilled or `/spec`'d on its own; the epic itself is never `/spec`'d, the queue hides it and a maintainer closes it |
 
 Only a maintainer adds `ready-for-agent` to a standalone issue; the plan
 workflow adds it to tickets cut from an approved spec, and those tickets start
