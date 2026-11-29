@@ -39,21 +39,70 @@ safe-outputs:
   resolve-pull-request-review-thread:
     max: 20
     target: ${{ github.event.inputs.pr }}
-  create-check-run:
-    name: acceptance
-    target: ${{ github.event.inputs.pr }}
+  # Not create-check-run: it attaches the check to the PR's head at publish
+  # time, which may be a later, unreviewed commit. This job pins inputs.sha.
+  jobs:
+    publish-verdict:
+      description: "Publish the acceptance check run on the reviewed commit"
+      runs-on: ubuntu-latest
+      output: "Verdict published"
+      permissions:
+        checks: write
+      inputs:
+        conclusion:
+          description: "success, neutral or failure"
+          required: true
+          type: string
+        title:
+          description: "Counts, for example: 2 blocking, 1 possible"
+          required: true
+          type: string
+        summary:
+          description: "The criterion table and the Possible list"
+          required: true
+          type: string
+      steps:
+        - name: Publish the acceptance check run
+          uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+          env:
+            SHA: ${{ github.event.inputs.sha }}
+          with:
+            script: |
+              const fs = require("node:fs");
+              const items = JSON.parse(fs.readFileSync(process.env.GH_AW_AGENT_OUTPUT, "utf8")).items.filter((i) => i.type === "publish_verdict");
+              if (items.length !== 1) return core.setFailed(`expected one verdict, got ${items.length}`);
+              const { conclusion, title, summary } = items[0];
+              if (!["success", "neutral", "failure"].includes(conclusion)) return core.setFailed(`invalid conclusion ${conclusion}`);
+              if (!/^[0-9a-f]{40}$/.test(process.env.SHA)) return core.setFailed("sha must be a full commit SHA");
+              const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+              await github.rest.checks.create({
+                ...context.repo,
+                name: "acceptance",
+                head_sha: process.env.SHA,
+                status: "completed",
+                conclusion,
+                details_url: runUrl,
+                output: { title: String(title || conclusion).slice(0, 200), summary: `${String(summary || "").slice(0, 60000)}\n\n[Acceptance run](${runUrl})` },
+              });
   noop:
     report-as-issue: false
 checkout:
   fetch-depth: 0
 steps:
   # The PR head is untrusted: fetch it as git data only, never check it out.
-  - name: Fetch the PR head
+  # The token authenticates this one command and is never stored, so the
+  # agent gets no git credentials.
+  - name: Fetch the PR head and base
     env:
       PR: ${{ github.event.inputs.pr }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     run: |
       [[ "$PR" =~ ^[0-9]+$ ]] || { echo "pr must be a number"; exit 1; }
-      git fetch --no-tags origin "pull/$PR/head:refs/remotes/pr/head"
+      base=$(gh api "repos/$REPO/pulls/$PR" --jq .base.ref)
+      auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+      git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin \
+        "pull/$PR/head:refs/remotes/pr/head" "refs/heads/$base:refs/remotes/pr/base"
 ---
 
 # Acceptance review
@@ -62,7 +111,8 @@ Review pull request #${{ github.event.inputs.pr }} at commit
 `${{ github.event.inputs.sha }}` in **${{ github.event.inputs.mode }}** mode.
 
 The working tree is the default branch. The PR head is fetched as
-`refs/remotes/pr/head`. Read it only with `git diff`, `git show <sha>:<path>`
+`refs/remotes/pr/head` and its base branch (the default branch or a
+`factory/spec-N` branch) as `refs/remotes/pr/base`. Read it only with `git diff`, `git show <sha>:<path>`
 and `git log`; never check it out, and never run its code, tests or scripts.
 If `git rev-parse refs/remotes/pr/head` is not
 `${{ github.event.inputs.sha }}`, the PR moved on: call `noop` and stop.
@@ -85,7 +135,8 @@ Read `GLOSSARY.md` and `docs/adr/` when they exist.
 ## 2. Trace each criterion
 
 For each criterion, follow it through the diff and the surrounding code
-(`git diff origin/${{ github.event.repository.default_branch }}...refs/remotes/pr/head`)
+(`git diff refs/remotes/pr/base...refs/remotes/pr/head`: only this PR's
+changes, never earlier tickets already on a spec branch)
 to the lines that implement it, and to a test that would fail without it.
 Give it one verdict:
 
@@ -116,10 +167,11 @@ head fixes with `resolve_pull_request_review_thread`; leave the rest open.
 Then `submit_pull_request_review` with event `COMMENT`, whose body has a table
 `| Criterion | Verdict | Where |` (`file:line`), then the Possible list.
 
-Finally `create_check_run` with:
+Finally `publish_verdict` with a `conclusion`:
 
 - `failure` if there is any blocking finding (open or new);
 - `neutral` if there are only advisory findings;
 - `success` otherwise.
 
-Title it with the counts, for example `2 blocking, 1 possible`.
+Give it a `title` with the counts, for example `2 blocking, 1 possible`, and
+a `summary` with the criterion table and the Possible list.
