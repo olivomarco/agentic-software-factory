@@ -39,6 +39,9 @@ const {
   triageRetry,
   blockingThreads,
   fixLoopAction,
+  acceptanceMode,
+  acceptanceAction,
+  hasAcceptanceCriteria,
   parseFixRequest,
 } = require("./policy.cjs");
 
@@ -148,14 +151,48 @@ test("fix-request markers must be complete", () => {
 });
 
 test("the fix loop asks Copilot at most maxRounds times, then escalates", () => {
-  const base = { reviewedHead: true, copilotThreads: 2, busy: false, requestedForHead: false, rounds: 0 };
+  const base = { reviewedHead: true, acceptance: "success", blocking: 2, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction(base), "request");
   assert.strictEqual(fixLoopAction({ ...base, rounds: 2 }), "escalate");
-  assert.strictEqual(fixLoopAction({ ...base, copilotThreads: 0 }), "none");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0 }), "none");
   assert.strictEqual(fixLoopAction({ ...base, busy: true }), "none");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true, busy: true }), "none", "attempt still running");
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
+});
+
+test("the fix loop waits for both reviews and gives advisory findings one round", () => {
+  const base = { reviewedHead: true, acceptance: "success", blocking: 1, busy: false, requestedForHead: false, rounds: 0 };
+  assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "request");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral", rounds: 1 }), "none", "advisory never escalates");
+});
+
+test("acceptance reviews agent, integration and local-lane PRs only", () => {
+  assert.strictEqual(acceptanceMode("copilot/fix-12"), "ticket");
+  assert.strictEqual(acceptanceMode("factory/spec-7"), "spec");
+  assert.strictEqual(acceptanceMode("local/spec-7"), "spec");
+  assert.strictEqual(acceptanceMode("retro/drop-rule"), null);
+  assert.strictEqual(acceptanceMode("feat/cockpit"), null);
+});
+
+test("acceptance is dispatched once per head, retried once, then handed to a human", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const ago = (min) => new Date(now - min * 60000).toISOString();
+  assert.strictEqual(acceptanceAction({ verdict: false, dispatches: [], now }), "dispatch");
+  assert.strictEqual(acceptanceAction({ verdict: true, dispatches: [], now }), "none");
+  assert.strictEqual(acceptanceAction({ verdict: false, dispatches: [ago(10)], now }), "none", "still running");
+  assert.strictEqual(acceptanceAction({ verdict: false, dispatches: [ago(31)], now }), "dispatch", "lost run: retry once");
+  assert.strictEqual(acceptanceAction({ verdict: false, dispatches: [ago(61), ago(31)], now }), "escalate");
+  assert.strictEqual(acceptanceAction({ verdict: false, dispatches: [ago(40), ago(10)], now }), "none", "retry still running");
+});
+
+test("a ticket needs an acceptance criteria section with at least one checkbox", () => {
+  assert.strictEqual(hasAcceptanceCriteria("## What\nx\n\n## Acceptance criteria\n\n- [ ] Empty list shows a hint\n"), true);
+  assert.strictEqual(hasAcceptanceCriteria("### Acceptance criteria\n- [x] done"), true);
+  assert.strictEqual(hasAcceptanceCriteria("## Acceptance criteria\n\nTBD\n## Notes\n- [ ] not here"), false);
+  assert.strictEqual(hasAcceptanceCriteria("- [ ] a checkbox without the section"), false);
+  assert.strictEqual(hasAcceptanceCriteria(null), false);
 });
 
 test("closingRefs finds same-repo closing keywords only", () => {
@@ -304,6 +341,9 @@ test("the scorecard counts only the window and only the agent's PRs", () => {
     ],
     comments: [
       { body: "x <!-- factory:fix-request sha=1 round=1 -->", created_at: day(22) },
+      { body: "🔎 started <!-- factory:acceptance sha=1 -->", created_at: day(21) },
+      { body: "🔎 started <!-- factory:acceptance sha=2 -->", created_at: day(22) },
+      { body: "- 1 blocking finding(s) of the [acceptance review](u) <!-- factory:fix-request sha=2 round=1 -->", created_at: day(23) },
       { body: "x <!-- factory:fix-request sha=1 round=1 -->", created_at: day(12) },
     ],
     runs: [
@@ -319,7 +359,9 @@ test("the scorecard counts only the window and only the agent's PRs", () => {
   assert.strictEqual(Math.round(s.successRate * 100), 67);
   assert.strictEqual(s.autoMerged, 1);
   assert.strictEqual(s.humanTouched, 1);
-  assert.strictEqual(s.fixRounds, 1);
+  assert.strictEqual(s.fixRounds, 2);
+  assert.strictEqual(s.acceptanceReviews, 2);
+  assert.strictEqual(s.acceptanceFixRounds, 1);
   assert.strictEqual(s.leadMedianHours, 24);
   assert.deepStrictEqual([s.sessions, s.failedSessions, s.reviews, s.reverts], [2, 1, 1, 1]);
   assert.deepStrictEqual([s.retroOpened, s.retroMerged, s.retroRejected], [2, 1, 1]);
@@ -332,13 +374,14 @@ test("friction becomes canonical keys, once per PR", () => {
     reviewComments: [
       { body: "[Standards] Backend API: return 404", path: "backend/app.js" },
       { body: "[Standards] Possible Backend API: trim", path: "backend/app.js" },
-      { body: "[Spec] Missing the empty state", path: "frontend/app.js" },
+      { body: "[Acceptance] Missing the empty state", path: "frontend/app.js" },
+      { body: "[Acceptance] Possible clearer error copy", path: "backend/app.js" },
       { body: "nit, no prefix", path: "x.js" },
     ],
     failedRuns: ["CI", "CI"],
     retries: 1,
   });
-  assert.deepStrictEqual(keys, ["agent:retry", "check:CI", "spec:frontend", "standard:Backend API"]);
+  assert.deepStrictEqual(keys, ["acceptance:backend", "acceptance:frontend", "agent:retry", "check:CI", "standard:Backend API"]);
   assert.deepStrictEqual(frictionKeys({}), []);
 });
 

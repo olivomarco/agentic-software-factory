@@ -52,6 +52,9 @@ factory specifics:
    or `scripts/`: they define the factory and the environments it runs in.
 5. Self-review with the `code-review` skill against the pull request's base
    branch, and fix what it finds before finishing.
+6. Check every item of the ticket's `## Acceptance criteria` against your
+   change, as the acceptance review will: name the code that does it and the
+   test that would fail without it. Finish anything partial or missing.
 
 ## Show the work
 
@@ -86,7 +89,9 @@ Under **Evidence**, give Before and After as text, overriding the `pr`
 skill's screenshots: for each browser check, the viewport, what you did and
 what you measured (for example `320px: title wraps to 9 lines, scrollWidth
 320`), plus the failing and passing test run. Say plainly if you could not
-check something. For a bug, also give the feedback loop command with its red
+check something. Add a criterion → code → test map: one line per acceptance
+criterion with the `file:line` that implements it and the test that covers
+it. For a bug, also give the feedback loop command with its red
 and green output, the ranked hypotheses, and which one held; if no correct
 seam for a regression test exists, say so, since that is an architecture
 finding.
@@ -99,7 +104,9 @@ sensitive paths automatically and sends the rest to a human.
 
 ## Answer review feedback
 
-Copilot code review comments start with `[Standards]` or `[Spec]`. When asked
-to address them, fix the valid ones, reply on each thread you decline with the
+The factory asks you to address three kinds of finding: Copilot code review
+comments (`[Standards]`), acceptance review comments (`[Acceptance]`, plus the
+criteria its summary marks partial, missing or wrong, and its "Possible"
+usability notes) and new CodeQL alerts. Fix the valid ones, reply on each thread you decline with the
 reason, keep the description's Evidence and Merge Danger up to date, and run
 `npm test` again.

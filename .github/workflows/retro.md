@@ -54,7 +54,7 @@ ${{ github.event.inputs.retros }}
 Each entry is a **key**, the PRs that hit it, and a **mode**:
 
 - `propose` or `recurrence`: friction (`standard:<CODING_STANDARDS.md
-  heading>`, `spec:<top directory>`, `check:<workflow>`, `agent:retry`)
+  heading>`, `acceptance:<top directory>`, `check:<workflow>`, `agent:retry`)
   repeated, with no fix yet or despite the fix merged in `fix`;
 - `loosen`: a risk gate rule (`gate:size:lines`, `gate:size:files`,
   `gate:path:<pattern>`) held these agent PRs for a human, who approved
@@ -73,8 +73,9 @@ for a key; read only those PRs, with the GitHub tools:
 
 - the PR body, commits and diff, and the ticket it closes (`Fixes #n`) with
   that ticket's parent spec;
-- Copilot code review comments and threads (`[Standards] <heading>: …` and
-  `[Spec]`), the author's replies, and which ones led to a new commit;
+- review comments and threads (Copilot's `[Standards] <heading>: …` and the
+  acceptance review's `[Acceptance]`), the author's replies, and which ones
+  led to a new commit;
 - the dispatcher's fix-request comments (`<!-- factory:fix-request`) and
   retry comments on the ticket (`<!-- factory:agent-retry -->`);
 - the failed workflow runs on the PR's branch and their failing job logs.
