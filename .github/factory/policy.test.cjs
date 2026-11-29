@@ -405,6 +405,12 @@ test("friction becomes canonical keys, once per PR", () => {
   assert.deepStrictEqual(frictionKeys({}), []);
 });
 
+test("a ticket too big for one session is friction", () => {
+  assert.deepStrictEqual(frictionKeys({ fixRounds: 1 }), []);
+  assert.deepStrictEqual(frictionKeys({ fixRounds: 2 }), ["ticket:oversized"]);
+  assert.deepStrictEqual(frictionKeys({ sizeHeld: true }), ["ticket:oversized"]);
+});
+
 test("a retro is due after repeated friction, and recurrences follow a fix", () => {
   const day = (d) => `2026-11-${String(d).padStart(2, "0")}T00:00:00Z`;
   const now = Date.parse(day(28));
