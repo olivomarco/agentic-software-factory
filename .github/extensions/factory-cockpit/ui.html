@@ -96,6 +96,17 @@
 
   main { padding: 12px 14px 40px; max-width: 1100px; margin: 0 auto; }
 
+  /* Idea box */
+  .compose { max-width: calc(1100px - 28px); margin: 14px auto 0; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(135deg, color-mix(in srgb, #6e40c9 55%, var(--line)), color-mix(in srgb, var(--accent) 55%, var(--line))) border-box; box-shadow: var(--shadow); transition: box-shadow .15s; }
+  @media (max-width: 1128px) { .compose { margin: 14px 14px 0; } }
+  .compose:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-lg); }
+  .compose-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .compose textarea { display: block; width: 100%; min-height: 44px; max-height: 240px; margin-top: 6px; padding: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 1.5; field-sizing: content; }
+  .compose textarea::placeholder { color: var(--subtle); }
+  .compose-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .compose-hint { flex: 1; min-width: 0; color: var(--subtle); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compose .btn:disabled { cursor: not-allowed; }
+
   /* Pipeline */
   .pipeline { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
   .pipeline:empty { display: none; }
@@ -231,6 +242,15 @@
   <div class="facets" id="facets"></div>
   <div class="pipeline" id="stages"></div>
 </header>
+<form id="compose" class="compose">
+  <label for="idea" class="compose-title"><span aria-hidden="true">✨</span> Start something new</label>
+  <textarea id="idea" rows="2" maxlength="8000" placeholder="An idea, a bug, a feature… The first line becomes the title." spellcheck="true"></textarea>
+  <div class="compose-foot">
+    <span class="compose-hint"><kbd>⌘</kbd><kbd>↵</kbd> capture · grilling decides if it's a task, a feature or an epic</span>
+    <button type="button" class="btn" id="capture" disabled title="File it as an issue; triage picks it up">Capture</button>
+    <button type="button" class="btn primary" id="grill-new" disabled title="File it, then get grilled on it in this Copilot CLI session">Grill me</button>
+  </div>
+</form>
 <main id="main"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="confirm">
@@ -367,16 +387,18 @@ function ask(title, text, ok) {
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true }));
 }
 
-async function act(action, number, button) {
-  if (CONFIRM[action] && !(await ask(...CONFIRM[action](number)))) return;
+async function act(action, number, button, text) {
+  if (CONFIRM[action] && !(await ask(...CONFIRM[action](number)))) return false;
   if (button) button.disabled = true;
   try {
-    const r = await fetch(`${base}/api/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, number }) });
+    const r = await fetch(`${base}/api/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, number, text }) });
     const body = await r.json().catch(() => ({}));
     toast(body.message || (r.ok ? "Done" : "Failed"), r.ok);
     if (r.ok) setTimeout(load, 1500);
+    return r.ok;
   } catch (e) {
     toast(String(e), false);
+    return false;
   } finally {
     if (button) button.disabled = false;
   }
@@ -751,7 +773,7 @@ function renderSpecs(main) {
     const busy = s.tickets.filter((t) => t.state !== "closed" && t.labels.includes("status:in-progress")).length;
     const local = (s.labels || []).includes("lane:local");
     const approved = s.stage === "approved";
-    const meta = [metaItem("branch", el("span", { class: "mono", textContent: local ? `local/spec-${s.number}` : s.branch }))];
+    const meta = s.stage === "epic" ? [] : [metaItem("branch", el("span", { class: "mono", textContent: local ? `local/spec-${s.number}` : s.branch }))];
     if (local) meta.push(label("lane:local"));
     const pr = [...state.pulls, ...(state.closed?.pulls || [])].find((p) => p.head === s.branch || p.head === `local/spec-${s.number}`);
     if (pr) meta.push(el("a", { href: pr.url, target: "_blank", rel: "noopener", class: "item", textContent: `PR #${pr.number}` }));
@@ -775,7 +797,7 @@ function renderSpecs(main) {
     const actions = !isOpen ? [] : s.stage === "spec" ? ISSUE_ACTIONS.spec : approved && !local && !(total && done === total) ? [["build-local", "Build here", "primary"]] : [];
     grid.append(card(s, {
       color: !isOpen ? (isDone(s) ? "var(--purple)" : "var(--gray)") : approved ? "var(--ok)" : "var(--accent)",
-      right: !isOpen ? badge(isDone(s) ? "shipped" : closedLabel(s), isDone(s) ? "merged" : "neutral", isDone(s) ? "done" : "skip") : badge(approved ? "approved" : "awaiting approval", approved ? "ok" : "warn"),
+      right: !isOpen ? badge(isDone(s) ? "shipped" : closedLabel(s), isDone(s) ? "merged" : "neutral", isDone(s) ? "done" : "skip") : s.stage === "epic" ? badge("epic", "info") : badge(approved ? "approved" : "awaiting approval", approved ? "ok" : "warn"),
       meta, extra, actions,
     }));
   }
@@ -914,6 +936,21 @@ document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dat
 $("#refresh").onclick = load;
 $("#dispatch").onclick = (e) => act("dispatch", 0, e.currentTarget);
 $("#architecture").onclick = (e) => act("architecture-local", 0, e.currentTarget);
+const idea = $("#idea");
+const ideaButtons = [$("#capture"), $("#grill-new")];
+const syncIdea = () => ideaButtons.forEach((b) => (b.disabled = !idea.value.trim()));
+async function submitIdea(action) {
+  if (!idea.value.trim()) return;
+  ideaButtons.forEach((b) => (b.disabled = true));
+  if (await act(action, 0, null, idea.value)) idea.value = "";
+  syncIdea();
+}
+idea.addEventListener("input", syncIdea);
+idea.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitIdea("capture"); }
+  if (e.key === "Escape") { e.stopPropagation(); idea.blur(); }
+});
+ideaButtons.forEach((b) => (b.onclick = () => submitIdea(b.id)));
 $("#q-clear").innerHTML = ICON.close;
 $("#q-clear").onclick = () => setQuery("", { focus: true });
 document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));

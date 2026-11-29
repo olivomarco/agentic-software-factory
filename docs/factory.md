@@ -218,6 +218,8 @@ read/write works too.
 
 ## Using it
 
+- **New idea:** type it in the cockpit's idea box. **Capture** files it for
+  triage; **Grill me** files it and starts the grilling below right away.
 - **Small, clear request:** open the issue, read the triage comment, add
   `ready-for-agent`. Within a minute the issue gets 🚀 and `status:in-progress`;
   Copilot opens a draft PR. If the change is low risk it merges itself once CI
@@ -228,7 +230,10 @@ read/write works too.
   prototype (`prototype` skill); the verdict lands in the summary.
   Grilling is canvas-only: it is a fast back-and-forth that needs the code and
   docs at hand, which an issue thread cannot give. When only the reporter
-  knows the answers, triage asks them on the issue (`needs-info`). Comment `/spec`,
+  knows the answers, triage asks them on the issue (`needs-info`). The session
+  ends by proposing a size: a task gets an agent brief and `ready-for-agent`,
+  an epic is split into child issues (sub-issues, `epic` label) that each go
+  through this flow, and a feature goes on to the spec. Comment `/spec`,
   read the `## Spec` section, edit it if needed, then add `spec:approved`.
   Watch the sub-issues appear; once all are published the spec gets
   `tickets:ready` and they are worked in dependency order on

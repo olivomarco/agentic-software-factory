@@ -4,14 +4,15 @@
 // Buttons map to the factory's own primitives (labels, /spec comments,
 // workflow runs) through the signed-in `gh` user. "Grill here" is the only
 // place grilling happens: it runs the grill-with-docs skill in this CLI session
-// and posts the outcome to the issue, where /spec picks it up.
+// and posts the outcome to the issue, then sizes it as a task, a feature
+// (/spec) or an epic (child issues). The idea box files new issues.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, loadState } from "./github.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -36,8 +37,28 @@ function grillPrompt(repo, number) {
     prototypeLine(repo, number),
     `When we are done, post one comment on the issue with \`gh issue comment ${number} --repo ${repo} --body-file -\` titled "## Grilling summary (local session)": the decisions with their reasons, the resolved terms, and anything still open.`,
     "If a term or decision belongs in GLOSSARY.md or docs/adr/, list it in the comment; do not commit files.",
-    "Finally, ask me whether to comment /spec on the issue to have the factory write the spec.",
+    sizePrompt(repo, number),
   ].join("\n");
+}
+
+// The grilling decides how big the work is; the human only confirms it.
+function sizePrompt(repo, number) {
+  return [
+    "Finally, propose the size of the work with your reason, and ask me to confirm it with the ask_user tool:",
+    `- Task (small and clear): put an agent brief on the issue (what to change, acceptance criteria, how to verify) with \`gh issue comment ${number} --repo ${repo} --body-file -\`, then ask me whether to add ready-for-agent (\`gh issue edit ${number} --repo ${repo} --add-label ready-for-agent\`).`,
+    `- Feature (one coherent change): ask me whether to comment /spec on the issue (\`gh issue comment ${number} --repo ${repo} --body /spec\`) to have the factory write the spec.`,
+    `- Epic (several features): propose the list of features and let me edit it. For each one, create a child issue with \`gh issue create --repo ${repo} --label needs-triage --body-file -\` holding that feature's slice of the grilling summary and "Part of #${number}", then link it as a sub-issue: \`gh api -X POST repos/${repo}/issues/${number}/sub_issues -F sub_issue_id=$(gh api repos/${repo}/issues/<child> --jq .id)\`. Then \`gh issue edit ${number} --repo ${repo} --add-label epic --remove-label needs-triage\`. Never comment /spec on the epic itself; each child gets grilled or /spec'd later.`,
+  ].join("\n");
+}
+
+// The idea box: the first line is the title, the whole text the body.
+async function createIssue(repo, text) {
+  const idea = String(text ?? "").trim();
+  if (!idea) throw new CanvasError("bad_input", "Write the idea first");
+  const first = idea.split("\n")[0].trim();
+  const title = first.length > 80 ? `${first.slice(0, 79).trimEnd()}…` : first;
+  const url = (await gh(["issue", "create", "--repo", repo, "--title", title, "--body", idea, "--label", "needs-triage"])).trim();
+  return Number(url.split("/").pop());
 }
 
 // Architecture review: the improve-codebase-architecture skill, in this
@@ -85,7 +106,14 @@ function push(entry, msg) {
   for (const res of entry.clients) res.write(`data: ${JSON.stringify(msg)}\n\n`);
 }
 
-async function perform(entry, action, number) {
+async function perform(entry, action, number, text) {
+  if (action === "capture" || action === "grill-new") {
+    const n = await createIssue(entry.repo, text);
+    entry.cache = null;
+    if (action === "capture") return `Filed #${n}; triage picks it up`;
+    await session.send({ prompt: grillPrompt(entry.repo, n) });
+    return `Filed #${n}; grilling it in the Copilot CLI chat`;
+  }
   if (action === "grill-local") {
     await session.send({ prompt: grillPrompt(entry.repo, number) });
     return `Grilling #${number} in the Copilot CLI chat`;
@@ -154,8 +182,8 @@ async function startServer(entry) {
       }
       if (req.method === "POST" && path === "/api/action") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
-        const { action, number } = JSON.parse(await readBody(req));
-        return send(200, { message: await perform(entry, action, Number(number)) });
+        const { action, number, text } = JSON.parse(await readBody(req));
+        return send(200, { message: await perform(entry, action, Number(number), text) });
       }
       send(404, { message: "not found" });
     } catch (e) {
