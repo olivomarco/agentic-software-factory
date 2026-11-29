@@ -250,7 +250,7 @@ const session = await joinSession({
           {
             name: "show",
             description:
-              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN; prefix with - to negate. An empty filter clears it.",
+              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN, epic:#N, stage:KEY (a queue stage, e.g. attention, triage:agent, spec, in-progress); prefix with - to negate. An empty filter clears it.",
             inputSchema: {
               type: "object",
               properties: {
