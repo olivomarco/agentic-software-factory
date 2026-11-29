@@ -63,6 +63,7 @@ integration PR ... always waits for a human (one review per feature, not per tic
 | Feature integration | write access | approve the `factory/spec-N` pull request |
 | Never merge automatically | anyone with triage | add `hold` |
 | Review fix loop gave up | write access | resolve the threads on the `needs-human` PR, then approve |
+| Release | `.github/workflows/release.yml`, `.github/factory/release.cjs` | When a spec's integration (or local-lane) PR merges into the default branch: creates the next `vX.Y.Z` tag and a GitHub Release with generated notes. Major for `door:one-way` or a `!` title, minor for `enhancement`, else patch. Plain code with the workflow token, no model; ticket PRs never tag; skipped while `FACTORY_PAUSED` is on |
 | Build a spec yourself | write access | **Build here** in the cockpit (labels the spec `lane:local`) |
 
 Runs never wait for a human: every stage reacts to an event (comment, label,
