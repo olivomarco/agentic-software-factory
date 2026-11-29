@@ -91,7 +91,7 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
 
   let keys = [];
   if (pr.merged_at) {
-    const reviewComments = (await list(github.rest.pulls.listReviewComments, { pull_number: pr.number })).filter((c) => isCopilotReviewerLogin(c.user?.login));
+    const reviewComments = (await list(github.rest.pulls.listReviewComments, { pull_number: pr.number })).filter((c) => isCopilotReviewerLogin(c.user?.login) || (c.user?.login === "github-actions[bot]" && /^\[Acceptance\]/.test(c.body || "")));
     const runs = await list(github.rest.actions.listWorkflowRunsForRepo, { branch: pr.head.ref, event: "pull_request" });
     let retries = 0;
     for (const n of closingRefs(pr.body, `${owner}/${repo}`)) {

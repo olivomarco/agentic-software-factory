@@ -49,8 +49,10 @@ and `GLOSSARY.md` and `docs/adr/` if present.
 4. Publish tickets in dependency order (blockers first) with `create_issue`,
    using the skill's issue template. For each: set `parent` to the triggering
    issue number, give it a `temporary_id`, and set `blocked_by` to the
-   temporary ids of the tickets that gate it. Every ticket needs an
-   "Acceptance criteria" checklist.
+   temporary ids of the tickets that gate it. Every ticket needs a
+   `## Acceptance criteria` section of `- [ ]` items a user can observe: the
+   dispatcher refuses tickets without one, and the acceptance review judges
+   the pull request against them.
 5. Call `add_comment` on the spec with the ticket list and blocking edges, and
    note that the tickets merge into branch `factory/spec-<this issue number>`
    and come back to `main` as one integration pull request.

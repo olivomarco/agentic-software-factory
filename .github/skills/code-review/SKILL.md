@@ -9,7 +9,10 @@ description: "Two-axis review of a pull request or branch: Standards (does the c
      axes are reviewed separately instead of in parallel sub-agents. Standards
      comments name the rule's heading, which the retro prune counts. -->
 
-Review the change along two separate axes:
+Review the change along two separate axes. On a factory pull request
+(Copilot code review), review **Standards only**: the acceptance review
+(`.github/workflows/acceptance.md`) owns the Spec axis there. Local reviews
+keep both.
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating ticket and spec?

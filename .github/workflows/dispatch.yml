@@ -1,8 +1,8 @@
 name: Dispatch
 
 # Hands unblocked ready-for-agent tickets to the Copilot cloud agent, opens
-# integration PRs for finished specs and runs the review fix loop on Copilot's
-# PRs. Deterministic: no model runs here.
+# integration PRs for finished specs, starts the acceptance review and runs the
+# review fix loop on Copilot's PRs. Deterministic: no model runs here.
 # Every trigger runs the same idempotent sweep (.github/factory/dispatch.cjs),
 # which also recovers from failures: stuck or failed agent sessions are retried
 # once, then handed to a human; triage that never finished is re-run once.
@@ -20,7 +20,9 @@ on:
   workflow_run:
     # "Copilot cloud agent" is the agent's dynamic workflow: when GitHub
     # delivers its completion, the watchdog sees a failed session at once.
-    workflows: ["Plan the approved spec", "Copilot cloud agent"]
+    # CI and the acceptance review finishing start the acceptance review and
+    # the fix loop on that head without waiting for the schedule.
+    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI", "Acceptance review"]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -28,6 +30,10 @@ on:
 
 permissions:
   contents: read
+  # The workflow's own token starts acceptance.md and reads checks and CodeQL alerts.
+  actions: write
+  security-events: read
+  checks: read
 
 concurrency:
   group: factory-dispatch
@@ -52,8 +58,9 @@ jobs:
           AGENT_SESSION_MINUTES: ${{ vars.FACTORY_AGENT_SESSION_MINUTES || '90' }}
           PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}
           MAX_SESSIONS_PER_DAY: ${{ vars.FACTORY_MAX_SESSIONS_PER_DAY || '20' }}
+          BOT_TOKEN: ${{ github.token }}
         with:
           github-token: ${{ secrets.GH_AW_AGENT_TOKEN }}
           script: |
             const dispatch = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/dispatch.cjs`);
-            await dispatch({ github, context, core });
+            await dispatch({ github, bot: getOctokit(process.env.BOT_TOKEN), context, core });

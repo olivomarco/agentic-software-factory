@@ -18,6 +18,7 @@ const {
   classifyRisk,
   isCopilotDone,
   isCopilotUnfinished,
+  acceptanceMode,
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
@@ -107,11 +108,15 @@ module.exports = async ({ github, context, core }) => {
     return null;
   }
 
-  async function checksPassed(sha) {
+  // Agent, integration and local-lane PRs also need the acceptance review;
+  // its advisory verdict (neutral) passes.
+  async function checksPassed(pr) {
     const missing = [];
-    for (const name of requiredChecks) {
-      const { data } = await github.rest.checks.listForRef({ owner, repo, ref: sha, check_name: name, filter: "latest" });
-      if (!data.check_runs.some((c) => c.conclusion === "success")) missing.push(name);
+    const names = acceptanceMode(pr.head.ref) ? [...requiredChecks, "acceptance"] : requiredChecks;
+    for (const name of names) {
+      const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: name, filter: "latest" });
+      const ok = name === "acceptance" ? ["success", "neutral"] : ["success"];
+      if (!data.check_runs.some((c) => ok.includes(c.conclusion))) missing.push(name);
     }
     return missing;
   }
@@ -307,7 +312,7 @@ module.exports = async ({ github, context, core }) => {
     // A session that died before its wrap-up leaves "[WIP]": the squash commit
     // would carry it and the description is unfinished. The dispatcher retries.
     if (isCopilotUnfinished(pr)) return log("the agent has not finished: the title still starts with [WIP]");
-    const missing = await checksPassed(pr.head.sha);
+    const missing = await checksPassed(pr);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
     if (requireCopilotReview && !copilotReviewed) {

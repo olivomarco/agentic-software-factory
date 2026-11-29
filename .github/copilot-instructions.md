@@ -2,8 +2,7 @@
 
 Read `AGENTS.md` (commands and conventions) and `CODING_STANDARDS.md` before
 changing or reviewing code. When reviewing, cite violated rules by their
-`CODING_STANDARDS.md` heading and check that the change does what the linked
-ticket asks.
+`CODING_STANDARDS.md` heading.
 
 - Add or update a `*.test.js` next to every behavior change; `npm test` must pass.
 - The project is dependency-free; do not add packages.

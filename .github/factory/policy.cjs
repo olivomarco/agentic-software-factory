@@ -274,14 +274,59 @@ function parseFixRequest(body) {
   return m ? { sha: m[1], round: Number(m[2]) } : null;
 }
 
-// Review fix loop: ask @copilot to address Copilot's review of the current head,
-// at most maxRounds times per PR, then hand the PR to a human. A request on
-// this head that ended (agent finished or the request went stale) without a
-// new commit means Copilot declined or failed: a human takes over.
-function fixLoopAction({ reviewedHead, copilotThreads, busy, requestedForHead, rounds, maxRounds = 2 }) {
-  if (!reviewedHead || copilotThreads === 0 || busy) return "none";
-  if (requestedForHead || rounds >= maxRounds) return "escalate";
-  return "request";
+// Review fix loop: once Copilot code review and the acceptance review have both
+// judged the current head, ask @copilot to address the blocking findings
+// (Copilot threads, [Acceptance] threads, new CodeQL alerts), at most maxRounds
+// times per PR, then hand the PR to a human. A request on this head that ended
+// (agent finished or the request went stale) without a new commit means
+// Copilot declined or failed: a human takes over. Advisory acceptance findings
+// (verdict `neutral`) get the first round only and never escalate.
+// acceptance: the `acceptance` check's conclusion on the head, or null.
+function fixLoopAction({ reviewedHead, acceptance, blocking, busy, requestedForHead, rounds, maxRounds = 2 }) {
+  if (!reviewedHead || !acceptance || busy) return "none";
+  if (blocking > 0) return requestedForHead || rounds >= maxRounds ? "escalate" : "request";
+  return acceptance === "neutral" && rounds === 0 ? "request" : "none";
+}
+
+// Which PRs the acceptance review (acceptance.md) judges, and against what:
+// an agent PR against its ticket, an integration or local-lane PR against the
+// whole spec. Everything else (humans', retro) has no acceptance check.
+function acceptanceMode(headRef) {
+  if (/^copilot\//.test(headRef || "")) return "ticket";
+  if (isSpecBranch(headRef) || isLocalSpecBranch(headRef)) return "spec";
+  return null;
+}
+
+// Hidden marker the dispatcher puts in the comment that starts a review.
+const ACCEPTANCE_MARKER_RE = /<!-- factory:acceptance sha=([0-9a-f]{40}) -->/;
+const ACCEPTANCE_WAIT_MS = 30 * MINUTE;
+
+// One acceptance review per head. A run that left no verdict after
+// ACCEPTANCE_WAIT_MS is dispatched once more, then a human takes over.
+// dispatches: times this head's review was started.
+function acceptanceAction({ verdict, dispatches, now = Date.now(), waitMs = ACCEPTANCE_WAIT_MS }) {
+  if (verdict) return "none";
+  if (!dispatches.length) return "dispatch";
+  if (now - Math.max(...dispatches.map(Date.parse)) < waitMs) return "none";
+  return dispatches.length >= 2 ? "escalate" : "dispatch";
+}
+
+// A ticket the agent may build states what "done" means: a heading (or the
+// triage brief's bold label) "Acceptance criteria" followed, before the next
+// heading or bold label, by list items (plain or checkbox). Returns their text.
+function acceptanceCriteria(text) {
+  const m = /^(?:#{1,6}\s*Acceptance criteria|\*\*Acceptance criteria:?\*\*:?)\s*$([\s\S]*?)(?=^#{1,6}\s|^\*\*[^*\n]+\*\*:?\s*$|(?![\s\S]))/im.exec(text || "");
+  return m ? [...m[1].matchAll(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/gm)].map((x) => x[1]) : [];
+}
+
+// Criteria live in the issue body or in a brief commented by triage or a
+// maintainer (trusted(comment)); the latest trusted brief wins.
+function ticketCriteria({ body, comments = [], trusted }) {
+  for (const c of [...comments].reverse()) {
+    const items = trusted(c) ? acceptanceCriteria(c.body) : [];
+    if (items.length) return items;
+  }
+  return acceptanceCriteria(body);
 }
 
 // Stage of an open issue from its labels. The cockpit groups its queue by it
@@ -455,7 +500,7 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
   const agent = prs.filter((p) => /^copilot\//.test(p.head_ref || ""));
   const merged = agent.filter((p) => inWindow(p.merged_at));
   const abandoned = agent.filter((p) => !p.merged_at && inWindow(p.closed_at)).length;
-  const marked = (marker) => comments.filter((c) => inWindow(c.created_at) && (c.body || "").includes(marker)).length;
+  const marked = (marker, also = "") => comments.filter((c) => inWindow(c.created_at) && (c.body || "").includes(marker) && (c.body || "").includes(also)).length;
   const runsAt = (prefix) => runs.filter((r) => inWindow(r.created_at) && (r.path || "").startsWith(prefix));
   const sessions = runsAt("dynamic/copilot-swe-agent/");
   const hours = merged.map((p) => (Date.parse(p.merged_at) - Date.parse(p.created_at)) / 3600000);
@@ -469,6 +514,8 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
     autoMerged: merged.filter((p) => p.merged_by === "github-actions[bot]").length,
     humanTouched: touched,
     fixRounds: marked("<!-- factory:fix-request"),
+    acceptanceReviews: marked("<!-- factory:acceptance"),
+    acceptanceFixRounds: marked("<!-- factory:fix-request", "[acceptance review]("),
     retries: marked(AGENT_RETRY_MARKER),
     alerts: marked("<!-- factory:alert"),
     leadMedianHours: quantile(hours, 0.5),
@@ -491,14 +538,14 @@ const RETRO_LABEL = "retro";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRO_LIMITS = { threshold: 2, windowMs: 56 * DAY_MS, maxHits: 5, proposalMs: 14 * DAY_MS, maxDue: 3 };
 const STANDARDS_RE = /^(?:Possible\s+)?\[Standards\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
-const SPEC_RE = /^(?:Possible\s+)?\[Spec\]/i;
+const ACCEPTANCE_RE = /^(?:Possible\s+)?\[Acceptance\]/i;
 
 function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0 }) {
   const keys = new Set();
   for (const c of reviewComments) {
     const m = STANDARDS_RE.exec(c.body || "");
     if (m) keys.add(`standard:${m[1].trim()}`);
-    else if (SPEC_RE.test(c.body || "")) keys.add(`spec:${(c.path || "").split("/")[0] || "root"}`);
+    else if (ACCEPTANCE_RE.test(c.body || "")) keys.add(`acceptance:${(c.path || "").split("/")[0] || "root"}`);
   }
   for (const name of failedRuns) keys.add(`check:${name}`);
   if (retries) keys.add("agent:retry");
@@ -601,6 +648,8 @@ const SCORECARD_ROWS = [
   ["autoMerged", "Merged by the factory (no human merge)"],
   ["humanTouched", "Merged PRs a human had to handle (high risk, needs-human, approval)"],
   ["fixRounds", "Review fix rounds requested"],
+  ["acceptanceReviews", "Acceptance reviews started"],
+  ["acceptanceFixRounds", "Fix rounds asked by the acceptance review"],
   ["retries", "Agent session retries"],
   ["alerts", "Alerts sent"],
   ["leadMedianHours", "Lead time PR opened to merged, median", "h"],
@@ -678,6 +727,11 @@ module.exports = {
   blockingThreads,
   parseFixRequest,
   fixLoopAction,
+  acceptanceMode,
+  acceptanceAction,
+  acceptanceCriteria,
+  ticketCriteria,
+  ACCEPTANCE_MARKER_RE,
   isLocalSpecBranch,
   specBranch,
   TICKETS_READY,

@@ -13,7 +13,7 @@ const { ATTENTION_LABELS, alertMarker, alertDue, mentions } = require("./policy.
 const { agentSessionsLastDay } = require("./sessions.cjs");
 
 const BOT = "github-actions[bot]";
-const WATCHED = ["Dispatch", "Risk gate", "Project sync", "Evidence publish"];
+const WATCHED = ["Dispatch", "Risk gate", "Project sync", "Evidence publish", "Acceptance review"];
 const CAP_TITLE = "[factory] Agent session cap reached";
 const HINTS = {
   "agent:failed": "The cloud agent could not finish this ticket, even after a retry. Take it over, or use **Retry** in the factory cockpit.",

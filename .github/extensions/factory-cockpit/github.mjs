@@ -5,7 +5,24 @@ import { promisify } from "node:util";
 import { createRequire } from "node:module";
 
 // Shared with the dispatcher and the project sync, so the queue and the board agree.
-const { issueStage: stage } = createRequire(import.meta.url)("../../factory/policy.cjs");
+const { issueStage, ticketCriteria } = createRequire(import.meta.url)("../../factory/policy.cjs");
+
+// Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
+// so the cockpit can lead with the matching action.
+const TRIAGE_ADVICE = ["triage:agent", "triage:grill", "triage:spec"];
+function stage(labels) {
+  const s = issueStage(labels);
+  return s === "triage" ? TRIAGE_ADVICE.find((l) => labels.includes(l)) || s : s;
+}
+
+// The criteria the dispatcher would accept: the body, or the latest brief by
+// triage or a maintainer (the dispatcher re-checks write access).
+const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"];
+async function withCriteria(repo, issue) {
+  const d = await ghJson(["issue", "view", String(issue.number), "--repo", repo, "--json", "body,comments"]);
+  const trusted = (c) => c.author?.login === "github-actions" || TRUSTED.includes(c.authorAssociation);
+  return { ...issue, criteria: ticketCriteria({ body: d.body, comments: d.comments, trusted }) };
+}
 
 const run = promisify(execFile);
 
@@ -167,21 +184,31 @@ export async function loadState(repo) {
     loadClosed(repo).catch(() => null),
   ]);
 
-  const openIssues = issues.flat().filter((i) => !i.pull_request).map(issueOf);
+  const openIssues = await Promise.all(
+    issues.flat().filter((i) => !i.pull_request).map(issueOf).map((i) => (i.stage === "triage:agent" ? withCriteria(repo, i) : i)),
+  );
   const specs = await Promise.all(openIssues.filter(isSpec).map((s) => withTickets(repo, s)));
   const pulls = prs.map(pullOf);
 
   return { repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, failedRuns: runs, closed };
 }
 
+const LEAVE_TRIAGE = ["needs-triage", ...TRIAGE_ADVICE].join(",");
+
 // The only changes the cockpit makes: each one maps to a factory primitive.
 export const ACTIONS = {
   "ready-for-agent": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "ready-for-agent"]),
+  // Leaving triage clears its state and recommendation labels.
+  "approve-agent": (repo, n) =>
+    gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "ready-for-agent"]),
   "approve-spec": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "spec:approved"]),
   "lane-local": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "lane:local"]),
   retriage: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "triage"]),
-  spec: (repo, n) => gh(["issue", "comment", String(n), "--repo", repo, "--body", "/spec"]),
-  wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "wontfix"]),
+  spec: async (repo, n) => {
+    await gh(["issue", "comment", String(n), "--repo", repo, "--body", "/spec"]);
+    await gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE]);
+  },
+  wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "wontfix"]),
   "human-approve": (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "human-approved"]),
   hold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "hold"]),
   unhold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--remove-label", "hold"]),

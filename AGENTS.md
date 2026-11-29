@@ -39,8 +39,9 @@ The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-
 
 The cloud agent builds one ticket with `implement` and `tdd` and writes the PR
 with `pr` (Summary, Evidence, Merge Danger with `**Door:** one-way|two-way`).
-`code-review` (adapted for Copilot code review) reviews every PR on two axes,
-`[Standards]` and `[Spec]`. `implement-spec` builds a whole approved spec from
+`code-review` (adapted for Copilot code review) reviews every PR on
+`[Standards]`; the Opus acceptance review (`acceptance.md`) checks it against
+the ticket's acceptance criteria and posts `[Acceptance]` findings. `implement-spec` builds a whole approved spec from
 one local session. See `.github/skills/README.md`.
 
 ### Domain docs
