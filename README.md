@@ -1,6 +1,6 @@
-# software-factory-advanced
+# agentic-software-factory
 
-Dummy todo app used to exercise an advanced SDLC factory on GitHub primitives:
+Dummy todo app used to exercise an advanced agentic SDLC factory on GitHub primitives:
 issues are triaged and grilled into specs, a human approves the spec, the spec
 is split into dependent sub-issues, the Copilot cloud agent implements them on
 a per-spec branch and a risk gate merges small changes on its own while
