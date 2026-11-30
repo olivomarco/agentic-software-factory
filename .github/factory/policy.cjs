@@ -20,6 +20,9 @@ function stackRules(stack) {
       /^ARCHITECTURE\.md$/,
       /^CONSTITUTION\.md$/,
       /^CODING_STANDARDS\.md$/,
+      /^DESIGN\.md$/,
+      /^PRODUCT\.md$/,
+      /^\.impeccable\//,
       /^docs\/adr\//,
     ],
   };
