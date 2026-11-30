@@ -1,7 +1,7 @@
 # Architecture
 
 How the todo app is shaped and where new code goes. Reviews cite the headings
-below as `[Architecture] <heading>`. `CODING_STANDARDS.md` covers how a line is
+below like `CODING_STANDARDS.md` ones: `[Standards] Layers: …`. `CODING_STANDARDS.md` covers how a line is
 written; this file covers which module it belongs in and which boundaries
 it must keep.
 
