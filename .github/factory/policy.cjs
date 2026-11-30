@@ -270,12 +270,19 @@ function autoReady({ labels, labelledAt, now = Date.now(), hours = 12 }) {
 
 const isCopilotReviewerLogin = (login) => /^copilot-pull-request-reviewer(\[bot\])?$/.test(login || "");
 
+// The acceptance review's finding threads. gh-aw escapes the brackets it posts.
+const isAcceptanceThread = (t) => /^github-actions(\[bot\])?$/.test(t.author || "") && /^\\?\[Acceptance\\?\]/.test(t.body || "");
+
 // Unresolved review threads that block a merge. A Copilot thread whose code has
 // since changed (outdated) no longer blocks: the review of the new head
-// re-raises it if it still applies. Human threads block until resolved.
-// threads: [{ isResolved, isOutdated, author }]
-function blockingThreads(threads) {
-  return threads.filter((t) => !t.isResolved && !(t.isOutdated && isCopilotReviewerLogin(t.author)));
+// re-raises it if it still applies. An acceptance thread stops blocking once
+// the acceptance check passed on the head: that review found nothing open.
+// Human threads block until resolved.
+// threads: [{ isResolved, isOutdated, author, body }]
+function blockingThreads(threads, { acceptancePassed = false } = {}) {
+  return threads.filter(
+    (t) => !t.isResolved && !(t.isOutdated && isCopilotReviewerLogin(t.author)) && !(acceptancePassed && isAcceptanceThread(t)),
+  );
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
@@ -757,6 +764,7 @@ module.exports = {
   autoReady,
   isCopilotReviewerLogin,
   blockingThreads,
+  isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
   acceptancePasses,

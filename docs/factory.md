@@ -92,7 +92,9 @@ agent is working on it (between its `copilot_work_started` and
 while a review thread blocks: human threads until resolved, Copilot threads
 until the code under them changes. Once Copilot has reviewed the new head, the
 gate resolves its outdated threads (the rulesets require resolved threads; the
-new review raises again what still applies). A `CHANGES_REQUESTED` review from a human
+new review raises again what still applies). `[Acceptance]` threads block until
+the acceptance check passes on the head; the gate then resolves them (the
+review's own token cannot). A `CHANGES_REQUESTED` review from a human
 fails the gate whatever the risk. A one-way door counts from the Merge Danger
 line or from a breaking (`type!:`) title. The thresholds are plain constants with
 tests next to them (`policy.test.cjs`, run by the `factory` CI job).

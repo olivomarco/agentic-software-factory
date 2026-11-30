@@ -39,6 +39,7 @@ const {
   triageRetry,
   autoReady,
   blockingThreads,
+  isAcceptanceThread,
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
@@ -146,6 +147,16 @@ test("outdated Copilot threads stop blocking, human threads do not", () => {
     { isResolved: true, isOutdated: false, author: "bob" },
   ];
   assert.deepStrictEqual(blockingThreads(threads).map((t) => t.author), ["copilot-pull-request-reviewer", "ann"]);
+});
+
+test("acceptance threads stop blocking once the acceptance check passed", () => {
+  const acc = { isResolved: false, isOutdated: false, author: "github-actions[bot]", body: "\\[Acceptance\\] \"criterion\" is **missing**" };
+  const spoof = { isResolved: false, isOutdated: false, author: "mallory", body: "[Acceptance] fake" };
+  assert.ok(isAcceptanceThread(acc), "gh-aw escapes the brackets");
+  assert.ok(isAcceptanceThread({ ...acc, body: "[Acceptance] plain" }));
+  assert.ok(!isAcceptanceThread(spoof), "only the workflow's own threads");
+  assert.strictEqual(blockingThreads([acc, spoof]).length, 2);
+  assert.deepStrictEqual(blockingThreads([acc, spoof], { acceptancePassed: true }).map((t) => t.author), ["mallory"]);
 });
 
 test("fix-request markers must be complete", () => {
