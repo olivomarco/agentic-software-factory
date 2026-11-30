@@ -63,3 +63,19 @@ test("constitution profiles: strict is the root file, prototype keeps its articl
   assert.match(text(prototype, "Evidence over assertion"), /screenshots are optional/);
   assert.doesNotMatch(text(strict, "Evidence over assertion"), /screenshots are optional/);
 });
+
+test("preset dotnet: commands, CodeQL and stackRules", () => {
+  const manifest = JSON.parse(read(path.join(presets, "dotnet", "manifest.json")));
+  assert.ok(manifest.codeqlLanguages.includes("csharp"));
+  for (const key of ["install", "test", "testOne", "start"]) assert.match(manifest[key], /^dotnet /, key);
+  assert.match(manifest.architecture.layers, /Api → Application → Domain/);
+  const rules = require("./policy.cjs").stackRules(manifest);
+  const sensitive = (f) => rules.sensitive.some((r) => r.test(f));
+  assert.ok(rules.testFile.test("tests/App.Api.Tests/FooTests.cs"));
+  assert.ok(rules.testFile.test("FooTests.cs"));
+  assert.ok(!rules.testFile.test("src/Foo.cs"));
+  for (const f of ["src/App.Api/App.Api.csproj", "App.sln", "Directory.Packages.props", "global.json", "NuGet.config"]) {
+    assert.ok(sensitive(f), f);
+  }
+  assert.ok(!sensitive("src/Foo.cs"));
+});
