@@ -3,9 +3,12 @@ function remainingCount(todos) {
 }
 
 function summaryText(todos) {
-  if (todos.length === 0) return "No todos yet. Type one above and press Add.";
   const n = remainingCount(todos);
   return n === 1 ? "1 item left" : `${n} items left`;
+}
+
+function showEmptyState(todos) {
+  return todos.length === 0;
 }
 
 function isOverdue(todo, today) {
@@ -40,6 +43,7 @@ if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
     summaryText,
+    showEmptyState,
     loadTheme,
     saveTheme,
     toggleTheme,

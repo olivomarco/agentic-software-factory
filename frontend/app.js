@@ -1,4 +1,5 @@
 const listEl = document.getElementById("todo-list");
+const emptyStateEl = document.getElementById("empty-state");
 const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
 const dueInput = document.getElementById("new-due");
@@ -14,6 +15,8 @@ async function api(path, options) {
 
 async function refresh() {
   const todos = await api("/api/todos");
+  emptyStateEl.textContent = "Add your first todo using the box above.";
+  emptyStateEl.hidden = !showEmptyState(todos);
   const today = new Date().toLocaleDateString("en-CA");
   listEl.replaceChildren(
     ...todos.map((todo) => {
