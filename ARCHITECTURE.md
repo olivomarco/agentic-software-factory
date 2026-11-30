@@ -1,9 +1,9 @@
 # Architecture
 
-How the todo app is shaped and where new code goes. Reviews cite the headings
-below like `CODING_STANDARDS.md` ones: `[Standards] Layers: …`. `CODING_STANDARDS.md` covers how a line is
-written; this file covers which module it belongs in and which boundaries
-it must keep.
+How the todo app is shaped and where new code goes. `CODING_STANDARDS.md`
+covers how a line is written; this file covers which module it belongs in
+and which boundaries it must keep. Reviews cite these headings the same way:
+`[Standards] Layers: …`.
 
 The rules apply to new and changed code. Existing code that does not match is
 known drift: it moves only through its own ticket.
