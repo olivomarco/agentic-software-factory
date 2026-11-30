@@ -51,6 +51,7 @@ jobs:
           sparse-checkout: .github/factory
       - uses: actions/github-script@v9
         env:
+          FACTORY_FOUNDATIONS: ${{ vars.FACTORY_FOUNDATIONS || 'on' }}
           MAX_ACTIVE: ${{ vars.FACTORY_MAX_ACTIVE || '10' }}
           MAX_FIX_ROUNDS: ${{ vars.FACTORY_MAX_FIX_ROUNDS || '2' }}
           MAX_AGENT_RETRIES: ${{ vars.FACTORY_MAX_AGENT_RETRIES || '2' }}
