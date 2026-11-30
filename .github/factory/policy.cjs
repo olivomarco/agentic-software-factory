@@ -3,18 +3,30 @@
 
 const LIMITS = { maxLines: 300, maxFiles: 12 };
 
+// The stack manifest names the test-file pattern, the test commands and the
+// dependency manifests of the project's language.
+const STACK = require("./stack.json");
+
+// Rules a stack manifest drives: the test-file regex and the sensitive paths.
+function stackRules(stack) {
+  return {
+    testFile: new RegExp(stack.testFile),
+    sensitive: [
+      /^\.github\//,
+      /^\.devcontainer\//,
+      /^scripts\//,
+      ...stack.sensitive.map((s) => new RegExp(s)),
+      /^AGENTS\.md$/,
+      /^ARCHITECTURE\.md$/,
+      /^CONSTITUTION\.md$/,
+      /^CODING_STANDARDS\.md$/,
+      /^docs\/adr\//,
+    ],
+  };
+}
+
 // Paths whose changes always need a human, whatever their size.
-const SENSITIVE = [
-  /^\.github\//,
-  /^\.devcontainer\//,
-  /^scripts\//,
-  /^package(-lock)?\.json$/,
-  /^AGENTS\.md$/,
-  /^ARCHITECTURE\.md$/,
-  /^CONSTITUTION\.md$/,
-  /^CODING_STANDARDS\.md$/,
-  /^docs\/adr\//,
-];
+const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
 
 const SPEC_BRANCH_PREFIX = "factory/spec-";
 // Integration branch of a spec built locally with implement-spec (lane:local).
@@ -454,7 +466,6 @@ function projectValues(item) {
 // bug (or the missing feature) does not count. Types that need no new test
 // (docs, refactor, test, ci, build) skip the check; so do changes that touch
 // no source code.
-const TEST_FILE = /(^|\/)(tests?|__tests__|src\/test)\/|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.(java|kt|cs)$/;
 const NON_SOURCE = /^(\.github|\.devcontainer|docs|samples|scripts)\/|\.(md|txt|png|jpe?g|svg|gif)$|^(LICENSE|CODEOWNERS|\.gitignore)$/;
 const BITE_SKIP_TYPES = ["documentation", "refactor", "tests", "ci", "dependencies"];
 
@@ -741,6 +752,8 @@ const mentions = (owners) =>
     .join(" ");
 
 module.exports = {
+  stackRules,
+  STACK,
   waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,

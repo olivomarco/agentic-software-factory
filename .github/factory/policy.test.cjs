@@ -528,3 +528,13 @@ test("alerts announce each attention label once per time it is added", () => {
   assert.strictEqual(mentions("olivomarco, @org/team"), "@olivomarco @org/team");
   assert.strictEqual(mentions(""), "");
 });
+
+test("a stack manifest drives the test-file pattern and the sensitive manifests", () => {
+  const { stackRules } = require("./policy.cjs");
+  const py = stackRules({ testFile: "(^|/)test_[^/]*\\.py$", test: "pytest", testOne: "pytest {file}", sensitive: ["^pyproject\\.toml$"] });
+  assert.ok(py.testFile.test("tests/test_x.py"));
+  assert.ok(!py.testFile.test("x.test.js"));
+  assert.ok(py.sensitive.some((re) => re.test("pyproject.toml")));
+  assert.ok(py.sensitive.some((re) => re.test(".github/factory/stack.json")));
+  assert.ok(!py.sensitive.some((re) => re.test("package.json")));
+});
