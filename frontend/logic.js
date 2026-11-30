@@ -13,4 +13,36 @@ function filterTodos(todos, filter) {
   return todos;
 }
 
-if (typeof module !== "undefined") module.exports = { remainingCount, summaryText, filterTodos };
+const THEME_KEY = "theme";
+
+function loadTheme(storage) {
+  try {
+    return storage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function saveTheme(storage, theme) {
+  try {
+    storage.setItem(THEME_KEY, theme);
+  } catch {}
+}
+
+function toggleTheme(theme) {
+  return theme === "dark" ? "light" : "dark";
+}
+
+function themeButtonText(theme) {
+  return theme === "dark" ? "Dark mode: on" : "Dark mode: off";
+}
+
+if (typeof module !== "undefined") module.exports = {
+  remainingCount,
+  summaryText,
+  filterTodos,
+  loadTheme,
+  saveTheme,
+  toggleTheme,
+  themeButtonText,
+};
