@@ -62,6 +62,8 @@ test("size, file count, sensitive paths, renames and hold make it high risk", ()
   const renamed = { ...file("evil.yml", 0), previous_filename: ".github/workflows/ci.yml" };
   assert.strictEqual(classifyRisk({ files: [renamed] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("scripts/bootstrap.sh", 1)] }).risk, "high");
+  assert.strictEqual(classifyRisk({ files: [file("ARCHITECTURE.md", 1)] }).risk, "high");
+  assert.strictEqual(classifyRisk({ files: [file("CONSTITUTION.md", 1)] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file(".devcontainer/devcontainer.json", 1)] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("a.js")], labels: ["hold"] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("a.js")], labels: ["needs-human"] }).risk, "high");
@@ -412,6 +414,7 @@ test("friction becomes canonical keys, once per PR", () => {
     reviewComments: [
       { body: "[Standards] Backend API: return 404", path: "backend/app.js" },
       { body: "[Standards] Possible Backend API: trim", path: "backend/app.js" },
+      { body: "[Constitution] Fail visibly: test weakened", path: "backend/app.test.js" },
       { body: "[Acceptance] Missing the empty state", path: "frontend/app.js" },
       { body: "[Acceptance] Possible clearer error copy", path: "backend/app.js" },
       { body: "nit, no prefix", path: "x.js" },
@@ -419,7 +422,7 @@ test("friction becomes canonical keys, once per PR", () => {
     failedRuns: ["CI", "CI"],
     retries: 1,
   });
-  assert.deepStrictEqual(keys, ["acceptance:backend", "acceptance:frontend", "agent:retry", "check:CI", "standard:Backend API"]);
+  assert.deepStrictEqual(keys, ["acceptance:backend", "acceptance:frontend", "agent:retry", "check:CI", "constitution:Fail visibly", "standard:Backend API"]);
   assert.deepStrictEqual(frictionKeys({}), []);
 });
 
