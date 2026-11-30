@@ -215,9 +215,9 @@ function factoryOf(vars, issues, sessions) {
   return {
     paused: v.FACTORY_PAUSED === "true",
     active: issues.filter((i) => i.labels.includes("status:in-progress")).length,
-    maxActive: Number(v.FACTORY_MAX_ACTIVE || 3),
+    maxActive: Number(v.FACTORY_MAX_ACTIVE || 10),
     sessions,
-    maxSessions: Number(v.FACTORY_MAX_SESSIONS_PER_DAY || 60),
+    maxSessions: Number(v.FACTORY_MAX_SESSIONS_PER_DAY || 120),
     maxFixRounds: Number(v.FACTORY_MAX_FIX_ROUNDS || 2),
     known: Boolean(vars),
   };

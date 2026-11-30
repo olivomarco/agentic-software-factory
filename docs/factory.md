@@ -207,9 +207,9 @@ read/write works too.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `FACTORY_MAX_ACTIVE` | 5 | Tickets the cloud agent works on at once; a ticket whose PR waits on a human (`risk:high`, `needs-human`, `hold`) does not count |
+| `FACTORY_MAX_ACTIVE` | 10 | Tickets the cloud agent works on at once; a ticket whose PR waits on a human (`risk:high`, `needs-human`, `hold`) does not count |
 | `FACTORY_PAUSED` | unset | `true` pauses the factory (see Kill switch); set it with `scripts/factory-pause.sh` |
-| `FACTORY_MAX_SESSIONS_PER_DAY` | 60 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap. A ticket takes about 3 (start, fix rounds), so 60 is about 20 tickets a day |
+| `FACTORY_MAX_SESSIONS_PER_DAY` | 120 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap. A ticket takes about 3 (start, fix rounds), so 120 is about 40 tickets a day |
 | `FACTORY_OWNERS` | the repository owner (personal repos) | Users or `@org/team` the alerts @-mention, comma-separated |
 | `FACTORY_MAX_FIX_ROUNDS` | 2 | Times the dispatcher asks `@copilot` to address a review before `needs-human` |
 | `FACTORY_REQUIRED_CHECKS` | `test,tests-bite,analyze,dependency-review,CodeQL` | Checks that must pass before an automatic merge. Agent, integration and local-lane PRs also need `acceptance` (success, or neutral once an agent PR's advisory fix round was asked for) |
@@ -354,6 +354,9 @@ low-risk changes can merge without a human and high-risk ones cannot.
 may push a change under `.github/workflows/`, on any branch. GitHub accepts push
 rulesets on organization-owned repositories only; on a personal repository the
 script says so and skips it. Change a workflow yourself, on your own branch.
+
+`docs/ruleset-tags.json` keeps release tags (`v*`, created by `release.yml`)
+from being moved or deleted; only repository admins can, to fix a bad tag.
 
 In a solo repository the only code owner cannot approve their own pull
 request. `scripts/setup-repo.sh --admin-bypass` lets repository admins merge a

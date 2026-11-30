@@ -2,7 +2,8 @@
 # Prepares a GitHub repository for the factory: labels, the copilot-agent
 # environment (holds the agent token, usable from the default branch only),
 # the branch rulesets for the default branch and factory/**, a push ruleset
-# keeping workflow files admin-only (organization repositories) and, optionally,
+# keeping workflow files admin-only (organization repositories), a tag ruleset
+# keeping release tags v* immutable and, optionally,
 # the agent token, CODEOWNERS owner and a Project board.
 # Safe to re-run (labels, rulesets and settings are updated in place).
 #
@@ -248,6 +249,17 @@ PY
     sed 's/^/    /' "$err"
     echo "  Keep Copilot's 'Require approval for workflow runs' ON (see docs/factory.md, Security)."
   fi
+
+  # Release tags (release.yml) cannot be moved or deleted; admins can fix a bad one.
+  file="$root/docs/ruleset-tags.json"
+  name="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["name"])' "$file")"
+  existing="$(printf '%s\n' "$all" | while read -r id n; do [ "$n" = "$name" ] && echo "$id"; done || true)"
+  if [ -n "$existing" ]; then
+    gh api -X PUT "repos/$repo/rulesets/$existing" --input "$file" >/dev/null
+  else
+    gh api -X POST "repos/$repo/rulesets" --input "$file" >/dev/null
+  fi
+  echo "  '$name' applied"
 fi
 
 echo "== Variables"
@@ -257,8 +269,8 @@ seed_var() {
   if printf '%s\n' "$existing" | grep -qx "$1"; then echo "  $1 (kept)"; return; fi
   gh variable set "$1" --repo "$repo" --body "$2" >/dev/null && echo "  $1=$2"
 }
-seed_var FACTORY_MAX_ACTIVE 5
-seed_var FACTORY_MAX_SESSIONS_PER_DAY 60
+seed_var FACTORY_MAX_ACTIVE 10
+seed_var FACTORY_MAX_SESSIONS_PER_DAY 120
 seed_var FACTORY_MAX_FIX_ROUNDS 2
 if $code_security; then
   seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite,analyze,dependency-review,CodeQL"
