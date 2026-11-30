@@ -316,7 +316,9 @@ hands the work to a human with a label; the cockpit gathers it all under
 | Any gh-aw workflow | gh-aw opens an `[aw] … failed` issue; the dispatcher labels it `factory:failure` |
 | The sweeps themselves | Each ticket, spec and PR is handled on its own: one error no longer stops the sweep, and the run fails at the end listing every error |
 
-Scheduled runs are best effort: GitHub delays them and may skip them, and on a
+The dispatcher's schedule runs every 5 minutes (edit the `cron` line in
+`dispatch.yml` to change it); the risk gate's every 15. Scheduled runs are best
+effort: GitHub delays them and may skip them, and on a
 quiet repository they may not run for hours. Events (labels, merges, CI) and the
 cockpit's **Dispatch** button drive the factory: a merged pull request starts
 the dispatcher at once (through the risk gate), and so does a finished cloud

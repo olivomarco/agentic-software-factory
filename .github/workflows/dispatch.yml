@@ -26,7 +26,8 @@ on:
     types: [completed]
   workflow_dispatch:
   schedule:
-    - cron: "7,37 * * * *"
+    # Every 5 minutes, off the top of the hour. Edit this line to change the interval.
+    - cron: "3-58/5 * * * *"
 
 permissions:
   contents: read
