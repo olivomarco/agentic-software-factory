@@ -19,13 +19,24 @@ public class ArchitectureTests
             .Where(n => Layers.Any(l => n == $"App.{l}"))
             .ToArray();
 
+    private static bool ReferencesOnly(string[] references, params string[] allowed) =>
+        references.All(allowed.Contains);
+
     [Theory]
     [InlineData("Domain")]
     public void Domain_references_no_other_layer(string layer) => Assert.Empty(References(layer));
 
     [Fact]
     public void Application_references_only_Domain() =>
-        Assert.Equal(["App.Domain"], References("Application"));
+        Assert.True(ReferencesOnly(References("Application"), "App.Domain"));
+
+    [Fact]
+    public void Allowed_references_do_not_require_a_dependency()
+    {
+        Assert.True(ReferencesOnly([], "App.Domain"));
+        Assert.True(ReferencesOnly(["App.Domain"], "App.Domain"));
+        Assert.False(ReferencesOnly(["App.Api"], "App.Domain"));
+    }
 
     [Fact]
     public void No_inner_layer_references_Api() =>

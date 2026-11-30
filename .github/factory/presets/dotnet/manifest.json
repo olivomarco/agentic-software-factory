@@ -1,13 +1,13 @@
 {
   "testFile": "(^|/)(tests?|__tests__|src/test)/|\\.(test|spec)\\.[cm]?[jt]sx?$|Tests?\\.(java|kt|cs)$",
   "test": "dotnet test",
-  "testOne": "dotnet test --filter \"FullyQualifiedName~{file}\"",
+  "testOne": "bash scripts/test-one.sh {file}",
   "sensitive": [
     "\\.csproj$",
     "\\.sln$",
     "(^|/)Directory\\.Packages\\.props$",
-    "^global\\.json$",
-    "^NuGet\\.config$"
+    "(^|/)global\\.json$",
+    "(^|/)[Nn][Uu][Gg][Ee][Tt]\\.[Cc][Oo][Nn][Ff][Ii][Gg]$"
   ],
   "start": "dotnet run --project src/App.Api",
   "setupAction": "actions/setup-dotnet@v4",
@@ -26,6 +26,7 @@
     ".github/workflows/copilot-setup-steps.yml",
     ".github/workflows/ci.yml",
     "scripts/bootstrap.sh",
+    "scripts/test-one.sh",
     ".devcontainer/devcontainer.json",
     ".github/instructions/api.instructions.md",
     ".github/instructions/tests.instructions.md",
