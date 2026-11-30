@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T17:05:19.050027+00:00",
+  "title": "Design System: Todo",
+  "extensions": {
+    "colorMeta": {
+      "violet": {
+        "role": "primary",
+        "displayName": "Violet"
+      },
+      "magenta": {
+        "role": "secondary",
+        "displayName": "Magenta"
+      },
+      "overdue-red": {
+        "role": "tertiary",
+        "displayName": "Overdue Red"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink"
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 8px 24px #4424771a",
+        "purpose": "Lifts the single card off the wash; light theme only."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Add and the theme toggle.",
+      "html": "<button class=\"ds-btn-primary\">Add</button>",
+      "css": ".ds-btn-primary{padding:.5rem .8rem;border:1px solid transparent;border-radius:6px;background:#6540d6;color:#fff;font:inherit;font-weight:600;cursor:pointer}.ds-btn-primary:hover{background:#4d2bb6}.ds-btn-primary:focus-visible{outline:2px solid #4d2bb6;outline-offset:2px}"
+    },
+    {
+      "name": "Delete Button",
+      "kind": "button",
+      "refersTo": "button-delete",
+      "description": "Removes a todo; magenta means remove.",
+      "html": "<button class=\"ds-btn-delete\">Delete</button>",
+      "css": ".ds-btn-delete{padding:.5rem .8rem;border:1px solid transparent;border-radius:6px;background:#bb245e;color:#fff;font:inherit;font-weight:600;cursor:pointer}.ds-btn-delete:hover{background:#9b184a}.ds-btn-delete:focus-visible{outline:2px solid #4d2bb6;outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "The new-todo title field.",
+      "html": "<input class=\"ds-input\" placeholder=\"What needs doing?\" aria-label=\"New todo\">",
+      "css": ".ds-input{padding:.5rem;border:1px solid #8170a6;border-radius:6px;font:inherit;color:#291d40;background:#fff}.ds-input:focus-visible{outline:2px solid #4d2bb6;outline-offset:2px}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "The one container holding the whole app.",
+      "html": "<div class=\"ds-card\"><h1 class=\"ds-card-title\">Todo</h1><p>Buy milk</p></div>",
+      "css": ".ds-card{max-width:480px;padding:1.5rem;background:#fff;border-top:4px solid #6540d6;border-radius:8px;box-shadow:0 8px 24px #4424771a;color:#291d40;font-family:system-ui,sans-serif}.ds-card-title{color:#4d2bb6;margin:0 0 .5rem}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Pocket Checklist",
+    "keyCharacteristics": [
+      "One centred card, 480px wide at most.",
+      "Violet is the action colour; magenta is reserved for delete.",
+      "Light and dark themes with the same layout.",
+      "System font only; no web fonts."
+    ],
+    "rules": [
+      {
+        "name": "The Delete Is Magenta Rule",
+        "body": "Magenta means \"remove\". Never use it for any other action, and never style Delete in violet.",
+        "section": "colors"
+      },
+      {
+        "name": "The AA Both Ways Rule",
+        "body": "Every text and background pair meets 4.5:1 in both themes; a new colour needs its dark-theme counterpart in the same change.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep every control labelled with visible text or an accessible name.",
+      "Do add the dark-theme value for any colour you introduce.",
+      "Do keep the 2px focus outline on every new interactive element."
+    ],
+    "donts": [
+      "Don't add web fonts or icon libraries; the project has no dependencies.",
+      "Don't use magenta for anything except removing.",
+      "Don't add shadows beyond the card's."
+    ]
+  }
+}
