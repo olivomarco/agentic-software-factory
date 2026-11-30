@@ -61,7 +61,7 @@ test("design system files are sensitive and high risk", () => {
   for (const f of ["DESIGN.md", "PRODUCT.md", ".impeccable/design.json"]) {
     const v = classifyRisk({ files: [file(f, 1)] });
     assert.strictEqual(v.risk, "high", f);
-    assert.match(v.reasons[0], new RegExp(`sensitive paths: ${f.replace(/\./g, "\\.")}`));
+    assert.match(v.reasons[0], new RegExp(`sensitive paths: ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   }
   assert.strictEqual(classifyRisk({ files: [file("frontend/styles.css", 1)] }).risk, "low");
 });
