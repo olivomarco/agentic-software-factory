@@ -20,7 +20,3 @@ Turn the factory into a scaffolder. A custom issue creates the target repo with 
 ## 4. Demo project
 
 Build a demo project, like the current todo app.
-
-## 5. Evaluate constitution
-
-Evaluate adding a constitution that is the formal curriculum/rules that any software engineer must have and respect, so that we orient the job being done (maybe just AGENTS.md?)

@@ -54,7 +54,7 @@ ${{ github.event.inputs.retros }}
 Each entry is a **key**, the PRs that hit it, and a **mode**:
 
 - `propose` or `recurrence`: friction (`standard:<CODING_STANDARDS.md or
-  ARCHITECTURE.md heading>`, `acceptance:<top directory>`, `check:<workflow>`, `agent:retry`,
+  ARCHITECTURE.md heading>`, `constitution:<article>`, `acceptance:<top directory>`, `check:<workflow>`, `agent:retry`,
   `ticket:oversized`) repeated, with no fix yet or despite the fix merged in
   `fix`. `ticket:oversized` means the PR needed 2+ review fix rounds or the
   size gate held it: the ticket was likely too big for one agent session;
@@ -93,6 +93,7 @@ closed, unmerged one with the same key to see why it was rejected.
 | Navigation | A pointer in a file the agent already reads (`AGENTS.md` stays short; prefer `docs/agents/*.md`) |
 | Automated check (mechanical) | A `node:test` file that `npm test` runs (the repo has no linter and stays dependency-free). Name the test after the `CODING_STANDARDS.md` heading it enforces. It must pass on the current tree: run `npm test` |
 | Coding standard (judgement call) | A yes/no rule under an existing `CODING_STANDARDS.md` heading, read by the reviewer |
+| Constitution article (`constitution:<article>`) | Prefer a check, standard or implementer fix that makes the article hold. Amend `CONSTITUTION.md` only when the article itself is wrong or unclear |
 | Implementer behaviour | `.github/agents/factory-implementer.agent.md` |
 | Ticket size (`ticket:oversized`) | A concrete splitting rule (what the oversized tickets shared: criteria count, layers, files) under `## Ticket size` in `docs/agents/issue-tracker.md`, which the `plan` workflow reads; add the section if missing |
 | No-op or misplaced steering | Delete it, or move it to standards or a check |

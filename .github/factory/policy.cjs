@@ -11,6 +11,7 @@ const SENSITIVE = [
   /^package(-lock)?\.json$/,
   /^AGENTS\.md$/,
   /^ARCHITECTURE\.md$/,
+  /^CONSTITUTION\.md$/,
   /^CODING_STANDARDS\.md$/,
   /^docs\/adr\//,
 ];
@@ -560,7 +561,7 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
 const RETRO_LABEL = "retro";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRO_LIMITS = { threshold: 2, windowMs: 56 * DAY_MS, maxHits: 5, proposalMs: 14 * DAY_MS, maxDue: 3 };
-const STANDARDS_RE = /^(?:Possible\s+)?\[Standards\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
+const STANDARDS_RE = /^(?:Possible\s+)?\[(Standards|Constitution)\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
 const ACCEPTANCE_RE = /^(?:Possible\s+)?\[Acceptance\]/i;
 
 // fixRounds: dispatcher fix requests on the PR; sizeHeld: the size gate held it.
@@ -569,7 +570,7 @@ function frictionKeys({ reviewComments = [], failedRuns = [], retries = 0, fixRo
   const keys = new Set();
   for (const c of reviewComments) {
     const m = STANDARDS_RE.exec(c.body || "");
-    if (m) keys.add(`standard:${m[1].trim()}`);
+    if (m) keys.add(`${/^c/i.test(m[1]) ? "constitution" : "standard"}:${m[2].trim()}`);
     else if (ACCEPTANCE_RE.test(c.body || "")) keys.add(`acceptance:${(c.path || "").split("/")[0] || "root"}`);
   }
   for (const name of failedRuns) keys.add(`check:${name}`);
