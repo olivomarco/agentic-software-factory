@@ -6,7 +6,7 @@ const path = require("node:path");
 
 function page(storage) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle", "shortcut-enabled"]) {
     elements[id] = {
       listeners: {},
       attributes: {},
@@ -15,6 +15,7 @@ function page(storage) {
       replaceChildren() {},
     };
   }
+  elements["shortcut-enabled"].checked = true;
   const document = {
     documentElement: { dataset: {} },
     listeners: {},
@@ -89,20 +90,40 @@ test("dark theme keeps overdue dates and the date focus indicator visible", () =
   assert.match(css, /:root\[data-theme="dark"\] #new-due:focus-visible,[^{]*\{[^}]*outline-color:\s*#cfbfff\s*;/);
 });
 
-test("pressing / outside a field focuses the new todo input", () => {
+test("slash respects controls, modifiers and the shortcut setting", () => {
   const { document, elements, run } = page(() => ({ getItem: () => null, setItem() {} }));
   let focused = 0;
+  elements["new-title"].value = "keep me";
   elements["new-title"].focus = () => focused++;
   run("logic.js");
   run("app.js");
-  const press = (target, key = "/") => {
+  const press = (target, options = {}) => {
     let prevented = false;
-    document.listeners.keydown({ key, target, preventDefault: () => (prevented = true) });
+    document.listeners.keydown({ key: "/", target, ...options, preventDefault: () => (prevented = true) });
     return prevented;
   };
   assert.equal(press({ tagName: "BODY" }), true);
-  assert.equal(focused, 1);
-  assert.equal(press({ tagName: "INPUT" }), false);
-  assert.equal(press({ tagName: "BODY" }, "a"), false);
-  assert.equal(focused, 1);
+  assert.equal(press({ tagName: "BUTTON" }), true);
+  assert.equal(press({ tagName: "INPUT", type: "checkbox" }), true);
+  assert.equal(press({ tagName: "BODY" }, { shiftKey: true }), true);
+  for (const target of [
+    { tagName: "INPUT", type: "text" },
+    { tagName: "INPUT", type: "date" },
+    { tagName: "TEXTAREA" },
+    { tagName: "SELECT" },
+    { tagName: "SPAN", isContentEditable: true },
+  ]) {
+    assert.equal(press(target), false);
+  }
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(press({ tagName: "BODY" }, { [modifier]: true }), false);
+  }
+  assert.equal(press({ tagName: "BODY" }, { key: "a" }), false);
+  elements["shortcut-enabled"].checked = false;
+  assert.equal(press({ tagName: "BODY" }), false);
+  assert.equal(focused, 4);
+  assert.equal(elements["new-title"].value, "keep me");
+  elements["shortcut-enabled"].checked = true;
+  assert.equal(press({ tagName: "BODY" }), true);
+  assert.equal(focused, 5);
 });

@@ -8,6 +8,7 @@ const {
   saveTheme,
   toggleTheme,
   themeButtonText,
+  shouldFocusNewTodo,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -69,4 +70,14 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("slash focuses only outside editable controls without shortcut modifiers", () => {
+  assert.equal(shouldFocusNewTodo("/", {}, false), true);
+  assert.equal(shouldFocusNewTodo("/", { shiftKey: true }, false), true);
+  assert.equal(shouldFocusNewTodo("/", {}, true), false);
+  assert.equal(shouldFocusNewTodo("a", {}, false), false);
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(shouldFocusNewTodo("/", { [modifier]: true }, false), false);
+  }
 });

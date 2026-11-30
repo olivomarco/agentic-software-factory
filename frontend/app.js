@@ -49,9 +49,11 @@ async function refresh() {
 }
 
 document.addEventListener("keydown", (event) => {
-  const tag = event.target && event.target.tagName;
-  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const target = event.target;
+  const tag = target && target.tagName;
+  const editable = target && (target.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" ||
+    (tag === "INPUT" && !["checkbox", "radio", "button", "submit", "reset", "image", "range", "color", "file"].includes(target.type)));
+  if (!document.getElementById("shortcut-enabled").checked || !shouldFocusNewTodo(event.key, event, editable)) return;
   event.preventDefault();
   input.focus();
 });

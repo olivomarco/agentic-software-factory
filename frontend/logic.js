@@ -35,6 +35,10 @@ function themeButtonText(theme) {
   return theme === "dark" ? "Dark mode: on" : "Dark mode: off";
 }
 
+function shouldFocusNewTodo(key, modifiers, editable) {
+  return key === "/" && !modifiers.ctrlKey && !modifiers.metaKey && !modifiers.altKey && !editable;
+}
+
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
@@ -43,4 +47,5 @@ if (typeof module !== "undefined") module.exports = {
     saveTheme,
     toggleTheme,
     themeButtonText,
+    shouldFocusNewTodo,
   };
