@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { checkDrafts } from "./check-drafts.mjs";
 
@@ -35,13 +35,64 @@ test("a bullet citing no path or a missing path is reported", () => {
   assert.deepEqual(checkDrafts(root).map((f) => f.line), [1, 2]);
 });
 
+test("line-number citations allow sentence punctuation", () => {
+  const root = repo({
+    ...good,
+    "CODING_STANDARDS.md": "- See backend/app.js:3.\n- See backend/app.js:3-5.\n",
+  });
+  assert.deepEqual(checkDrafts(root), []);
+});
+
+test("missing drafts and invalid roots are reported", () => {
+  const root = repo(good);
+  rmSync(join(root, "GLOSSARY.md"));
+  assert.deepEqual(checkDrafts(root).map(({ file, line, message }) => [file, line, message]), [
+    ["GLOSSARY.md", 1, "missing draft"],
+  ]);
+  assert.equal(checkDrafts(join(root, "missing-root")).length, 3);
+});
+
+test("citations outside the repository do not count", () => {
+  const root = repo(good);
+  const outside = join(root, "..", `${basename(root)}-outside.js`);
+  writeFileSync(outside, "");
+  writeFileSync(join(root, "ARCHITECTURE.md"), `- See ../${basename(outside)}.\n`);
+  try {
+    assert.deepEqual(checkDrafts(root).map((f) => f.line), [1]);
+  } finally {
+    rmSync(outside);
+  }
+});
+
 test("a glossary entry without a path is reported", () => {
   const root = repo({ ...good, "GLOSSARY.md": "- **Term**: a thing\n" });
   assert.equal(checkDrafts(root)[0].file, "GLOSSARY.md");
+});
+
+test("canonical glossary entries check definitions through the next entry or heading", () => {
+  const root = repo({
+    ...good,
+    "GLOSSARY.md": [
+      "# Glossary",
+      "",
+      "**Todo item**:",
+      "A thing to do.",
+      "",
+      "**Route**:",
+      "A URL handled in `backend/app.js`.",
+      "",
+      "## Other terms",
+      "",
+      "**Setting**:",
+      "A value in `backend/app.js`.",
+    ].join("\n"),
+  });
+  assert.deepEqual(checkDrafts(root).map(({ file, line }) => [file, line]), [["GLOSSARY.md", 3]]);
 });
 
 test("the command exits non-zero on failure and zero on success", () => {
   const run = (root) => spawnSync("node", [new URL("./check-drafts.mjs", import.meta.url).pathname, root]);
   assert.equal(run(repo(good)).status, 0);
   assert.equal(run(repo({ ...good, "GLOSSARY.md": "TODO\n" })).status, 1);
+  assert.equal(run(join(repo(good), "missing-root")).status, 1);
 });
