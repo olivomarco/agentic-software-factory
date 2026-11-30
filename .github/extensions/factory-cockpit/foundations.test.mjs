@@ -19,7 +19,7 @@ test("the reason reads as specified", () => {
   const f = foundationsOf(facts({ files: without("CONSTITUTION.md", "ARCHITECTURE.md") }));
   assert.equal(
     lockReason(f, "spec"),
-    "Foundations first: missing `CONSTITUTION.md`, `ARCHITECTURE.md`. Set them up on the Foundations tab, or set `FACTORY_FOUNDATIONS=off`.",
+    "Foundations first: missing `CONSTITUTION.md`, `ARCHITECTURE.md`. Set them up in the cockpit's Foundations lens, or set `FACTORY_FOUNDATIONS=off`.",
   );
 });
 
@@ -80,14 +80,14 @@ test("landing: Foundations when a required item is missing, even with the flag o
   assert.equal(landingTab(off), "foundations");
 });
 
-test("landing: the Queue when every required item is done, or the state is unknown", () => {
-  assert.equal(landingTab(foundationsOf(facts())), "queue");
-  assert.equal(landingTab(foundationsOf(facts({ files: without("PRODUCT.md"), frontend: false }))), "queue");
-  assert.equal(landingTab(undefined), "queue");
+test("landing: Your move when every required item is done, or the state is unknown", () => {
+  assert.equal(landingTab(foundationsOf(facts())), "move");
+  assert.equal(landingTab(foundationsOf(facts({ files: without("PRODUCT.md"), frontend: false }))), "move");
+  assert.equal(landingTab(undefined), "move");
 });
 
 test("landing: an explicit tab wins", () => {
-  assert.equal(landingTab(foundationsOf(facts({ files: without("CONSTITUTION.md") })), "specs"), "specs");
+  assert.equal(landingTab(foundationsOf(facts({ files: without("CONSTITUTION.md") })), "flight"), "flight");
   assert.equal(landingTab(foundationsOf(facts()), "foundations"), "foundations");
 });
 

@@ -48,14 +48,14 @@ export function foundationsOf(facts) {
 export function lockReason(foundations, action) {
   if (!foundations?.locked || !LOCKED_ACTIONS.includes(action)) return null;
   const list = foundations.missing.map((m) => `\`${m}\``).join(", ");
-  return `Foundations first: missing ${list}. Set them up on the Foundations tab, or set \`FACTORY_FOUNDATIONS=off\`.`;
+  return `Foundations first: missing ${list}. Set them up in the cockpit's Foundations lens, or set \`FACTORY_FOUNDATIONS=off\`.`;
 }
 
 // The tab the cockpit opens on: an explicit tab wins; otherwise Foundations when
-// a required item is missing (whatever FACTORY_FOUNDATIONS says), else the Queue.
+// a required item is missing (whatever FACTORY_FOUNDATIONS says), else Your move.
 export function landingTab(foundations, explicit) {
   if (explicit) return explicit;
-  return foundations?.missing?.length ? "foundations" : "queue";
+  return foundations?.missing?.length ? "foundations" : "move";
 }
 
 const APP_FILES = ["ARCHITECTURE.md", "PRODUCT.md", "DESIGN.md"];
