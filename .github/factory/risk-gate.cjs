@@ -32,6 +32,7 @@ const {
   copilotBusy,
   isCopilotReviewerLogin,
   blockingThreads,
+  isAcceptanceThread,
   parseFixRequest,
   isInfraFailure,
   RETRO_LABEL,
@@ -132,8 +133,11 @@ module.exports = async ({ github, context, core }) => {
   // require every thread resolved, and the new review re-raises what still applies.
   // reviewedSha is the head Copilot reviewed (or null); nothing is resolved if
   // the pull request moved past it since, as that head is not reviewed yet.
-  async function openThreads(number, reviewedSha) {
-    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){headRefOid reviewThreads(first:100){nodes{id isResolved isOutdated comments(first:1){nodes{author{login}}}}}}}}`;
+  // acceptancePassed: the acceptance check passed on the head, so its earlier
+  // `[Acceptance]` threads are fixed. The review cannot resolve them itself:
+  // gh-aw's safe-output token lacks the access.
+  async function openThreads(number, reviewedSha, acceptancePassed) {
+    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){headRefOid reviewThreads(first:100){nodes{id isResolved isOutdated comments(first:1){nodes{author{login} body}}}}}}}`;
     const r = await github.graphql(q, { owner, repo, number });
     const { headRefOid } = r.repository.pullRequest;
     const threads = r.repository.pullRequest.reviewThreads.nodes.map((t) => ({
@@ -141,6 +145,7 @@ module.exports = async ({ github, context, core }) => {
       isResolved: t.isResolved,
       isOutdated: t.isOutdated,
       author: t.comments.nodes[0]?.author?.login,
+      body: t.comments.nodes[0]?.body,
     }));
     if (reviewedSha && reviewedSha === headRefOid) {
       for (const t of threads.filter((t) => !t.isResolved && t.isOutdated && isCopilotReviewerLogin(t.author))) {
@@ -149,7 +154,14 @@ module.exports = async ({ github, context, core }) => {
         core.info(`#${number}: resolved an outdated Copilot review thread`);
       }
     }
-    return blockingThreads(threads).length;
+    if (acceptancePassed) {
+      for (const t of threads.filter((t) => !t.isResolved && isAcceptanceThread(t))) {
+        await github.graphql(`mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}`, { id: t.id });
+        t.isResolved = true;
+        core.info(`#${number}: resolved an [Acceptance] thread the passing review no longer raises`);
+      }
+    }
+    return blockingThreads(threads, { acceptancePassed }).length;
   }
 
   // Fix requests only count from writers (the dispatcher posts them with the
@@ -331,7 +343,8 @@ module.exports = async ({ github, context, core }) => {
       }
       return log("waiting for the Copilot code review of this head");
     }
-    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null);
+    // checksPassed already required a passing acceptance check where one applies.
+    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref));
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
       // when a review lands (its own schedule catches the rest).

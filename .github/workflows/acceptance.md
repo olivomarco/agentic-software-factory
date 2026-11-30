@@ -36,9 +36,6 @@ safe-outputs:
     max: 1
     target: ${{ github.event.inputs.pr }}
     allowed-events: [COMMENT]
-  resolve-pull-request-review-thread:
-    max: 20
-    target: ${{ github.event.inputs.pr }}
   # Not create-check-run: it attaches the check to the PR's head at publish
   # time, which may be a later, unreviewed commit. This job pins inputs.sha.
   jobs:
@@ -154,8 +151,10 @@ does not. Report only what a user would notice.
 
 ## 4. Report
 
-Previous `[Acceptance]` threads on this PR are yours. Resolve each one the new
-head fixes with `resolve_pull_request_review_thread`; leave the rest open.
+Previous `[Acceptance]` threads on this PR are yours. Judge each against the
+new head: one the head does not fix is still a blocking finding, so keep it in
+the table and the verdict, but do not post it again. Once your verdict passes,
+the risk gate resolves all of them.
 
 - **Blocking** (a criterion that is partial, missing or wrong, or a regression):
   one `create_pull_request_review_comment` per finding, on the closest relevant

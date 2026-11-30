@@ -59,6 +59,7 @@ const {
   recoveryAction,
   triageRetry,
   autoReady,
+  isAcceptanceThread,
 } = require("./policy.cjs");
 
 const { AGENT_RUN_PATH, agentSessionsLastDay } = require("./sessions.cjs");
@@ -635,7 +636,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       .filter((t) => !t.isResolved && !t.isOutdated)
       .map((t) => t.comments.nodes[0] || {});
     const copilotThreads = threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
-    const acceptanceThreads = threads.filter((c) => /^github-actions(\[bot\])?$/.test(c.author?.login || "") && /^\[Acceptance\]/.test(c.body || "")).length;
+    const acceptanceThreads = threads.filter((c) => isAcceptanceThread({ author: c.author?.login, body: c.body })).length;
     // A failed verdict blocks even when the review anchored no thread.
     const acceptance = Math.max(acceptanceThreads, verdict?.conclusion === "failure" ? 1 : 0);
     const acceptanceLink = verdict ? `[acceptance review](${verdict.html_url})` : "acceptance review";
