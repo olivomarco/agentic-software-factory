@@ -37,7 +37,7 @@ test("Invariants: backend requires only node: modules and relative paths", () =>
   }
 });
 
-test("Dependencies: zero dependencies", () => {
+test("Invariants: zero dependencies", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.deepStrictEqual(pkg.dependencies ?? {}, {});
   assert.deepStrictEqual(pkg.devDependencies ?? {}, {});
