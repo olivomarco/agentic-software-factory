@@ -3,9 +3,10 @@
 // their ticket trees and blockers, and pull requests with their risk gate.
 // Buttons map to the factory's own primitives (labels, /spec comments,
 // workflow runs) through the signed-in `gh` user. "Grill here" is the only
-// place grilling happens: it runs the grill-with-docs skill in this CLI session
-// and posts the outcome to the issue, then sizes it as a task, a feature
-// (/spec) or an epic (child issues). The idea box files new issues.
+// place grilling happens: it runs the grill-with-docs skill (in a new session
+// where the host can create one, see sessions.mjs) and posts the outcome to
+// the issue, then sizes it as a task, a feature (/spec) or an epic (child
+// issues). The idea box files new issues.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -13,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
+import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -113,16 +115,15 @@ async function perform(entry, action, number, text) {
     const n = await createIssue(entry.repo, text);
     entry.cache = null;
     if (action === "capture") return `Filed #${n}; triage picks it up`;
-    await session.send({ prompt: grillPrompt(entry.repo, n) });
-    return `Filed #${n}; grilling it in the Copilot CLI chat`;
+    return `Filed #${n}; grilling it ${await startSession(session, `Grill #${n}`, grillPrompt(entry.repo, n))}`;
   }
   if (action === "grill-local") {
-    await session.send({ prompt: grillPrompt(entry.repo, number) });
-    return `Grilling #${number} in the Copilot CLI chat`;
+    return `Grilling #${number} ${await startSession(session, `Grill #${number}`, grillPrompt(entry.repo, number))}`;
   }
   if (action === "architecture-local") {
-    await session.send({ prompt: architecturePrompt(entry.repo, number > 0 ? number : 0) });
-    return number > 0 ? `Architecture review of #${number} in the Copilot CLI chat` : "Architecture review in the Copilot CLI chat";
+    const n = number > 0 ? number : 0;
+    const where = await startSession(session, n ? `Architecture #${n}` : "Architecture review", architecturePrompt(entry.repo, n));
+    return n ? `Architecture review of #${n} ${where}` : `Architecture review ${where}`;
   }
   if (action === "build-local") {
     if (!(Number.isInteger(number) && number > 0)) throw new CanvasError("bad_input", "A spec number is required");
