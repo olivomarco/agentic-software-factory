@@ -24,7 +24,7 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `possible-duplicate` | triage | Triage found a likely duplicate |
 | `triage:agent` | triage | With `needs-triage`: small and clear, with a brief; a maintainer approves it (`ready-for-agent`), or the dispatcher does after `FACTORY_AUTO_READY_HOURS` when a writer opened the issue and nobody added `hold` |
 | `triage:grill` | triage | With `needs-triage`: open decisions to settle in a grilling session |
-| `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it, or the dispatcher does after `FACTORY_AUTO_READY_HOURS` once nothing blocks it, when a writer opened the issue and nobody added `hold` |
+| `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it, or the dispatcher does at its next sweep once nothing blocks it, when a writer opened the issue and nobody added `hold` |
 | `risk:low` / `risk:high` | risk gate | Result of the merge risk policy on a PR |
 | `hold` | a maintainer | Force human review on a PR, whatever its risk; on a `triage:agent` issue, stop the automatic approval |
 | `human-approved` | a maintainer | Human sign-off on a high-risk PR (counts as approval) |

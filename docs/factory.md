@@ -239,7 +239,7 @@ read/write works too.
 | `FACTORY_AUTO_MERGE_DEFAULT_BRANCH` | `true` | Allow automatic merges into the default branch |
 | `FACTORY_AUTO_MERGE_INTEGRATION` | `false` | Treat integration PRs like any other PR (`scripts/setup-repo.sh --auto-merge-integration on` sets it) |
 | `FACTORY_MAX_AGENT_RETRIES` | 2 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
-| `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` or `triage:spec` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent, or comments `/spec` once nothing blocks it (once per issue; not while paused); `0` = always wait for a maintainer |
+| `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent. A `triage:spec` issue gets its `/spec` at the next sweep once nothing blocks it (once per issue; not while paused), since you approve the spec anyway; `0` = always wait for a maintainer, for both |
 | `FACTORY_FOUNDATIONS` | on | `off` lets the dispatcher assign tickets while a foundation file is missing (`CONSTITUTION.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`; with a `frontend/` folder also `PRODUCT.md` and `DESIGN.md`). While on, it assigns none and comments 🔒 on the ready tickets |
 | `FACTORY_AGENT_NO_PR_MINUTES` | 30 | Minutes after assignment without an agent PR before the session counts as stalled |
 | `FACTORY_AGENT_SESSION_MINUTES` | 90 | Minutes an agent session may run before it counts as stalled |

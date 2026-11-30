@@ -4,7 +4,7 @@
 //      only fire on the default branch);
 //   1b. approve triage's `triage:agent` issues on their own after
 //      AUTO_READY_HOURS without a veto, when a writer opened them, and
-//      start the spec of unblocked `triage:spec` issues the same way;
+//      start the spec of unblocked `triage:spec` issues at once;
 //   2. assign the Copilot cloud agent to unblocked `ready-for-agent` issues,
 //      targeting factory/spec-<parent> when the parent is an approved spec,
 //      except tickets of a `lane:local` spec (built by implement-spec locally).
@@ -349,9 +349,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
     });
   }
 
-  // 1b. Triage's advice goes ahead once it stood AUTO_READY_HOURS without
-  // `hold`: `triage:agent` becomes `ready-for-agent`, and an unblocked
-  // `triage:spec` gets a `/spec` comment (posted with the agent token, so
+  // 1b. Triage's advice goes ahead without `hold`: `triage:agent` becomes
+  // `ready-for-agent` after AUTO_READY_HOURS, and an unblocked `triage:spec`
+  // gets a `/spec` comment at once (posted with the agent token, so
   // spec.md runs as if a maintainer asked; once per issue). Only for issues a
   // writer opened, labelled by triage or a writer: an outsider's issue still
   // needs a maintainer. Approving the spec stays a human gate.
@@ -369,7 +369,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       if ((issue.issue_dependencies_summary?.blocked_by ?? 0) > 0) return;
       const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: n, per_page: 100 });
       if (comments.some((c) => (c.body || "").includes(AUTO_SPEC_MARKER))) return;
-      await comment(n, `/spec\n\n${AUTO_SPEC_MARKER}\n⏱️ Triage asked for a spec ${autoReadyHours} h ago, nothing blocks this issue any more and nobody added \`hold\`, so the factory started the spec. Approving it (\`spec:approved\`) is still yours. [Dispatch run](${runUrl})`);
+      await comment(n, `/spec\n\n${AUTO_SPEC_MARKER}\n⏱️ Triage asked for a spec and nothing blocks this issue, so the factory started it. Approving it (\`spec:approved\`) is still yours. [Dispatch run](${runUrl})`);
       core.info(`#${n}: spec started after the veto window`);
       return;
     }

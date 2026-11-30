@@ -215,10 +215,10 @@ test("triage:agent starts on its own once it stood unvetoed for the window", () 
   assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
 });
 
-test("triage:spec gets its spec written once it stood unvetoed, but only once", () => {
-  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T03:00:00Z"), hours: 3, label: "triage:spec" };
-  assert.strictEqual(autoReady(base), true);
-  assert.strictEqual(autoReady({ ...base, now: Date.parse("2026-01-01T02:59:00Z") }), false, "veto window still open");
+test("triage:spec gets its spec written at once, unless vetoed, and only once", () => {
+  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T00:05:00Z"), hours: 3, label: "triage:spec" };
+  assert.strictEqual(autoReady(base), true, "a human approves the spec, so no veto window");
+  assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
   assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "hold"] }), false, "vetoed");
   assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "spec"] }), false, "spec already written");
   assert.strictEqual(autoReady({ ...base, label: "triage:agent" }), false, "a spec issue is not a task");

@@ -303,13 +303,15 @@ function triageRetry({ labels, createdAt, triageLabelledAt = null, retries, now 
 }
 
 // Should triage's advice (`triage:agent`: start the agent; `triage:spec`: write
-// the spec) go ahead without a maintainer? Yes once it stood `hours` unvetoed
-// (`hold`, or the label removed). The caller checks who opened the issue, who
-// added the label and, for a spec, that nothing blocks it.
+// the spec) go ahead without a maintainer? `triage:agent` once it stood `hours`
+// unvetoed (`hold`, or the label removed); `triage:spec` at once, since a human
+// approves the spec before anything is built. 0 hours turns both off. The
+// caller checks who opened the issue, who added the label and, for a spec,
+// that nothing blocks it.
 function autoReady({ labels, labelledAt, now = Date.now(), hours = 3, label = "triage:agent" }) {
   if (!hours || !labelledAt || !labels.includes(label)) return false;
   if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress", "spec", "spec:approved", "lane:local"].includes(l))) return false;
-  return now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
+  return label === "triage:spec" || now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
 }
 
 const isCopilotReviewerLogin = (login) => /^copilot-pull-request-reviewer(\[bot\])?$/.test(login || "");

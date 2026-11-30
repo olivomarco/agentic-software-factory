@@ -52,7 +52,7 @@ outcome:
 | Outcome | Label | Next step |
 |---|---|---|
 | Small and clear | `triage:agent` | It writes an agent brief with acceptance criteria. A maintainer adds `ready-for-agent`; when a maintainer opened the issue, the dispatcher adds it after 3 hours unless someone adds `hold`. |
-| Clear, but needs a design | `triage:spec` | Comment `/spec`. When a maintainer opened the issue, the dispatcher comments it after 3 hours, once nothing blocks the issue, unless someone adds `hold`. |
+| Clear, but needs a design | `triage:spec` | Comment `/spec`. When a maintainer opened the issue, the dispatcher comments it at its next sweep, once nothing blocks the issue, unless someone adds `hold`. You still approve the spec. |
 | Open decisions | `triage:grill` | Grill it in the cockpit. |
 | Missing facts only the reporter has | `needs-info` | The reporter answers on the issue. |
 | Duplicate | `possible-duplicate` | A maintainer closes one. |
