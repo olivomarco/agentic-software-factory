@@ -107,7 +107,7 @@ The agent can drive the canvas too (`get_state`, `show` with a tab, `state` and
 deliberately not exposed to it: approving a spec, starting the agent and
 approving a risky PR stay a human click.
 
-Keyboard: `/` filters, `r` refreshes, `1` `2` `3` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
+Keyboard: `/` filters, `r` refreshes, `1` `2` `3` `4` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 

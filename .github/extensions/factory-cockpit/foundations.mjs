@@ -24,7 +24,7 @@ export function foundationsOf(facts) {
   const missing = missingFoundations((p) => files.has(p), { frontend });
   const items = FOUNDATIONS.map((f) => {
     const gone = f.files.filter((p) => !files.has(p));
-    return { name: f.name, files: f.files, applies: f.when({ frontend }), missing: gone, done: gone.length === 0 };
+    return { name: f.name, files: f.files, applies: f.when({ frontend }), required: true, missing: gone, done: gone.length === 0 };
   });
   const options = facts.presets || [];
   const stack = facts.stack || null;
@@ -32,6 +32,7 @@ export function foundationsOf(facts) {
   items.push({
     name: "stack",
     applies: true,
+    required: false,
     done: Boolean(stack) && (!options.length || options.includes(stack.preset)),
     options,
     profiles: facts.profiles || [],
@@ -48,4 +49,11 @@ export function lockReason(foundations, action) {
   if (!foundations?.locked || !LOCKED_ACTIONS.includes(action)) return null;
   const list = foundations.missing.map((m) => `\`${m}\``).join(", ");
   return `Foundations first: missing ${list}. Set them up on the Foundations tab, or set \`FACTORY_FOUNDATIONS=off\`.`;
+}
+
+// The tab the cockpit opens on: an explicit tab wins; otherwise Foundations when
+// a required item is missing (whatever FACTORY_FOUNDATIONS says), else the Queue.
+export function landingTab(foundations, explicit) {
+  if (explicit) return explicit;
+  return foundations?.missing?.length ? "foundations" : "queue";
 }
