@@ -43,6 +43,35 @@ function missingFoundations(exists, { frontend }) {
   return FOUNDATIONS.filter((f) => f.when({ frontend })).flatMap((f) => f.files.filter((file) => !exists(file)));
 }
 
+// Deployment is an optional Foundations item: never in FOUNDATIONS, never in
+// missingFoundations. It is done when the "Runtime and deployment" section of
+// ARCHITECTURE.md links an ADR in docs/adr/ that is accepted and states an
+// outcome. Proposed, superseded, unlinked or unrelated ADRs do not count.
+//
+// Outcome shape an ADR body must carry (one line each, case-insensitive):
+//   Status: accepted
+//   Deployment: deferred            (no target yet)
+//   Deployment: packaging-only      (hosting deferred)
+//   Deployment: target Azure        (named target, here "Azure")
+//
+// architectureText: ARCHITECTURE.md text. readAdr: path -> text or null.
+// Returns { state: "missing" | "deferred" | "packaging-only" | "target", name? }.
+function deploymentStatus(architectureText, readAdr) {
+  const section = /^##\s+Runtime and deployment\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(architectureText || "");
+  const links = [...new Set((section ? section[1] : "").match(/docs\/adr\/[\w.-]+\.md/g) || [])];
+  for (const path of links) {
+    const text = readAdr(path);
+    if (typeof text !== "string") continue;
+    if (!/^\s*status:\s*accepted\s*$/im.test(text)) continue;
+    const m = /^\s*deployment:\s*(deferred|packaging-only|target\s+(\S.*?))\s*$/im.exec(text);
+    if (!m) continue;
+    const kind = m[1].toLowerCase();
+    if (kind === "deferred" || kind === "packaging-only") return { state: kind };
+    return { state: "target", name: m[2] };
+  }
+  return { state: "missing" };
+}
+
 const SPEC_BRANCH_PREFIX = "factory/spec-";
 // Integration branch of a spec built locally with implement-spec (lane:local).
 // Outside the factory/** ruleset so the local session can push it.
@@ -777,6 +806,7 @@ module.exports = {
   STACK,
   FOUNDATIONS,
   missingFoundations,
+  deploymentStatus,
   waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,

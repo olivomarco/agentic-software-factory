@@ -48,6 +48,9 @@ const {
   acceptanceCriteria,
   ticketCriteria,
   parseFixRequest,
+  deploymentStatus,
+  FOUNDATIONS,
+  missingFoundations,
 } = require("./policy.cjs");
 
 const file = (filename, additions = 10, deletions = 0) => ({ filename, additions, deletions });
@@ -549,4 +552,40 @@ test("a stack manifest drives the test-file pattern and the sensitive manifests"
   assert.ok(py.sensitive.some((re) => re.test("pyproject.toml")));
   assert.ok(py.sensitive.some((re) => re.test(".github/factory/stack.json")));
   assert.ok(!py.sensitive.some((re) => re.test("package.json")));
+});
+
+const arch = (link) => `# A\n\n## Runtime and deployment\n\nText ${link}\n\n## Other\n\ndocs/adr/0009-other.md\n`;
+const adr = (status, outcome) => `# ADR\n\nStatus: ${status}\n\n${outcome}\n`;
+const reader = (files) => (p) => files[p];
+
+test("deployment is missing without a counting ADR", () => {
+  const p = "docs/adr/0001-deploy.md";
+  assert.deepEqual(deploymentStatus(arch("no link"), reader({})), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({})), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("proposed", "Deployment: deferred") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("superseded", "Deployment: deferred") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("accepted", "About logging") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch("none"), reader({ "docs/adr/0009-other.md": adr("accepted", "Deployment: deferred") })), { state: "missing" });
+});
+
+test("deployment reports deferred, packaging-only and target", () => {
+  const p = "docs/adr/0001-deploy.md";
+  const at = (o) => deploymentStatus(arch(p), reader({ [p]: adr("Accepted", o) }));
+  assert.deepEqual(at("Deployment: deferred"), { state: "deferred" });
+  assert.deepEqual(at("Deployment: packaging-only"), { state: "packaging-only" });
+  assert.deepEqual(at("Deployment: target Azure Container Apps"), { state: "target", name: "Azure Container Apps" });
+});
+
+test("a superseding ADR with the moved link wins", () => {
+  const files = {
+    "docs/adr/0001-deploy.md": adr("superseded", "Deployment: deferred"),
+    "docs/adr/0002-deploy.md": adr("accepted", "Deployment: target AWS"),
+  };
+  assert.deepEqual(deploymentStatus(arch("docs/adr/0002-deploy.md"), reader(files)), { state: "target", name: "AWS" });
+});
+
+test("deployment never joins the required Foundations", () => {
+  assert.ok(!FOUNDATIONS.some((f) => /deploy/i.test(f.name)));
+  assert.deepEqual(missingFoundations(() => true, { frontend: true }), []);
+  assert.deepEqual(missingFoundations(() => false, { frontend: false }), ["CONSTITUTION.md", "AGENTS.md", "CODING_STANDARDS.md", "ARCHITECTURE.md"]);
 });
