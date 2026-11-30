@@ -5,7 +5,7 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] } }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -18,6 +18,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     },
     "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
+    "repos.compareCommits": compare,
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
   };
   const lists = {
@@ -141,6 +142,25 @@ test("the integration PR lists the high-risk tickets merged into the spec branch
   const body = writes.find((w) => w.key === "pulls.create" && w.base === "main").body;
   assert.match(body, /High-risk pull requests[^\n]*\n\n- #10 t10\n/);
   assert.doesNotMatch(body, /#11/);
+});
+
+test("a spec branch is synced only while tickets remain and the default branch changed factory files", async () => {
+  const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
+  const run = (files, ticket = "open") =>
+    sweep({ tickets: [spec], subIssues: [{ number: 4, state: ticket }], openPrs: [], compare: { ahead_by: 2, files: files.map((filename) => ({ filename })) } });
+  const synced = (w) => w.some((x) => x.key === "pulls.create" && x.head === "main" && x.base === "factory/spec-3");
+  assert.ok(!synced(await run(["backend/app.js"])), "app code waits for the integration PR");
+  assert.ok(synced(await run(["backend/app.js", ".github/skills/tdd/SKILL.md"])), "rules the next ticket reads");
+  assert.ok(!synced(await run([".github/workflows/ci.yml"], "closed")), "nothing left to build on it");
+});
+
+test("a spec whose tickets are closed but whose branch has nothing to integrate is flagged once", async () => {
+  const spec = (comments) => ({ number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments });
+  const run = (comments) => sweep({ tickets: [spec(comments)], subIssues: [{ number: 4, state: "closed" }], openPrs: [], compare: { ahead_by: 0, files: [] } });
+  const [flag, ...rest] = await run([]);
+  assert.deepStrictEqual(rest, []);
+  assert.match(flag.body, /factory:empty-spec[\s\S]*nothing to integrate/);
+  assert.deepStrictEqual(await run([{ body: "<!-- factory:empty-spec -->" }]), []);
 });
 
 test("a ticket whose agent pull request the gate merged into main closes instead of retrying", async () => {

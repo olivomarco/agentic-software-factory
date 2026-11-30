@@ -11,8 +11,10 @@
 //      A spec's tickets start only once plan has published all of them (the
 //      spec carries `tickets:ready` and no plan run is active); a spec itself
 //      is never built;
-//   3. open the integration PR for every approved spec whose tickets are done,
-//      and a sync PR for every approved spec branch behind the default branch;
+//   3. open the integration PR for every approved spec whose tickets are done
+//      (or flag the spec once when its branch has nothing to integrate), and
+//      a sync PR for a spec branch with tickets still to build, when the
+//      default branch changed what agents and workflows read there;
 //   4. acceptance review: start acceptance.md once per finished head of every
 //      agent PR into the default branch, integration and local-lane PR whose
 //      `test` check passed; retry a run that left no verdict once, then label
@@ -72,6 +74,7 @@ const {
   autoReady,
   isAcceptanceThread,
   touchesAgentRules,
+  SENSITIVE,
 } = require("./policy.cjs");
 
 const { AGENT_RUN_PATH, agentSessionsLastDay } = require("./sessions.cjs");
@@ -539,17 +542,24 @@ module.exports = async ({ github, bot = github, context, core }) => {
 
   // 3. Integration PRs for finished specs. A lane:local spec ships through the
   // local session's own local/spec-N pull request instead.
+  const EMPTY_SPEC_MARKER = "<!-- factory:empty-spec -->";
   for (const spec of open.filter((i) => has(i, "spec:approved") && !has(i, "lane:local"))) {
-    await attempt(`spec #${spec.number}`, () => integrate(spec));
-    await attempt(`sync of spec #${spec.number}`, () => syncSpec(specBranch(spec.number)));
+    const tickets = await attempt(`spec #${spec.number}`, () => subIssues(spec.number));
+    if (!tickets) continue;
+    await attempt(`spec #${spec.number}`, () => integrate(spec, tickets));
+    if (tickets.some((t) => t.state === "open")) await attempt(`sync of spec #${spec.number}`, () => syncSpec(specBranch(spec.number)));
   }
-  // 3b. A spec branch behind the default branch gets a sync PR, so its tickets
-  // pick up factory fixes (rules, agents, skills) merged meanwhile. The risk
-  // gate merges it; a conflict leaves it to a human.
+  // 3b. A spec branch with tickets still to build gets a sync PR when the
+  // default branch changed factory files (rules, agents, skills, workflows):
+  // its tickets and checks read them from the spec branch. Other changes wait
+  // for the integration PR, whose conflicts go to @copilot. The risk gate
+  // merges the sync PR; a conflict leaves it to a human.
   async function syncSpec(branch) {
     if (!(await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound))) return;
     const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: branch, head: defaultBranch });
-    if (cmp.ahead_by === 0) return;
+    const files = cmp.files || [];
+    // The comparison lists at most 300 files: a longer one may hide a factory file.
+    if (cmp.ahead_by === 0 || (files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return;
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${defaultBranch}`, base: branch, state: "open" });
     if (prs.length) return;
     const { data: pr } = await github.rest.pulls.create({
@@ -559,20 +569,25 @@ module.exports = async ({ github, bot = github, context, core }) => {
       base: branch,
       title: `chore: sync ${branch} with ${defaultBranch}`,
       body: [
-        `Brings ${cmp.ahead_by} commit(s) from \`${defaultBranch}\` into \`${branch}\`, so the tickets built on it follow the current factory rules.`,
+        `Brings ${cmp.ahead_by} commit(s) from \`${defaultBranch}\` into \`${branch}\`, so the tickets still to build on it follow the current factory rules and checks.`,
         "",
         `**Door:** two-way. Every commit already passed the risk gate on \`${defaultBranch}\`, so this merges on its own (as a merge commit) once the checks pass; a conflict needs a human.`,
       ].join("\n"),
     });
     core.info(`Opened sync PR #${pr.number} for ${branch}`);
   }
-  async function integrate(spec) {
-    const tickets = await subIssues(spec.number);
+  async function integrate(spec, tickets) {
     if (!tickets.length || tickets.some((t) => t.state === "open")) return;
     const branch = specBranch(spec.number);
-    if (!(await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound))) return;
-    const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: defaultBranch, head: branch });
-    if (cmp.ahead_by === 0) return;
+    const exists = await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound);
+    const cmp = exists && (await github.rest.repos.compareCommits({ owner, repo, base: defaultBranch, head: branch })).data;
+    if (!cmp?.ahead_by) {
+      const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: spec.number, per_page: 100 });
+      if (comments.some((c) => (c.body || "").includes(EMPTY_SPEC_MARKER))) return;
+      await comment(spec.number, `${EMPTY_SPEC_MARKER}\n🪹 Every ticket is closed, but \`${branch}\` has nothing to integrate. Close this spec if its work landed another way, or reopen the tickets still to build. [Dispatch run](${runUrl})`);
+      core.info(`spec #${spec.number}: all tickets closed, nothing to integrate`);
+      return;
+    }
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, base: defaultBranch, state: "open" });
     if (prs.length) return;
     const merged = await github.paginate(github.rest.pulls.list, { owner, repo, base: branch, state: "closed", per_page: 100 });
