@@ -461,11 +461,11 @@ off for team repositories.
 - `lane:local` only stops new assignments. Tickets the cloud agent already
   started finish on their own.
 
-- Closing keywords only work on the default branch, so the dispatcher closes
-  tickets merged into `factory/spec-*` itself: it starts from open tickets
-  assigned to Copilot and closes one only when a merged PR from a `copilot/*`
-  branch of this repository into that ticket's own spec branch says
-  `Fixes #n`.
+- Closing keywords only work on the default branch, and not when the risk
+  gate merges with the workflow token, so the dispatcher closes tickets
+  itself: it starts from open tickets assigned to Copilot and closes one only
+  when a merged PR from a `copilot/*` branch of this repository into that
+  ticket's own base (its spec branch, or the default branch) says `Fixes #n`.
 - Pull requests opened by gh-aw (retro PRs, the docs PR from `/spec`) start
   CI only when the `GH_AW_CI_TRIGGER_TOKEN` secret is set (see "Security");
   without it, push a commit or close and reopen them.
