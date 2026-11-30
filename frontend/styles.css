@@ -88,3 +88,52 @@ li span {
   text-decoration: line-through;
   color: #6b627a;
 }
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+#theme-toggle {
+  background: #6540d6;
+}
+
+#theme-toggle:hover {
+  background: #4d2bb6;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] body {
+  color: #f1ebff;
+  background: #120c20;
+}
+
+:root[data-theme="dark"] main {
+  background: #1e1633;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] h1 {
+  color: #cfbfff;
+}
+
+:root[data-theme="dark"] #new-title {
+  color: #f1ebff;
+  background: #120c20;
+  border-color: #a595cc;
+}
+
+:root[data-theme="dark"] .done {
+  color: #b8aecb;
+}
+
+:root[data-theme="dark"] button:focus-visible,
+:root[data-theme="dark"] #new-title:focus-visible,
+:root[data-theme="dark"] #todo-list input[type="checkbox"]:focus-visible {
+  outline-color: #cfbfff;
+}
