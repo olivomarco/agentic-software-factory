@@ -3,6 +3,15 @@ const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
 const input = document.getElementById("new-title");
 
+let currentFilter = "all";
+const filterButtons = document.querySelectorAll("#filters button");
+filterButtons.forEach((btn) =>
+  btn.addEventListener("click", () => {
+    currentFilter = btn.dataset.filter;
+    refresh();
+  }),
+);
+
 async function api(path, options) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -13,8 +22,11 @@ async function api(path, options) {
 
 async function refresh() {
   const todos = await api("/api/todos");
+  filterButtons.forEach((btn) =>
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === currentFilter)),
+  );
   listEl.replaceChildren(
-    ...todos.map((todo) => {
+    ...filterTodos(todos, currentFilter).map((todo) => {
       const li = document.createElement("li");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
