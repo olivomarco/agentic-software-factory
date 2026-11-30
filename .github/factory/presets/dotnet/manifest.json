@@ -1,0 +1,36 @@
+{
+  "testFile": "(^|/)(tests?|__tests__|src/test)/|\\.(test|spec)\\.[cm]?[jt]sx?$|Tests?\\.(java|kt|cs)$",
+  "test": "dotnet test",
+  "testOne": "bash scripts/test-one.sh {file}",
+  "sensitive": [
+    "\\.csproj$",
+    "\\.sln$",
+    "(^|/)Directory\\.Packages\\.props$",
+    "(^|/)global\\.json$",
+    "(^|/)[Nn][Uu][Gg][Ee][Tt]\\.[Cc][Oo][Nn][Ff][Ii][Gg]$"
+  ],
+  "start": "dotnet run --project src/App.Api",
+  "setupAction": "actions/setup-dotnet@v4",
+  "install": "dotnet restore",
+  "codeqlLanguages": [
+    "csharp",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/dotnet:9.0",
+  "architecture": {
+    "name": "Layered .NET app",
+    "layers": "Api → Application → Domain; Infrastructure depends inward on Application and Domain"
+  },
+  "invariantsTest": "tests/Architecture.Tests/ArchitectureTests.cs",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    "scripts/test-one.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/api.instructions.md",
+    ".github/instructions/tests.instructions.md",
+    "CODING_STANDARDS.md",
+    "tests/Architecture.Tests/ArchitectureTests.cs"
+  ]
+}

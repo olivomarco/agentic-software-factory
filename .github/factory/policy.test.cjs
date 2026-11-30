@@ -365,9 +365,9 @@ test("tickets of a spec wait until plan has published them all", () => {
 });
 
 test("tests-bite asks for a test that fails on base and passes on head", () => {
-  const files = ["backend/app.js", "backend/app.test.js"];
+  const files = ["backend/app.js", "tests/app.test.js"];
   assert.strictEqual(biteMode({ title: "fix: empty title", files }).mode, "run");
-  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["backend/app.test.js"]);
+  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["tests/app.test.js"]);
   // Source without a test fails; untyped titles are held to the same rule.
   assert.strictEqual(biteMode({ title: "feat: x", files: ["backend/app.js"] }).mode, "fail");
   assert.strictEqual(biteMode({ title: "Initial plan", files: ["frontend/app.js"] }).mode, "fail");
@@ -375,7 +375,7 @@ test("tests-bite asks for a test that fails on base and passes on head", () => {
   assert.strictEqual(biteMode({ title: "refactor: x", files: ["backend/app.js"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "feat: x", files: ["docs/a.md", ".github/factory/policy.cjs", "scripts/setup-repo.sh"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "factory/spec-3" }).mode, "skip");
-  assert.strictEqual(biteMode({ title: "feat: x", files: ["src/test/java/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
+  assert.strictEqual(biteMode({ title: "feat: x", files: ["tests/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
 
   assert.strictEqual(biteVerdict([{ file: "a.test.js", base: 1, head: 0 }]).ok, true);
   // A test that already passes on base does not check the change.
@@ -526,7 +526,7 @@ test("a held PR counts as approved unchanged only without human changes", () => 
 
 test("a retro PR stays low risk only for checks and docs/agents pointers", () => {
   const retro = (paths) => classifyRisk({ files: paths.map((p) => file(p, 5)), labels: ["retro"] });
-  assert.strictEqual(retro(["backend/standards.test.js", "docs/agents/domain.md"]).risk, "low");
+  assert.strictEqual(retro(["tests/standards.test.js", "docs/agents/domain.md"]).risk, "low");
   assert.match(retro(["backend/app.js"]).reasons[0], /retro change outside checks and docs\/agents: backend\/app\.js/);
   assert.strictEqual(retro(["docs/factory.md"]).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("docs/factory.md", 5)] }).risk, "low", "only retro PRs are limited");

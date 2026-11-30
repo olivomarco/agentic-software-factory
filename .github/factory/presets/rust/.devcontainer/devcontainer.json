@@ -1,0 +1,17 @@
+{
+  "name": "Software factory",
+  "image": "mcr.microsoft.com/devcontainers/rust:1",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  // Same setup as the cloud agent (copilot-setup-steps.yml) and CI.
+  "postCreateCommand": "bash scripts/bootstrap.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["GitHub.copilot-chat", "GitHub.vscode-pull-request-github", "rust-lang.rust-analyzer"]
+    }
+  },
+  "hostRequirements": {
+    "cpus": 2
+  }
+}
