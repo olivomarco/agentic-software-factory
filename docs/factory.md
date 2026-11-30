@@ -99,11 +99,14 @@ A pull request is **low risk** when all of these hold:
   and not a locally built spec (`local/spec-*`, always high risk).
 
 Everything else is **high risk**. A ticket PR into a spec branch that is high
-risk only for its size or a one-way door still merges there on its own: the
-human who approves the integration PR judges it, and that PR lists every one
-of them. Sensitive paths, a `hold` or `needs-human` label, or a fork keep it
-waiting for a human on the ticket: workflows changed on a spec branch run from
-it on push, with the repository's secrets. A pull request also waits while the cloud
+risk only for its size, a one-way door or text agents read (agent prompts,
+skills, rule files other than the constitution, ADRs: `DEFERRABLE` in
+`policy.cjs`) still merges there on its own: the human who approves the
+integration PR judges it, and that PR lists every one of them. Code that runs
+(workflows, factory scripts, extensions, `scripts/`, `.devcontainer/`,
+manifests, `CODEOWNERS`), the constitution, a `hold` or `needs-human` label,
+or a fork keep it waiting for a human on the ticket: workflows changed on a
+spec branch run from it on push, with the repository's secrets. A pull request also waits while the cloud
 agent is working on it (between its `copilot_work_started` and
 `copilot_work_finished` timeline events, or right after a fix request), and
 while a review thread blocks: human threads until resolved, Copilot threads
@@ -362,10 +365,11 @@ create duplicates; re-run the whole workflow instead.
 
 `docs/ruleset-main.json` (default branch) and `docs/ruleset-factory.json`
 (`factory/**`) require a pull request, resolved review threads, code owner
-review (CODEOWNERS covers only the factory's own files), the `test`,
+review (CODEOWNERS covers the factory's code that runs and the constitution;
+agent-readable text has no owner, so the risk gate decides on it), the `test`,
 `tests-bite`, `analyze`, `dependency-review` and `factory/risk-gate` checks and
-no new CodeQL alerts at or above high severity (`code_scanning` rule), and
-enable automatic Copilot code review. On
+no new CodeQL alerts at or above high severity (`code_scanning` rule). The
+default branch also enables automatic Copilot code review. On
 `factory/**` the checks are not enforced on branch creation
 (`do_not_enforce_on_create`); otherwise the dispatcher cannot create
 `factory/spec-N` (422 "Reference update failed"). No

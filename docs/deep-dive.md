@@ -191,10 +191,12 @@ are clean and no review thread is open. A high-risk one gets a comment with an
 **Open in Codespace** button: a codespace on the branch, with the app running
 and the review threads next to the code. You approve there or on GitHub.
 
-Inside a feature, a ticket that is high risk only for its size or a one-way
-door merges into `factory/spec-N` without waiting: you judge it once, on the
-integration pull request, which lists every such ticket. A ticket touching a
-sensitive path still waits for you. Add `hold` to stop any ticket.
+Inside a feature, a ticket that is high risk only for its size, a one-way
+door or text agents read (skills, agent prompts, rule files) merges into
+`factory/spec-N` without waiting: you judge it once, on the integration pull
+request, which lists every such ticket. A ticket changing code that runs
+(workflows, factory scripts, `scripts/`, manifests) or the constitution still
+waits for you. Add `hold` to stop any ticket.
 
 The gate posts its verdict as a required status check, and the branch rulesets
 require that check. Branch protection does the blocking; the gate only

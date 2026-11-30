@@ -5,8 +5,8 @@
 //   - classifies the change (policy.cjs) and sets `risk:low` / `risk:high`;
 //   - publishes the commit status `factory/risk-gate`: success when the risk
 //     is low, a human approved the current head, or it is a ticket PR into a
-//     spec branch held only for size or a one-way door (the integration PR's
-//     human judges it), pending otherwise;
+//     spec branch held only for size, a one-way door or text agents read (the
+//     integration PR's human judges it), pending otherwise;
 //   - keeps one comment on high-risk PRs that need a human: the reasons and an
 //     "Open in Codespace" link to try the change;
 //   - re-runs the failed jobs of a CI run once when the failure looks like
@@ -260,7 +260,7 @@ module.exports = async ({ github, context, core }) => {
 
     const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
     const labels = pr.labels.map((l) => l.name);
-    let { risk, reasons, lines, keys } = classifyRisk({
+    let { risk, reasons, lines, sensitive } = classifyRisk({
       files,
       labels,
       door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body),
@@ -284,7 +284,7 @@ module.exports = async ({ github, context, core }) => {
     const sync = isMainSync(pr, repoInfo.default_branch);
     if (sync && !labels.some((l) => ["hold", "needs-human"].includes(l))) risk = "low";
     await setLabels(pr, risk);
-    const deferred = riskDeferred({ risk, keys, headRef: pr.head.ref, baseRef: pr.base.ref, fork, labels });
+    const deferred = riskDeferred({ risk, sensitive, headRef: pr.head.ref, baseRef: pr.base.ref, fork, labels });
 
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
     const { approvers, blockers } = humanApprovals(reviews, { headSha: pr.head.sha, author: pr.user.login });

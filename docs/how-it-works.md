@@ -54,7 +54,7 @@ automatic.
 | You decide | When |
 |---|---|
 | What gets built | You approve each spec. Small requests you opened start on their own after 3 hours unless you add `hold`; specs are written right after triage, once nothing blocks them. |
-| Risky changes | Pull requests that are large, touch the factory's own files or rules, or declare a hard-to-undo change wait for your approval. |
+| Risky changes | Pull requests that are large, touch the factory's own files or rules, or declare a hard-to-undo change wait for your approval. Inside a feature only changes to code that runs wait; you judge the rest on the integration pull request. |
 | Finished features | Each feature's integration pull request waits for your review. |
 | When to stop | `hold` stops a single merge; `scripts/factory-pause.sh on` stops everything. |
 

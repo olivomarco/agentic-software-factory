@@ -249,11 +249,14 @@ test("ticket PRs into a spec branch leave the reviews to the integration PR", ()
   assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
 });
 
-test("a large or one-way ticket inside a spec waits for the integration PR's human, unless held", () => {
-  const base = { risk: "high", keys: ["size:lines"], headRef: "copilot/fix-1", baseRef: "factory/spec-3", fork: false, labels: [] };
-  assert.strictEqual(riskDeferred(base), true);
-  assert.strictEqual(riskDeferred({ ...base, keys: [] }), true, "one-way door");
-  assert.strictEqual(riskDeferred({ ...base, keys: ["size:lines", "path:.github/"] }), false, "sensitive paths need a human on the ticket");
+test("a large, one-way or agent-text ticket inside a spec waits for the integration PR's human, unless it changes code that runs", () => {
+  const base = { risk: "high", sensitive: [], headRef: "copilot/fix-1", baseRef: "factory/spec-3", fork: false, labels: [] };
+  assert.strictEqual(riskDeferred(base), true, "size or one-way door");
+  const text = [".github/skills/tdd/SKILL.md", ".github/skills/impeccable/reference/craft-floor.md", ".github/agents/factory-implementer.agent.md", "AGENTS.md", "docs/adr/0003-x.md"];
+  assert.strictEqual(riskDeferred({ ...base, sensitive: text }), true, "text agents read");
+  for (const runs of [".github/workflows/ci.yml", ".github/factory/dispatch.cjs", ".github/skills/x/scripts/run.sh", ".github/CODEOWNERS", "CONSTITUTION.md", "scripts/bootstrap.sh", "package.json", ".devcontainer/devcontainer.json", ".github/extensions/factory-cockpit/extension.mjs"]) {
+    assert.strictEqual(riskDeferred({ ...base, sensitive: [...text, runs] }), false, `${runs} needs a human on the ticket`);
+  }
   assert.strictEqual(riskDeferred({ ...base, risk: "low" }), false);
   assert.strictEqual(riskDeferred({ ...base, baseRef: "main" }), false, "no integration PR behind it");
   assert.strictEqual(riskDeferred({ ...base, fork: true }), false);

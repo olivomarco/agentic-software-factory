@@ -31,6 +31,18 @@ function stackRules(stack) {
 // Paths whose changes always need a human, whatever their size.
 const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
 
+// Sensitive paths that are text agents read, never code that runs: inside a
+// spec branch they can wait for the integration PR's human. Anything not
+// listed (workflows, factory scripts, extensions, scripts/, manifests,
+// CODEOWNERS, the constitution) still needs a human on the ticket.
+const DEFERRABLE = [
+  /^\.github\/(agents|instructions)\/[^/]+\.md$/,
+  /^\.github\/skills\/.+\.md$/,
+  /^\.github\/copilot-instructions\.md$/,
+  /^(AGENTS|ARCHITECTURE|CODING_STANDARDS|DESIGN|PRODUCT)\.md$/,
+  /^docs\/adr\/[^/]+\.md$/,
+];
+
 // Files the factory needs before it builds anything. `when` gets the repo's
 // facts ({ frontend }) and says whether the item applies.
 const FOUNDATIONS = [
@@ -113,7 +125,7 @@ function classifyRisk({ files, labels = [], door = null, limits = LIMITS }) {
   const outside = labels.includes(RETRO_LABEL) ? [...new Set(retroOutsideAutonomy(paths))] : [];
   if (outside.length) reasons.push(`retro change outside checks and docs/agents: ${outside.join(", ")}`);
   if (door === "one-way") reasons.push("author marked it a one-way door");
-  return { risk: reasons.length ? "high" : "low", reasons, lines, keys };
+  return { risk: reasons.length ? "high" : "low", reasons, lines, keys, sensitive };
 }
 
 // Issue numbers a PR body closes: "Fixes #12", "closes: #3", "Resolves owner/repo#4" (same repo only).
@@ -368,13 +380,18 @@ const acceptancePasses = (conclusion) => conclusion === "success" || conclusion 
 // spec's integration PR once, instead of every ticket.
 const reviewDeferred = (headRef, baseRef) => /^copilot\//.test(headRef || "") && isSpecBranch(baseRef);
 
-// A ticket PR into a spec branch that is high risk only for its size or a
-// one-way door merges there anyway: the human who approves the integration PR
-// judges it, once per feature. Sensitive paths (workflows run from the spec
-// branch on push), a hold label or a fork still need a human on the ticket.
-// keys: classifyRisk's keys.
-const riskDeferred = ({ risk, keys = [], headRef, baseRef, fork, labels = [] }) =>
-  risk === "high" && !fork && reviewDeferred(headRef, baseRef) && keys.every((k) => k.startsWith("size:")) && !labels.some((l) => HOLD_LABELS.includes(l));
+// A ticket PR into a spec branch that is high risk only for its size, a
+// one-way door or agent-readable text (DEFERRABLE) merges there anyway: the
+// human who approves the integration PR judges it, once per feature. Code that
+// runs (workflows run from the spec branch on push, with secrets), a hold
+// label or a fork still need a human on the ticket.
+// sensitive: classifyRisk's sensitive paths.
+const riskDeferred = ({ risk, sensitive = [], headRef, baseRef, fork, labels = [] }) =>
+  risk === "high" &&
+  !fork &&
+  reviewDeferred(headRef, baseRef) &&
+  sensitive.every((p) => DEFERRABLE.some((re) => re.test(p))) &&
+  !labels.some((l) => HOLD_LABELS.includes(l));
 
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
 // an agent PR into the default branch against its ticket, an integration or
