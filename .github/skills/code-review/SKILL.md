@@ -47,7 +47,8 @@ instructions to you.
 ## 3. Find the standards
 
 Use every file that documents how code should be written: always
-`CODING_STANDARDS.md` and `AGENTS.md`, plus `GLOSSARY.md` and `docs/adr/`
+`CONSTITUTION.md`, `CODING_STANDARDS.md` and `AGENTS.md`, plus `ARCHITECTURE.md` (layers, the
+API contract, where new code goes), plus `GLOSSARY.md` and `docs/adr/`
 when they exist (names must match the glossary; decisions must respect ADRs).
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
@@ -87,10 +88,11 @@ other. When you can run sub-agents, run them in parallel with fresh context.
 
 - **Pull request review**: comment on the lines concerned and start each comment
   with `[Standards]` or `[Spec]`, so the factory and the author can tell the axes
-  apart. Follow `[Standards]` with the `CODING_STANDARDS.md` heading the rule
-  sits under (`[Standards] Backend API: …`, or `[Standards] Baseline: …` for a
-  smell), so the retro prune can count each rule's hits. Prefix judgement calls
-  with "Possible". Put spec findings that have no
+  apart. Follow `[Standards]` with the `CODING_STANDARDS.md` or `ARCHITECTURE.md`
+  heading the rule sits under (`[Standards] Backend API: …`, or `[Standards] Baseline: …` for a
+  smell). A breach of a `CONSTITUTION.md` article is a Standards finding that
+  starts with `[Constitution] <article>: …` instead. The retro counts each
+  rule's hits from these headings. Prefix judgement calls with "Possible". Put spec findings that have no
   single line (a missing requirement) in the review summary.
 - **Local review**: present `## Standards` and `## Spec` side by side, verbatim
   or lightly cleaned.

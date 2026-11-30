@@ -1,6 +1,7 @@
 const listEl = document.getElementById("todo-list");
 const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
+const dueInput = document.getElementById("new-due");
 const input = document.getElementById("new-title");
 
 let currentFilter = "all";
@@ -25,6 +26,7 @@ async function refresh() {
   filterButtons.forEach((btn) =>
     btn.setAttribute("aria-pressed", String(btn.dataset.filter === currentFilter)),
   );
+  const today = new Date().toLocaleDateString("en-CA");
   listEl.replaceChildren(
     ...filterTodos(todos, currentFilter).map((todo) => {
       const li = document.createElement("li");
@@ -41,13 +43,17 @@ async function refresh() {
       const label = document.createElement("span");
       label.textContent = todo.title;
       if (todo.done) label.className = "done";
+      const due = document.createElement("span");
+      due.className = "due";
+      due.textContent = todo.dueDate ? `Due ${todo.dueDate}` : "";
+      if (isOverdue(todo, today)) li.className = "overdue";
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
         await api(`/api/todos/${todo.id}`, { method: "DELETE" });
         refresh();
       });
-      li.append(checkbox, label, remove);
+      li.append(checkbox, label, due, remove);
       return li;
     }),
   );
@@ -58,8 +64,10 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const title = input.value.trim();
   if (!title) return;
-  await api("/api/todos", { method: "POST", body: JSON.stringify({ title }) });
+  await api("/api/todos", { method: "POST", body: JSON.stringify({ title, dueDate: dueInput.value || null }),
+  });
   input.value = "";
+  dueInput.value = "";
   refresh();
 });
 

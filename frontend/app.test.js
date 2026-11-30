@@ -88,3 +88,9 @@ test("dark theme opts native controls into the dark color scheme", () => {
   const css = readFileSync(path.join(__dirname, "styles.css"), "utf8");
   assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark\s*;/);
 });
+
+test("dark theme keeps overdue dates and the date focus indicator visible", () => {
+  const css = readFileSync(path.join(__dirname, "styles.css"), "utf8");
+  assert.match(css, /:root\[data-theme="dark"\] \.overdue \.due\s*\{[^}]*color:\s*#ff9aab\s*;/);
+  assert.match(css, /:root\[data-theme="dark"\] #new-due:focus-visible,[^{]*\{[^}]*outline-color:\s*#cfbfff\s*;/);
+});

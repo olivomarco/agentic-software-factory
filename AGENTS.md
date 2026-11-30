@@ -2,8 +2,12 @@
 
 Demo todo app used to exercise the SDLC factory workflow. Zero dependencies; Node 22+.
 
+`CONSTITUTION.md` holds the principles behind every rule here; read it first, and decide by it when no rule covers a case.
+
 - `backend/` - plain Node HTTP server and REST API (`/api/todos`). In-memory storage.
 - `frontend/` - static HTML/CSS/JS served by the backend. Pure logic lives in `frontend/logic.js` so it can be unit tested.
+
+Before adding a module, route, file or dependency, read `ARCHITECTURE.md`: layers, the HTTP API contract and where new code goes.
 
 ## Commands
 

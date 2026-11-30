@@ -13,6 +13,10 @@ function filterTodos(todos, filter) {
   return todos;
 }
 
+function isOverdue(todo, today) {
+  return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
+}
+
 const THEME_KEY = "theme";
 
 function loadTheme(storage) {
@@ -38,6 +42,7 @@ function themeButtonText(theme) {
 }
 
 if (typeof module !== "undefined") module.exports = {
+  isOverdue,
   remainingCount,
   summaryText,
   filterTodos,
