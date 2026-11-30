@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
+import { foundationsOf } from "./foundations.mjs";
 
 // Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
 // so the cockpit can lead with the matching action.
@@ -223,6 +224,34 @@ function factoryOf(vars, issues, sessions) {
   };
 }
 
+// Foundations facts from the default branch (the contents API reads it when no
+// ref is given). A missing path reads as nothing.
+const contents = (repo, path) => ghJson(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
+
+async function foundationFacts(repo, vars, prs) {
+  const [root, stackFile, presetFiles] = await Promise.all([
+    contents(repo, ""),
+    contents(repo, ".github/factory/stack.json"),
+    contents(repo, ".github/factory/presets"),
+  ]);
+  if (!Array.isArray(root)) throw new Error("repository root unreadable");
+  const names = root.map((f) => f.name);
+  let stack = null;
+  try {
+    stack = JSON.parse(Buffer.from(stackFile.content, "base64").toString("utf8"));
+  } catch {}
+  const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
+  return {
+    files: names,
+    frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
+    vars,
+    stack,
+    presets: preset.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)),
+    profiles: preset.filter((n) => !n.endsWith(".json")),
+    pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
+  };
+}
+
 export async function loadState(repo) {
   const [issues, prs, vars, runs, sessions, closed] = await Promise.all([
     ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues?state=open&per_page=100`]),
@@ -235,6 +264,7 @@ export async function loadState(repo) {
     agentSessions(repo).catch(() => null),
     loadClosed(repo).catch(() => null),
   ]);
+  const foundations = await foundationFacts(repo, vars, prs).then(foundationsOf).catch(() => null);
   const projectUrl = vars?.find((x) => x.name === "FACTORY_PROJECT_URL")?.value || "";
 
   const openIssues = await Promise.all(
@@ -250,6 +280,7 @@ export async function loadState(repo) {
   return {
     repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
     failedRuns: runs,
+    foundations: foundations || undefined,
     factory: factoryOf(vars, openIssues, sessions),
   };
 }

@@ -499,7 +499,9 @@ function actionBar(number, actions) {
   const bar = el("div", { class: "actions" });
   const inline = actions.filter(([, , k]) => k !== "more" && k !== "danger");
   const menu = actions.filter(([, , k]) => k === "more" || k === "danger");
-  for (const [action, text, kind, disabledWhy] of inline) {
+  const lockOf = (action) => state.foundations?.reasons?.[action] || "";
+  for (const [action, text, kind, why] of inline) {
+    const disabledWhy = why || lockOf(action);
     const b = el("button", { class: `btn ${kind || ""}`, textContent: text, disabled: Boolean(disabledWhy), title: disabledWhy || "" });
     b.onclick = () => act(action, number, b);
     bar.append(b);
@@ -510,7 +512,7 @@ function actionBar(number, actions) {
     const toggle = el("button", { class: "btn ghost", html: ICON.kebab, title: "More actions", "aria-haspopup": "menu" });
     const list = el("div", { class: "menu", role: "menu" });
     for (const [action, text, kind] of menu) {
-      const b = el("button", { class: kind === "danger" ? "danger" : "", textContent: text, role: "menuitem" });
+      const b = el("button", { class: kind === "danger" ? "danger" : "", textContent: text, role: "menuitem", disabled: Boolean(lockOf(action)), title: lockOf(action) });
       b.onclick = () => { wrap.classList.remove("open"); act(action, number, toggle); };
       list.append(b);
     }
