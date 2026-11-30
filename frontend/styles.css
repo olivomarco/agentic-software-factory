@@ -104,6 +104,10 @@ header {
   background: #4d2bb6;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 :root[data-theme="dark"] body {
   color: #f1ebff;
   background: #120c20;

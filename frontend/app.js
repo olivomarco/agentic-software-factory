@@ -52,7 +52,7 @@ form.addEventListener("submit", async (event) => {
 });
 
 const themeButton = document.getElementById("theme-toggle");
-let theme = loadTheme(localStorage);
+let theme = document.documentElement.dataset.theme;
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
@@ -62,7 +62,7 @@ function applyTheme() {
 
 themeButton.addEventListener("click", () => {
   theme = toggleTheme(theme);
-  saveTheme(localStorage, theme);
+  saveTheme(themeStorage, theme);
   applyTheme();
 });
 
