@@ -57,6 +57,15 @@ test("small change outside sensitive paths is low risk", () => {
   assert.deepStrictEqual([r.risk, r.lines], ["low", 75]);
 });
 
+test("design system files are sensitive and high risk", () => {
+  for (const f of ["DESIGN.md", "PRODUCT.md", ".impeccable/design.json"]) {
+    const v = classifyRisk({ files: [file(f, 1)] });
+    assert.strictEqual(v.risk, "high", f);
+    assert.match(v.reasons[0], new RegExp(`sensitive paths: ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  }
+  assert.strictEqual(classifyRisk({ files: [file("frontend/styles.css", 1)] }).risk, "low");
+});
+
 test("size, file count, sensitive paths, renames and hold make it high risk", () => {
   assert.match(classifyRisk({ files: [file("backend/app.js", 301)] }).reasons[0], /301 changed lines/);
   assert.match(classifyRisk({ files: Array.from({ length: 13 }, (_, i) => file(`f${i}.js`, 1)) }).reasons[0], /13 files/);
