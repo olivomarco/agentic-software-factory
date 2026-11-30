@@ -29,7 +29,7 @@ function page(storage) {
   const runHead = () => {
     const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
     const headBeforeStyles = html.split('<link rel="stylesheet"')[0];
-    for (const match of headBeforeStyles.matchAll(/<script(?: src="\/([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+    for (const match of headBeforeStyles.matchAll(/<script(?: src="\/([^"]+)")?>([\s\S]*?)<\/script>/gi)) {
       if (match[1]) run(match[1]);
       else vm.runInContext(match[2], context);
     }
