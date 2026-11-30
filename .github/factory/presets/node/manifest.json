@@ -1,0 +1,31 @@
+{
+  "testFile": "(^|/)(tests?|__tests__|src/test)/|\\.(test|spec)\\.[cm]?[jt]sx?$|Tests?\\.(java|kt|cs)$",
+  "test": "npm test",
+  "testOne": "node --test {file}",
+  "sensitive": [
+    "^package(-lock)?\\.json$"
+  ],
+  "start": "npm start",
+  "setupAction": "actions/setup-node@v4",
+  "install": "npm install",
+  "codeqlLanguages": [
+    "javascript-typescript",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "architecture": {
+    "name": "Layered Node app, zero dependencies",
+    "layers": "backend: server → app → store; frontend: app → logic; no runtime dependencies"
+  },
+  "invariantsTest": "backend/architecture.test.js",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/backend.instructions.md",
+    ".github/instructions/frontend.instructions.md",
+    "CODING_STANDARDS.md",
+    "backend/architecture.test.js"
+  ]
+}
