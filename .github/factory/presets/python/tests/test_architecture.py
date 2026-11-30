@@ -1,5 +1,6 @@
 """Checks the scriptable layer rules in ARCHITECTURE.md by walking imports."""
 import ast
+from importlib.util import resolve_name
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent / "app"
@@ -14,11 +15,16 @@ ALLOWED = {
 
 
 def imports(path):
+    package = path.relative_to(APP.parent).parent.parts
     for node in ast.walk(ast.parse(path.read_text())):
         if isinstance(node, ast.Import):
             yield from (a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            yield node.module
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                module = resolve_name("." * node.level + module, ".".join(package))
+            yield module
+            yield from (f"{module}.{a.name}" for a in node.names if a.name != "*")
 
 
 def app_layer(module):

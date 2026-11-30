@@ -30,6 +30,7 @@
     ".github/instructions/api.instructions.md",
     ".github/instructions/services.instructions.md",
     "CODING_STANDARDS.md",
-    "tests/test_architecture.py"
+    "tests/test_architecture.py",
+    "tests/test_architecture_test.py"
   ]
 }
