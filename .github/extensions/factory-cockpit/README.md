@@ -59,8 +59,9 @@ the current session.
   amber after 2 days and red after 7, and those sections list the oldest first.
 - **Acceptance** on pull requests: the acceptance review's verdict on the
   current head (accepted, possible gaps, blocking gaps, or reviewing…, linked to
-  the check) and, on ticket pull requests, the fix round against
-  `FACTORY_MAX_FIX_ROUNDS`.
+  the check) and the fix round against `FACTORY_MAX_FIX_ROUNDS`. Ticket pull
+  requests into a spec branch show none: their integration pull request is
+  reviewed.
 - **Epics** in Specs roll up their children: shipped, building (with its tickets
   done), spec to approve, task (triage sized it for the agent, no spec needed),
   not specced (sized as a feature, waiting for `/spec`), or to triage. **Focus epic** filters every tab to

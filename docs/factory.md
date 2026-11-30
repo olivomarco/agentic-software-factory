@@ -35,15 +35,22 @@ cloud agent ...... draft PR: factory-implementer agent, implement + tdd skills
                    PR body by the pr skill (diagram, before/after evidence,
                    Merge Danger door + blast radius), "Fixes #n"
   v
-risk-gate.yml .... marks it ready, asks for a Copilot review, labels risk:low / risk:high,
+risk-gate.yml .... marks it ready, labels risk:low / risk:high,
                    publishes the factory/risk-gate status
+  |
+  |   A ticket PR into factory/spec-N gets the automated checks only (test,
+  |   tests-bite, CodeQL); the reviews below run once, on the integration PR,
+  |   and on ticket PRs straight into main
   |
 Copilot code review  [Standards] comments (code-review skill)
 acceptance.md .... once CI passes: Opus reads the code against the ticket's acceptance
                    criteria and spec, as a user would; [Acceptance] comments + acceptance check
   |-- findings + new CodeQL alerts -> dispatch.yml asks @copilot to fix them
-  |                (max 2 rounds, then needs-human)
-  |-- risk:low  + CI green + both reviews passed + no blocking threads -> squash merge
+  |                (max 2 rounds; 1 round, checks and CodeQL only, on a ticket
+  |                PR into factory/spec-N; then needs-human)
+  |-- risk:low  + CI green + reviews passed + no blocking threads -> squash merge
+  |-- risk:high into factory/spec-N for size or a one-way door only -> merges like
+  |               low risk; the integration PR lists it for the human
   |-- risk:high -> gate comment with "Open in Codespace" (app running on the PR branch)
   |               HUMAN: approve (or add human-approved) -> merge
   v
@@ -53,7 +60,9 @@ dispatch.yml ..... closes the ticket, assigns the tickets it unblocked; when eve
                    risk gate merges on its own, and agent PRs updated from their
                    base when it changed agent rules (AGENTS.md, .github/agents/, skills)
   v
-integration PR ... always waits for a human (one review per feature, not per ticket)
+integration PR ... Copilot code review + acceptance review of the whole spec; @copilot
+                   fixes findings through a PR into factory/spec-N (max 2 rounds),
+                   then it waits for a human (one review per feature, not per ticket)
 ```
 
 ## Human gates
@@ -89,7 +98,15 @@ A pull request is **low risk** when all of these hold:
 - it is not a spec integration pull request (`FACTORY_AUTO_MERGE_INTEGRATION`)
   and not a locally built spec (`local/spec-*`, always high risk).
 
-Everything else is **high risk**. A pull request also waits while the cloud
+Everything else is **high risk**. A ticket PR into a spec branch that is high
+risk only for its size, a one-way door or text agents read (agent prompts,
+skills, rule files other than the constitution, ADRs: `DEFERRABLE` in
+`policy.cjs`) still merges there on its own: the human who approves the
+integration PR judges it, and that PR lists every one of them. Code that runs
+(workflows, factory scripts, extensions, `scripts/`, `.devcontainer/`,
+manifests, `CODEOWNERS`), the constitution, a `hold` or `needs-human` label,
+or a fork keep it waiting for a human on the ticket: workflows changed on a
+spec branch run from it on push, with the repository's secrets. A pull request also waits while the cloud
 agent is working on it (between its `copilot_work_started` and
 `copilot_work_finished` timeline events, or right after a fix request), and
 while a review thread blocks: human threads until resolved, Copilot threads
@@ -111,9 +128,9 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Plan | `.github/workflows/plan.md` | `spec:approved`: creates sub-issues with blocked-by edges, then labels the spec `tickets:ready`; dispatch runs when plan completes |
 | Architecture scout | `.github/workflows/architecture-scout.md` | Weekly (or on demand): improve-codebase-architecture steps 1-2 on recent hot spots, posts up to 4 deepening candidates as one `[architecture]` issue (older ones closed). Proposes only; a human picks one with **Review here** in the cockpit |
 | Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, acceptance reviews and the fix rounds they asked, retries, alerts, lead time, agent sessions, Copilot reviews, reverts, retro PRs opened, merged and closed. GitHub data only, no model; the previous scorecard is closed |
-| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`; `ticket:oversized` when it needed 2+ fix rounds or the size gate held it, so a retro can sharpen ticket slicing in `docs/agents/issue-tracker.md`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it. A closed `risk:high` agent PR adds a sample per gate rule that held it (`gate:size:lines`, `gate:path:<pattern>`), clean when a human approved it without changes; 90%+ clean over 10+ PRs in 90 days starts a retro proposing to loosen that rule |
+| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`; `ticket:oversized` when it needed 2+ fix rounds or the size gate held it, so a retro can sharpen ticket slicing in `docs/agents/issue-tracker.md`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it. A closed `risk:high` agent PR into the default branch adds a sample per gate rule that held it (`gate:size:lines`, `gate:path:<pattern>`), clean when a human approved it without changes; 90%+ clean over 10+ PRs in 90 days starts a retro proposing to loosen that rule |
 | Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): reads the ledger's `standard:<heading>` hits and opens up to 2 `retro` PRs deleting rules or steering that no longer earn their place |
-| Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent (a ticket without an acceptance criteria list, in its body or a triage or maintainer brief comment, gets `needs-info` instead), closes merged tickets, opens integration PRs and spec-branch sync PRs, starts the acceptance review |
+| Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent (one session for a fresh spec of up to `FACTORY_SPEC_SESSION_TICKETS` tickets; a ticket without an acceptance criteria list, in its body or a triage or maintainer brief comment, gets `needs-info` instead), closes merged tickets, opens integration PRs (or flags once a spec whose tickets are closed but whose branch is empty), syncs a spec branch from `main` only while it has tickets to build and `main` changed factory files (sensitive paths), starts the acceptance review |
 | Acceptance review | `.github/workflows/acceptance.md` | Once per finished head of an agent, integration or local-lane PR, after the `test` check passes: reads the PR's own diff against its base as git data (never runs it) and judges each acceptance criterion met, partial, missing or wrong, then what a user would notice (empty and error states, bad input, reload, wording, accessibility, regressions). Blocking findings are `[Acceptance]` line comments; usability notes are "Possible" in the summary. Posts the `acceptance` check on the reviewed commit (never a later push): `failure` blocks, `neutral` is advisory. Re-started once if no verdict after 30 minutes, then `needs-human` |
 | Risk gate | `.github/workflows/risk-gate.yml`, `.github/factory/risk-gate.cjs` | Risk labels, `factory/risk-gate` status, automatic merge |
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
@@ -122,7 +139,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, acceptance reviews, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: the Standards axis (the acceptance review owns Spec on factory PRs); local reviews keep both axes |
-| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times; a `test` or `tests-bite` check that failed in a step, or a conflict with the base, goes to `@copilot` at once, without waiting for the reviews (a job lost without a failed step is the risk gate's to re-run), then `needs-human`; also `needs-human` when a round ends without a new commit. Advisory-only findings get one round and never escalate; the gate waits for that round before merging. CodeQL alerts the PR's base (a spec branch) already has are not the ticket's |
+| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times; a `test` or `tests-bite` check that failed in a step, or a conflict with the base, goes to `@copilot` at once, without waiting for the reviews (a job lost without a failed step is the risk gate's to re-run), then `needs-human`; also `needs-human` when a round ends without a new commit. A thread `@copilot` answered instead of fixing is not asked again: on a PR that already waits for a human (`risk:high`) that human judges the reply; otherwise the PR gets `needs-human`. Advisory-only findings never start a round. A ticket PR into a spec branch has no reviews: it gets one round, for failing checks, conflicts and new CodeQL alerts the spec branch does not already have. On an integration PR, `@copilot` opens a fix PR into the spec branch (the `factory/**` ruleset takes no direct pushes); the round runs until that PR merges or closes |
 | CI | `.github/workflows/ci.yml` | `test` (app) and `factory` (policy tests) |
 | Tests bite | `.github/workflows/tests-bite.yml`, `.github/factory/tests-bite.cjs` | `tests-bite` check: the test files a PR adds or changes must fail on the base branch and pass on the PR. Source changes without a test fail (`.github/`, `scripts/`, `docs/`, `samples/` and Markdown are not source); `docs`/`refactor`/`test`/`ci`/`build` titles, PRs without source changes and integration PRs skip |
 | CodeQL | `.github/workflows/codeql.yml` | `analyze` check: CodeQL `security-extended` on the app (JavaScript/TypeScript) and on the factory's own workflows (`actions`), on every PR, on pushes to `main` and `factory/**`, and weekly. GitHub turns the results into a `CodeQL` check on the PR; the `code_scanning` ruleset rule blocks merging new high/critical security alerts or errors |
@@ -217,15 +234,16 @@ read/write works too.
 | `FACTORY_MAX_SESSIONS_PER_DAY` | 120 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap. A ticket takes about 3 (start, fix rounds), so 120 is about 40 tickets a day |
 | `FACTORY_OWNERS` | the repository owner (personal repos) | Users or `@org/team` the alerts @-mention, comma-separated |
 | `FACTORY_MAX_FIX_ROUNDS` | 2 | Times the dispatcher asks `@copilot` to address a review before `needs-human` |
-| `FACTORY_REQUIRED_CHECKS` | `test,tests-bite,analyze,dependency-review,CodeQL` | Checks that must pass before an automatic merge. Agent, integration and local-lane PRs also need `acceptance` (success, or neutral once an agent PR's advisory fix round was asked for) |
+| `FACTORY_REQUIRED_CHECKS` | `test,tests-bite,analyze,dependency-review,CodeQL` | Checks that must pass before an automatic merge. Agent PRs into the default branch, integration and local-lane PRs also need `acceptance` (success or neutral) |
 | `FACTORY_START_CMD` | `npm start` | Command the Evidence workflow starts the app with (it sets `PORT`) |
 | `FACTORY_EVIDENCE_PATHS` | `/` | Comma-separated pages the Evidence workflow captures |
 | `FACTORY_TEST_CMD` | unused | `tests-bite` runs `testOne` from `.github/factory/stack.json` (default `node --test {file}`) |
 | `FACTORY_REQUIRE_COPILOT_REVIEW` | `true` | Wait for a Copilot review of the current head |
 | `FACTORY_AUTO_MERGE_DEFAULT_BRANCH` | `true` | Allow automatic merges into the default branch |
 | `FACTORY_AUTO_MERGE_INTEGRATION` | `false` | Treat integration PRs like any other PR (`scripts/setup-repo.sh --auto-merge-integration on` sets it) |
+| `FACTORY_SPEC_SESSION_TICKETS` | 4 | A fresh approved spec with 2 to this many tickets, all `ready-for-agent`, is built in one cloud agent session: the first ticket's agent builds them all, in issue order, in one PR into the spec branch, and the spec gets `lane:session`. The merge closes every ticket the PR lists; one the session missed, or all of them if it fails, go back to one session per ticket. The session gets the 90-minute limit once per ticket. `0` = one session per ticket |
 | `FACTORY_MAX_AGENT_RETRIES` | 2 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
-| `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` or `triage:spec` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent, or comments `/spec` once nothing blocks it (once per issue; not while paused); `0` = always wait for a maintainer |
+| `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent. A `triage:spec` issue gets its `/spec` at the next sweep once nothing blocks it (once per issue; not while paused), since you approve the spec anyway; `0` = always wait for a maintainer, for both |
 | `FACTORY_FOUNDATIONS` | on | `off` lets the dispatcher assign tickets while a foundation file is missing (`CONSTITUTION.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`; with a `frontend/` folder also `PRODUCT.md` and `DESIGN.md`). While on, it assigns none and comments 🔒 on the ready tickets |
 | `FACTORY_AGENT_NO_PR_MINUTES` | 30 | Minutes after assignment without an agent PR before the session counts as stalled |
 | `FACTORY_AGENT_SESSION_MINUTES` | 90 | Minutes an agent session may run before it counts as stalled |
@@ -312,7 +330,7 @@ hands the work to a human with a label; the cockpit gathers it all under
 
 | What fails | What happens |
 |---|---|
-| Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries `FACTORY_MAX_AGENT_RETRIES` times (2): `@copilot` comment on the open PR, or unassign and re-assign. The next failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
+| Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | A PR the agent titled `[Blocked]` (the ticket conflicts with a rule file) goes straight to a human, without a retry. The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries `FACTORY_MAX_AGENT_RETRIES` times (2): `@copilot` comment on the open PR, or unassign and re-assign. The next failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
 | Merge conflict with the base (a sibling ticket merged first) | The dispatcher asks `@copilot` to merge the base and resolve it, as a fix round; the new head goes through the reviews and the gate again. Out of rounds: `needs-human` |
 | CI (`startup_failure`, `timed_out`, or a failed job with no failed step) | The risk gate re-runs the failed jobs once (first attempt only). Real test failures are left to the fix loop |
 | Plan (a ticket could not be published, or the run failed) | The spec does not get `tickets:ready`, so none of its tickets start. Fix or delete the tickets, then add `tickets:ready` yourself to release them |
@@ -348,10 +366,11 @@ create duplicates; re-run the whole workflow instead.
 
 `docs/ruleset-main.json` (default branch) and `docs/ruleset-factory.json`
 (`factory/**`) require a pull request, resolved review threads, code owner
-review (CODEOWNERS covers only the factory's own files), the `test`,
+review (CODEOWNERS covers the factory's code that runs and the constitution;
+agent-readable text has no owner, so the risk gate decides on it), the `test`,
 `tests-bite`, `analyze`, `dependency-review` and `factory/risk-gate` checks and
-no new CodeQL alerts at or above high severity (`code_scanning` rule), and
-enable automatic Copilot code review. On
+no new CodeQL alerts at or above high severity (`code_scanning` rule). The
+default branch also enables automatic Copilot code review. On
 `factory/**` the checks are not enforced on branch creation
 (`do_not_enforce_on_create`); otherwise the dispatcher cannot create
 `factory/spec-N` (422 "Reference update failed"). No
@@ -441,8 +460,9 @@ off for team repositories.
 - Copilot code review skills and MCP access are in public preview. The review
   picks `.github/skills/code-review` because of its name; if a review shows
   no `[Standards]` prefixes, it did not load the skill.
-- Every fix round is another cloud agent session and two more reviews (Copilot
-  and acceptance): they bill as premium requests, hence the round cap.
+- Every fix round is another cloud agent session, and on a reviewed PR two more
+  reviews (Copilot and acceptance): they bill as premium requests, hence the
+  round cap and the single, review-free round on ticket PRs into a spec branch.
 - The acceptance review reads code, it does not run it: behaviour that only
   shows at runtime (layout, timing) is left to CI's evidence screenshots and
   the human gate.
@@ -469,6 +489,7 @@ off for team repositories.
   `FACTORY_OWNERS`, since an organisation cannot be mentioned.
 - The session cap counts the agent's runs; Copilot code review and gh-aw
   runs are billed too but not counted.
+- `lane:session` trades parallel tickets for one session's fixed cost (start-up, CI, review wait) paid once per spec. Turn it off (`FACTORY_SPEC_SESSION_TICKETS=0`) when a spec's tickets are independent and large.
 - `lane:local` only stops new assignments. Tickets the cloud agent already
   started finish on their own.
 

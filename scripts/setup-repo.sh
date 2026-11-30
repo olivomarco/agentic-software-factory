@@ -101,6 +101,7 @@ create_label "hold"               b60205 "Never merge automatically"
 create_label "human-approved"     0e8a16 "A human approved the current head (cleared on push)"
 create_label "needs-human"        b60205 "The review fix loop gave up: a human resolves and approves"
 create_label "lane:local"         5319e7 "Spec built locally with implement-spec; the dispatcher skips its tickets"
+create_label "lane:session"       5319e7 "Spec built in one cloud agent session; the dispatcher skips its other tickets"
 
 echo "== Repository settings"
 gh repo edit "$repo" --enable-squash-merge --delete-branch-on-merge >/dev/null
@@ -285,6 +286,7 @@ seed_var FACTORY_AUTO_MERGE_DEFAULT_BRANCH true
 seed_var FACTORY_AUTO_MERGE_INTEGRATION false
 seed_var FACTORY_MAX_AGENT_RETRIES 2
 seed_var FACTORY_AUTO_READY_HOURS 3
+seed_var FACTORY_SPEC_SESSION_TICKETS 4
 seed_var FACTORY_FOUNDATIONS on
 seed_var FACTORY_AGENT_NO_PR_MINUTES 30
 seed_var FACTORY_AGENT_SESSION_MINUTES 90

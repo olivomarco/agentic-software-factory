@@ -4,13 +4,16 @@
 //   - records a `human-approved` label as an approval of the current head only;
 //   - classifies the change (policy.cjs) and sets `risk:low` / `risk:high`;
 //   - publishes the commit status `factory/risk-gate`: success when the risk
-//     is low or a human approved the current head, pending otherwise;
+//     is low, a human approved the current head, or it is a ticket PR into a
+//     spec branch held only for size, a one-way door or text agents read (the
+//     integration PR's human judges it), pending otherwise;
 //   - keeps one comment on high-risk PRs that need a human: the reasons and an
 //     "Open in Codespace" link to try the change;
 //   - re-runs the failed jobs of a CI run once when the failure looks like
 //     infrastructure (startup failure, timeout, a job lost without a failing
 //     step), not code;
-//   - asks Copilot to review the current head when it has not, and merges
+//   - asks Copilot to review the current head when it has not (except a
+//     ticket PR into a spec branch: its integration PR is reviewed), and merges
 //     when the gate, the required checks and that review all pass, the cloud
 //     agent is not working on the PR and no review thread blocks, then wakes
 //     the dispatcher (which also runs the review fix loop). A sync PR (the
@@ -22,6 +25,8 @@ const {
   isCopilotUnfinished,
   acceptanceMode,
   acceptancePasses,
+  reviewDeferred,
+  riskDeferred,
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
@@ -113,20 +118,17 @@ module.exports = async ({ github, context, core }) => {
     return null;
   }
 
-  // Agent, integration and local-lane PRs also need the acceptance review.
-  // Fix rounds count only when a writer (the dispatcher's token) asked for them.
-  async function checksPassed(pr, comments) {
+  // Agent PRs into the default branch, integration and local-lane PRs also
+  // need the acceptance review.
+  async function checksPassed(pr) {
     const missing = [];
-    const mode = acceptanceMode(pr.head.ref);
-    let fixRounds = 0;
-    for (const c of comments) if (parseFixRequest(c.body) && c.user?.type === "User" && (await canWrite(c.user.login))) fixRounds++;
     for (const name of requiredChecks) {
       const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: name, filter: "latest" });
       if (!data.check_runs.some((c) => c.conclusion === "success")) missing.push(name);
     }
-    if (mode) {
+    if (acceptanceMode(pr.head.ref, pr.base.ref)) {
       const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: "acceptance", filter: "latest" });
-      if (!data.check_runs.some((c) => acceptancePasses({ conclusion: c.conclusion, mode, fixRounds }))) missing.push("acceptance");
+      if (!data.check_runs.some((c) => acceptancePasses(c.conclusion))) missing.push("acceptance");
     }
     return missing;
   }
@@ -258,7 +260,7 @@ module.exports = async ({ github, context, core }) => {
 
     const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
     const labels = pr.labels.map((l) => l.name);
-    let { risk, reasons, lines } = classifyRisk({
+    let { risk, reasons, lines, sensitive } = classifyRisk({
       files,
       labels,
       door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body),
@@ -273,7 +275,8 @@ module.exports = async ({ github, context, core }) => {
     }
     // Only branches in this repository (pushed by writers or the cloud agent)
     // can merge without a human.
-    if (pr.head.repo?.full_name !== `${owner}/${repo}`) {
+    const fork = pr.head.repo?.full_name !== `${owner}/${repo}`;
+    if (fork) {
       risk = "high";
       reasons = ["opened from a fork", ...reasons];
     }
@@ -281,6 +284,7 @@ module.exports = async ({ github, context, core }) => {
     const sync = isMainSync(pr, repoInfo.default_branch);
     if (sync && !labels.some((l) => ["hold", "needs-human"].includes(l))) risk = "low";
     await setLabels(pr, risk);
+    const deferred = riskDeferred({ risk, sensitive, headRef: pr.head.ref, baseRef: pr.base.ref, fork, labels });
 
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
     const { approvers, blockers } = humanApprovals(reviews, { headSha: pr.head.sha, author: pr.user.login });
@@ -300,6 +304,9 @@ module.exports = async ({ github, context, core }) => {
     } else if (writers.length) {
       state = "success";
       description = `High risk, approved by ${writers.join(", ")}`;
+    } else if (deferred) {
+      state = "success";
+      description = `High risk, left to the integration PR's human: ${reasons.join("; ")}`;
     } else {
       state = "pending";
       // Lead with the action: the checks box shows only the first ~140 characters.
@@ -321,7 +328,9 @@ module.exports = async ({ github, context, core }) => {
     if (state === "pending" && !pr.draft) await upsertSticky(number, comments, humanNeededComment(pr, reasons));
     else if (state === "success") {
       // Keep why it was high risk, so the edited comment still explains the hold.
-      const done = risk === "high"
+      const done = deferred && !writers.length
+        ? ["### ⏭️ High risk: the human approving the integration PR judges it", "", ...reasons.map((r) => `- ${r}`)].join("\n")
+        : risk === "high"
         ? [`### ✅ Approved by ${writers.join(", ")}`, "", "It needed a human because:", "", ...reasons.map((r) => `- ${r}`)].join("\n")
         : "### ✅ Now low risk: no human needed";
       await upsertSticky(number, comments, `${done}\n\n[Gate run](${runUrl})`, { create: false });
@@ -336,10 +345,10 @@ module.exports = async ({ github, context, core }) => {
     // A session that died before its wrap-up leaves "[WIP]": the squash commit
     // would carry it and the description is unfinished. The dispatcher retries.
     if (isCopilotUnfinished(pr)) return log("the agent has not finished: the title still starts with [WIP]");
-    const missing = await checksPassed(pr, comments);
+    const missing = await checksPassed(pr);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
-    if (requireCopilotReview && !sync && !copilotReviewed) {
+    if (requireCopilotReview && !sync && !reviewDeferred(pr.head.ref, pr.base.ref) && !copilotReviewed) {
       const requested = (pr.requested_reviewers || []).some((u) => /copilot/i.test(u.login));
       if (!requested) {
         await github.rest.pulls
@@ -350,7 +359,7 @@ module.exports = async ({ github, context, core }) => {
       return log("waiting for the Copilot code review of this head");
     }
     // checksPassed already required a passing acceptance check where one applies.
-    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref));
+    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref, pr.base.ref));
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
       // when a review lands (its own schedule catches the rest).
