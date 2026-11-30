@@ -23,6 +23,13 @@ hook. Its launcher downloads a checksum-verified engine binary on first run,
 which a locked-down cloud agent may not reach; the skill then falls back to
 reading `PRODUCT.md` and `DESIGN.md` directly.
 
+`map-codebase` is adapted from `acquire-codebase-knowledge` in
+[github/awesome-copilot](https://github.com/github/awesome-copilot) at commit
+`67a90f3aeaee0d2bb5c71bb6cc173ae1e648e1e3`, MIT licence (see
+`LICENSE-awesome-copilot`). It drafts `ARCHITECTURE.md`, `CODING_STANDARDS.md`
+and `GLOSSARY.md` with a cited file behind every claim, instead of the
+upstream seven knowledge docs, and drops the upstream scan script.
+
 `humanize-content` comes from
 [olivomarco/ai-dev-skills](https://github.com/olivomarco/ai-dev-skills) at commit
 `945164c21d37d672e796022135c916f9373398e1`, without its `evals/`. It writes in
@@ -46,6 +53,7 @@ a fixed professional, direct voice instead of asking for one and saving it to
 | `humanize-content` | any agent writing prose (docs, PR bodies, issue comments, UI copy), loaded through its description |
 | `impeccable` | UI work in `frontend/`: named explicitly (`/impeccable shape`, `audit`, `polish`, ...); not loaded automatically |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
+| `map-codebase` | the cockpit's Foundations panel, Map codebase item |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
 
 `implement`, `implement-spec`, `pr` and `improve-codebase-architecture` only
