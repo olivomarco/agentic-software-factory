@@ -84,6 +84,17 @@ function ticketGate(issueLabels, parent) {
   return null;
 }
 
+// The tickets of a spec that one cloud session builds together, in order
+// (null: one session per ticket). Only a fresh spec qualifies: 2 to `max`
+// open tickets, all ready for the agent and none started.
+// shortcut: issue-number order stands in for the blocked-by order plan writes; read the edges if plan ever numbers out of order.
+function specSession(tickets, max) {
+  if (!(max > 0) || tickets.length < 2 || tickets.length > max) return null;
+  const labels = (t) => (t.labels || []).map((l) => l.name || l);
+  if (tickets.some((t) => t.state !== "open" || !labels(t).includes("ready-for-agent") || labels(t).includes("status:in-progress"))) return null;
+  return tickets.map((t) => t.number).sort((a, b) => a - b);
+}
+
 function isSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(SPEC_BRANCH_PREFIX);
 }
@@ -854,6 +865,7 @@ module.exports = {
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  specSession,
   reviewDeferred,
   riskDeferred,
   acceptanceAction,

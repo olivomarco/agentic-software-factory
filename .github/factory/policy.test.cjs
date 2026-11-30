@@ -8,6 +8,7 @@ const {
   closingRefs,
   isCopilotDone,
   ticketGate,
+  specSession,
   scorecard,
   scorecardTable,
   frictionKeys,
@@ -602,4 +603,15 @@ test("a stack manifest drives the test-file pattern and the sensitive manifests"
   assert.ok(py.sensitive.some((re) => re.test("pyproject.toml")));
   assert.ok(py.sensitive.some((re) => re.test(".github/factory/stack.json")));
   assert.ok(!py.sensitive.some((re) => re.test("package.json")));
+});
+
+test("a fresh small spec is built in one session; a started or large one is not", () => {
+  const t = (number, labels = ["ready-for-agent"], state = "open") => ({ number, state, labels: labels.map((name) => ({ name })) });
+  assert.deepStrictEqual(specSession([t(5), t(3), t(4)], 4), [3, 4, 5]);
+  assert.strictEqual(specSession([t(3)], 4), null, "one ticket is already one session");
+  assert.strictEqual(specSession([t(1), t(2), t(3)], 2), null, "too many");
+  assert.strictEqual(specSession([t(1), t(2)], 0), null, "0 always splits");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent", "status:in-progress"])], 4), null, "already started");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-human"])], 4), null, "a ticket for a human");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent"], "closed")], 4), null, "a ticket already done");
 });

@@ -5,7 +5,7 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] } }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {} }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -24,7 +24,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
   const lists = {
     "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
     "issues.listForRepo": tickets,
-    "issues.listEvents": [{ event: "labeled", label: { name: "ready-for-agent" }, actor: { login: "github-actions[bot]" } }],
+    "issues.listEvents": ["ready-for-agent", "tickets:ready"].map((name) => ({ event: "labeled", label: { name }, actor: { login: "github-actions[bot]" } })),
     "issues.listComments": (a) => tickets.find((t) => t.number === a.issue_number)?.comments || [],
     "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
@@ -48,6 +48,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     rest,
     paginate: async (f, a) => (typeof f === "string" ? (f.endsWith("/sub_issues") ? subIssues : []) : typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
     request: async (route, a) => {
+      if (route.endsWith("/parent") && parents[a.issue_number]) return { data: parents[a.issue_number] };
       if (!route.startsWith("POST")) throw Object.assign(new Error("no parent"), { status: 404 });
       writes.push({ key: route, ...a });
       return { data: {} };
@@ -204,4 +205,26 @@ test("foundations: a missing required file blocks assignment and the notice post
   assert.ok(assigned(await run(["CONSTITUTION.md"], { off: true })), "FACTORY_FOUNDATIONS=off");
   assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md"])) === false, "frontend exists, so product & design are required");
   assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md", "frontend"])), "no frontend, not required");
+});
+
+test("a fresh small spec is built in one session: the first ticket's agent builds them all", async () => {
+  const spec = (...names) => ({ number: 10, labels: ["spec", "spec:approved", "tickets:ready", ...names].map((name) => ({ name })) });
+  const t1 = { number: 1, state: "open", labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const t2 = { ...t1, number: 2, issue_dependencies_summary: { blocked_by: 1 } };
+  const start = (parent) => sweep({ tickets: [t1, t2], openPrs: [], subIssues: [t1, t2], parents: { 1: parent, 2: parent } });
+  const writes = await start(spec());
+  const assign = writes.find((w) => w.key.endsWith("/assignees") && w.issue_number === 1);
+  assert.match(assign.agent_assignment.custom_instructions, /#1, #2[\s\S]*"Fixes #1", "Fixes #2"/);
+  assert.ok(writes.some((w) => w.key === "issues.addLabels" && w.issue_number === 10 && w.labels.includes("lane:session")));
+  assert.ok(!(await start(spec("lane:session"))).some((w) => w.key.endsWith("/assignees")), "a running session holds the other tickets");
+
+  const tl = [
+    { event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-30T08:19:50Z" },
+    { event: "cross-referenced", source: { issue: { number: 72, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-30T08:20:00Z" },
+  ];
+  const merged = { number: 72, state: "closed", merged_at: "2026-11-30T10:30:29Z", body: "Fixes #1\nFixes #2", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "factory/spec-10" } };
+  const lead = { ...t1, labels: [{ name: "status:in-progress" }], timeline: tl };
+  const done = await sweep({ tickets: [lead, t2], ticketPrs: [merged], subIssues: [lead, t2], parents: { 1: spec("lane:session"), 2: spec("lane:session") }, openPrs: [] });
+  const closed = done.filter((w) => w.key === "issues.update" && w.state === "closed").map((w) => w.issue_number);
+  assert.deepStrictEqual(closed.sort(), [1, 2], "the merge closes every ticket the PR lists");
 });

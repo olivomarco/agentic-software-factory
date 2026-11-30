@@ -8,6 +8,9 @@
 //   2. assign the Copilot cloud agent to unblocked `ready-for-agent` issues,
 //      targeting factory/spec-<parent> when the parent is an approved spec,
 //      except tickets of a `lane:local` spec (built by implement-spec locally).
+//      A fresh spec of at most SPEC_SESSION_TICKETS tickets is built in one
+//      session: its first ticket's agent builds them all in one PR, and the
+//      spec is labelled `lane:session` so the others are not assigned;
 //      A spec's tickets start only once plan has published all of them (the
 //      spec carries `tickets:ready` and no plan run is active); a spec itself
 //      is never built;
@@ -57,6 +60,7 @@ const {
   isCopilotUnfinished,
   fixLoopAction,
   acceptanceMode,
+  specSession,
   reviewDeferred,
   acceptanceAction,
   ticketCriteria,
@@ -95,6 +99,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
   const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
   const autoReadyHours = Number(process.env.AUTO_READY_HOURS ?? 3);
+  const specSessionTickets = Number(process.env.SPEC_SESSION_TICKETS ?? 4);
   const minutes = (name, fallback) => (process.env[name] ? Number(process.env[name]) * 60 * 1000 : fallback);
   const limits = {
     ...AGENT_LIMITS,
@@ -209,7 +214,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
   }
 
   // Assigns the cloud agent; returns the login that worked, or null.
-  async function assignAgent(n, base) {
+  async function assignAgent(n, base, instructions = null) {
     for (const login of COPILOT_LOGINS) {
       try {
         await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/assignees", {
@@ -217,7 +222,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
           repo,
           issue_number: n,
           assignees: [login],
-          agent_assignment: { base_branch: base, custom_agent: customAgent, ...(models.implement && { model: models.implement }) },
+          agent_assignment: { base_branch: base, custom_agent: customAgent, ...(models.implement && { model: models.implement }), ...(instructions && { custom_instructions: instructions }) },
         });
       } catch (e) {
         core.info(`Assigning ${login} failed: ${e.message}`);
@@ -228,6 +233,13 @@ module.exports = async ({ github, bot = github, context, core }) => {
     }
     return null;
   }
+  // A lane:session spec's open tickets, in build order (null otherwise).
+  const sessionOf = async (parent) =>
+    parent && has(parent, "lane:session")
+      ? (await subIssues(parent.number)).filter((t) => t.state === "open").map((t) => t.number).sort((a, b) => a - b)
+      : null;
+  const sessionNote = (spec, tickets) =>
+    `This ticket starts spec #${spec}. In this one session and pull request, build all of its open tickets in this order: ${tickets.map((t) => `#${t}`).join(", ")}. Read each issue, make one commit per ticket and run \`npm test\` after each. Start the pull request body with one closing line per ticket: ${tickets.map((t) => `"Fixes #${t}"`).join(", ")}.`;
   const baseFor = (parent) => (parent && parent.labels.some((l) => (l.name || l) === "spec:approved") ? specBranch(parent.number) : defaultBranch);
   const unassignAgent = (issue) => {
     const logins = issue.assignees.filter(isCopilot).map((a) => a.login);
@@ -279,7 +291,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const open = prs.filter((p) => p.state === "open").pop();
     const closedPr = open ? null : prs.filter((p) => p.state === "closed" && !p.merged_at).pop();
     const pr = open ? { title: open.title, draft: open.draft, timeline: await timelineOf(open.number) } : null;
-    const health = agentHealth({ assigned: issue.assignees.some(isCopilot), since, pr, closedPr, now, limits });
+    const session = await sessionOf(parent);
+    // A session building a whole spec gets the time of one per ticket.
+    const lim = session ? { ...limits, sessionMs: limits.sessionMs * session.length } : limits;
+    const health = agentHealth({ assigned: issue.assignees.some(isCopilot), since, pr, closedPr, now, limits: lim });
     const action = recoveryAction(health, { retries: markers.length, maxRetries: maxAgentRetries });
     if (action === "none") return;
     if (action === "retry" && !mayStart(`#${n} retry`)) return;
@@ -296,7 +311,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
         );
       } else {
         await unassignAgent(issue);
-        if (!(await assignAgent(n, baseFor(parent)))) throw new Error(`could not re-assign the cloud agent to #${n}`);
+        if (!(await assignAgent(n, baseFor(parent), session && sessionNote(parent.number, session)))) throw new Error(`could not re-assign the cloud agent to #${n}`);
       }
       await comment(
         n,
@@ -313,6 +328,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
     await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["agent:failed", "ready-for-human"] });
     await removeLabel(n, "status:in-progress");
     if (open) await github.rest.issues.addLabels({ owner, repo, issue_number: open.number, labels: ["needs-human"] });
+    // The spec's other tickets go back to one session each.
+    if (session) await removeLabel(parent.number, "lane:session");
     const retried = markers.length ? ` after ${markers.length} automatic ${markers.length === 1 ? "retry" : "retries"}` : "";
     await comment(
       n,
@@ -346,6 +363,18 @@ module.exports = async ({ github, bot = github, context, core }) => {
         await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "completed" });
         await removeLabel(issue.number, "status:in-progress");
         core.info(`Closed #${issue.number} (merged in #${merged.number})`);
+        // A spec session's PR also closes the sibling tickets it lists; any it
+        // missed go back to one session each.
+        const session = await sessionOf(parent);
+        if (session) {
+          const done = closingRefs(merged.body, fullName);
+          for (const t of session.filter((t) => t !== issue.number && done.includes(t))) {
+            await comment(t, `Merged into \`${branch}\` by #${merged.number} (one session for spec #${parent.number}); it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
+            await github.rest.issues.update({ owner, repo, issue_number: t, state: "closed", state_reason: "completed" });
+            core.info(`Closed #${t} (merged in #${merged.number})`);
+          }
+          await removeLabel(parent.number, "lane:session");
+        }
         return;
       }
       await watch(issue, parent, timeline, prs);
@@ -450,6 +479,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
         core.info(`#${n} belongs to spec #${parent.number}, which is being built locally (lane:local)`);
         return "skipped";
       }
+      if (parent?.labels.some((l) => l.name === "lane:session")) {
+        core.info(`#${n} is built in the one session of spec #${parent.number} (lane:session)`);
+        return "skipped";
+      }
       const parentLabels = parent ? parent.labels.map((l) => l.name || l) : [];
       if (parentLabels.includes(TICKETS_READY) && !(await labelledByTrustedActor(parent.number, TICKETS_READY)).ok) {
         await removeLabel(parent.number, TICKETS_READY);
@@ -486,14 +519,16 @@ module.exports = async ({ github, bot = github, context, core }) => {
       const base = baseFor(parent);
       if (base !== defaultBranch) await ensureBranch(base);
       if (!mayStart(`#${n}`)) return "skipped";
-      if (!(await assignAgent(n, base))) {
+      const session = base !== defaultBranch && specSessionTickets > 0 ? specSession(await subIssues(parent.number), specSessionTickets) : null;
+      if (!(await assignAgent(n, base, session && sessionNote(parent.number, session)))) {
         throw new Error(
           `could not assign the Copilot cloud agent. Check that the cloud agent is enabled and that GH_AW_AGENT_TOKEN in the copilot-agent environment is a user token (see docs/factory.md).`,
         );
       }
       await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["status:in-progress"] });
       await removeLabel(n, "ready-for-agent");
-      await comment(n, `🚀 Assigned to the Copilot cloud agent (custom agent \`${customAgent}\`, base branch \`${base}\`). [Dispatch run](${runUrl})`);
+      if (session) await github.rest.issues.addLabels({ owner, repo, issue_number: parent.number, labels: ["lane:session"] });
+      await comment(n, `🚀 Assigned to the Copilot cloud agent (custom agent \`${customAgent}\`, base branch \`${base}\`${session ? `, building ${session.map((t) => `#${t}`).join(", ")} in one session` : ""}). [Dispatch run](${runUrl})`);
       core.info(`Assigned #${n} on ${base}`);
       return "assigned";
     });
