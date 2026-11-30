@@ -1,0 +1,38 @@
+{
+  "testFile": "(^|/)src/test/|Tests?\\.(java|kt)$",
+  "test": "mvn -B test",
+  "testOne": "mvn -B test -Dtest={file}",
+  "sensitive": [
+    "^pom\\.xml$",
+    "^build\\.gradle(\\.kts)?$",
+    "^settings\\.gradle(\\.kts)?$",
+    "^gradle\\.properties$",
+    "^mvnw(\\.cmd)?$",
+    "^\\.mvn/wrapper/",
+    "^gradlew(\\.bat)?$",
+    "^gradle/wrapper/"
+  ],
+  "start": "mvn -B spring-boot:run",
+  "setupAction": "actions/setup-java@v4 (Java 21, Temurin)",
+  "install": "mvn -B install -DskipTests",
+  "codeqlLanguages": [
+    "java-kotlin",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/java:21",
+  "architecture": {
+    "name": "Layered Spring Boot app, package-by-layer",
+    "layers": "controller → service → repository; the domain package imports no Spring"
+  },
+  "invariantsTest": "src/test/java/com/example/app/ArchitectureTest.java",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/main.instructions.md",
+    ".github/instructions/test.instructions.md",
+    "CODING_STANDARDS.md",
+    "src/test/java/com/example/app/ArchitectureTest.java"
+  ]
+}

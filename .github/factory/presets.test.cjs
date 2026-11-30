@@ -63,3 +63,13 @@ test("constitution profiles: strict is the root file, prototype keeps its articl
   assert.match(text(prototype, "Evidence over assertion"), /screenshots are optional/);
   assert.doesNotMatch(text(strict, "Evidence over assertion"), /screenshots are optional/);
 });
+
+test("preset java-spring-boot: stackRules spot check", () => {
+  const manifest = JSON.parse(read(path.join(presets, "java-spring-boot", "manifest.json")));
+  const rules = require("./policy.cjs").stackRules(manifest);
+  assert.ok(rules.testFile.test("src/test/java/FooTest.java"));
+  assert.ok(!rules.testFile.test("src/main/java/Foo.java"));
+  assert.ok(rules.sensitive.some((r) => r.test("pom.xml")));
+  assert.ok(!rules.sensitive.some((r) => r.test("src/main/java/Foo.java")));
+  assert.deepStrictEqual(manifest.codeqlLanguages, ["java-kotlin", "actions"]);
+});
