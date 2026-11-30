@@ -64,6 +64,15 @@ test("preset rust: stackRules treat tests/ as tests and Cargo files as sensitive
   assert.ok(!rules.sensitive.some((r) => r.test("src/lib.rs")));
 });
 
+test("preset node-typescript: stackRules treat .test.ts as a test and tsconfig.json as sensitive", () => {
+  const manifest = JSON.parse(read(path.join(presets, "node-typescript", "manifest.json")));
+  const rules = require("./policy.cjs").stackRules(manifest);
+  assert.ok(rules.testFile.test("x.test.ts"));
+  assert.ok(!rules.testFile.test("src/x.ts"));
+  assert.ok(rules.sensitive.some((r) => r.test("tsconfig.json")));
+  assert.match(read(path.join(presets, "node-typescript", ".github/workflows/ci.yml")).toString(), /tsc --noEmit/);
+});
+
 test("constitution profiles: strict is the root file, prototype keeps its articles", () => {
   const strict = path.join(presets, "constitution", "strict.md");
   const prototype = path.join(presets, "constitution", "prototype.md");
