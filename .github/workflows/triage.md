@@ -56,7 +56,8 @@ unattended run:
      command or test that should go red on this bug (diagnosing-bugs
      Phase 1), from what you found in the code. Do not run it. End with
      "A maintainer can add `ready-for-agent`
-     to start the cloud agent." Labels: category + `needs-triage` +
+     to start the cloud agent; if someone with write access opened it, it starts on
+     its own after the veto window unless someone adds `hold`." Labels: category + `needs-triage` +
      `triage:agent`.
    - **Clear what and why, but needs design**: one coherent change across
      several files or layers, with no open product decision. Recommend

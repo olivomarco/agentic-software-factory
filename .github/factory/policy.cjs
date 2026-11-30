@@ -257,6 +257,15 @@ function triageRetry({ labels, createdAt, triageLabelledAt = null, retries, now 
   return retries < maxRetries ? "retry" : "giveup";
 }
 
+// Should triage's `triage:agent` advice start the agent without a maintainer?
+// Yes once it stood `hours` unvetoed (`hold`, or the label removed). The
+// caller checks who opened the issue and who added the label.
+function autoReady({ labels, labelledAt, now = Date.now(), hours = 12 }) {
+  if (!hours || !labelledAt || !labels.includes("triage:agent")) return false;
+  if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress"].includes(l))) return false;
+  return now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
+}
+
 const isCopilotReviewerLogin = (login) => /^copilot-pull-request-reviewer(\[bot\])?$/.test(login || "");
 
 // Unresolved review threads that block a merge. A Copilot thread whose code has
@@ -282,9 +291,14 @@ function parseFixRequest(body) {
 // Copilot declined or failed: a human takes over. Advisory acceptance findings
 // (verdict `neutral`) get the first round only and never escalate.
 // acceptance: the `acceptance` check's conclusion on the head, or null.
-function fixLoopAction({ reviewedHead, acceptance, blocking, busy, requestedForHead, rounds, maxRounds = 2 }) {
-  if (!reviewedHead || !acceptance || busy) return "none";
-  if (blocking > 0) return requestedForHead || rounds >= maxRounds ? "escalate" : "request";
+// failing: test checks that really failed, or a conflict with the base; they
+// need no review to be fixed (and a failing `test` never gets an acceptance review).
+function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
+  if (busy) return "none";
+  const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
+  if (failing > 0) return stuck;
+  if (!reviewedHead || !acceptance) return "none";
+  if (blocking > 0) return stuck;
   return acceptance === "neutral" && rounds === 0 ? "request" : "none";
 }
 
@@ -734,6 +748,7 @@ module.exports = {
   isInfraFailure,
   TRIAGED_LABELS,
   triageRetry,
+  autoReady,
   isCopilotReviewerLogin,
   blockingThreads,
   parseFixRequest,

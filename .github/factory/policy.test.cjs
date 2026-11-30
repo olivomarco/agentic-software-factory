@@ -37,6 +37,7 @@ const {
   recoveryAction,
   isInfraFailure,
   triageRetry,
+  autoReady,
   blockingThreads,
   fixLoopAction,
   acceptancePasses,
@@ -161,6 +162,23 @@ test("the fix loop asks Copilot at most maxRounds times, then escalates", () => 
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true, busy: true }), "none", "attempt still running");
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
+});
+
+test("a really failing test goes back to the agent without waiting for reviews", () => {
+  const base = { reviewedHead: false, acceptance: null, blocking: 0, failing: 1, busy: false, requestedForHead: false, rounds: 0 };
+  assert.strictEqual(fixLoopAction(base), "request");
+  assert.strictEqual(fixLoopAction({ ...base, rounds: 2 }), "escalate");
+  assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
+  assert.strictEqual(fixLoopAction({ ...base, busy: true }), "none");
+});
+
+test("triage:agent starts on its own once it stood unvetoed for the window", () => {
+  const base = { labels: ["bug", "needs-triage", "triage:agent"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T12:00:00Z"), hours: 12 };
+  assert.strictEqual(autoReady(base), true);
+  assert.strictEqual(autoReady({ ...base, now: Date.parse("2026-01-01T11:59:00Z") }), false, "veto window still open");
+  assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "hold"] }), false, "vetoed");
+  assert.strictEqual(autoReady({ ...base, labels: ["bug", "needs-triage", "triage:grill"] }), false);
+  assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
 });
 
 test("the fix loop waits for both reviews and gives advisory findings one round", () => {
