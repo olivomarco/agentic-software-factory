@@ -208,6 +208,7 @@ why.
 | CI fails for infrastructure reasons | The gate re-runs the failed jobs once. |
 | Triage never finished | One automatic retry, then `factory:failure`. |
 | A factory workflow keeps failing | An alert issue opens, and closes when it recovers. |
+| An agentic workflow ends green but could not apply one of its outputs | An alert issue opens, and closes when its next run applies them all. |
 | The session cap is reached | An alert issue opens; work resumes as the 24-hour window clears. |
 
 Alerts @-mention the owners on every item that ends up waiting for a person.

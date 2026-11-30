@@ -741,6 +741,12 @@ function scorecardTable(current, previous) {
 // records which labels it covered.
 const ATTENTION_LABELS = ["agent:failed", "factory:failure", "needs-human"];
 const ALERT_MARKER = /<!-- factory:alert labels=([a-z0-9:,_-]*) -->/;
+// gh-aw logs a safe output it could not apply (a token without access, a
+// target it may not write) as a warning annotation and still ends green.
+// annotations: the safe_outputs job's check run annotations.
+const skippedSafeOutputs = (annotations) =>
+  annotations.filter((a) => a.annotation_level === "warning" && /^Skipping [a-z_]+ /.test(a.message || "")).map((a) => a.message);
+
 const alertMarker = (labels) => `<!-- factory:alert labels=${labels.join(",")} -->`;
 
 // labels: names on the item; labeledAt: { label: ISO time it was last added };
@@ -825,6 +831,7 @@ module.exports = {
   approvedUnchanged,
   ATTENTION_LABELS,
   alertMarker,
+  skippedSafeOutputs,
   alertDue,
   mentions,
   isTestFile,
