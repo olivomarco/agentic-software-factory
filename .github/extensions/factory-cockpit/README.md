@@ -99,7 +99,7 @@ module's `FOUNDATIONS`, the list the dispatcher uses), the cockpit refuses
 /spec, Rewrite spec, Approve spec, Approve for agent, Hand to agent, Retry agent and Build
 here, from the panel and from the agent's `run`. Their buttons are disabled and
 the title says why. Capture, Grill me, Grill here, triage, PR and dispatch actions stay on.
-`FACTORY_FOUNDATIONS=off` lifts the lock. `get_state` includes the items and the lock.
+`FACTORY_FOUNDATIONS=off` lifts the lock. The header then shows an amber **Foundations off** pill (Paused takes precedence); delete the variable or set it to `on` to lock again. `get_state` includes the items and the lock.
 
 The agent can drive the canvas too (`get_state`, `show` with a tab, `state` and
 `filter`, and `run` for

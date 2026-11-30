@@ -1064,6 +1064,12 @@ function renderFactory() {
     box.title = `FACTORY_PAUSED is true: no agent sessions, fix rounds, acceptance reviews or automatic merges start. Resume with scripts/factory-pause.sh off.${note}`;
     return;
   }
+  if (state.foundations?.on === false) {
+    box.className = "fstat warn";
+    box.replaceChildren("🔓", el("b", { textContent: "Foundations off" }));
+    box.title = `FACTORY_FOUNDATIONS is off: the Foundations lock is lifted, so spec and agent actions run even when required foundation files are missing. Turn the lock back on by deleting the variable or setting FACTORY_FOUNDATIONS to on.${note}`;
+    return;
+  }
   const s = f.sessions;
   box.className = `fstat${s == null ? "" : s >= f.maxSessions ? " bad" : s >= 0.8 * f.maxSessions ? " warn" : ""}`;
   box.replaceChildren(el("b", { textContent: `${f.active}/${f.maxActive}` }), el("span", { class: "wide", textContent: "building" }),
