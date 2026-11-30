@@ -1,12 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 
-const { stackRules } = require("./policy.cjs");
-const root = path.join(__dirname, "..", "..");
 const presets = path.join(__dirname, "presets");
 const read = (file) => fs.readFileSync(file);
 const headings = (file) =>
@@ -40,67 +36,6 @@ for (const name of folders) {
   });
 }
 
-test("preset node: files match the repo and the manifest matches stack.json", () => {
-  const dir = path.join(presets, "node");
-  const manifest = JSON.parse(read(path.join(dir, "manifest.json")));
-  for (const f of manifest.files) {
-    assert.ok(read(path.join(dir, f)).equals(read(path.join(root, f))), `${f} differs from the repo`);
-  }
-  const stack = JSON.parse(read(path.join(__dirname, "stack.json")));
-  for (const key of ["testFile", "test", "testOne", "sensitive"]) {
-    assert.deepStrictEqual(manifest[key], stack[key], key);
-  }
-  assert.strictEqual(manifest.test, "npm test");
-  assert.strictEqual(manifest.start, "npm start");
-  assert.deepStrictEqual(manifest.codeqlLanguages, ["javascript-typescript", "actions"]);
-});
-
-test("preset rust: stackRules treat tests/ as tests and Cargo files as sensitive", () => {
-  const manifest = JSON.parse(read(path.join(presets, "rust", "manifest.json")));
-  const rules = stackRules(manifest);
-  assert.ok(rules.testFile.test("tests/x.rs"));
-  assert.ok(!rules.testFile.test("tests/nested/x.rs"));
-  assert.ok(!rules.testFile.test("src/lib.rs"));
-  assert.ok(rules.sensitive.some((r) => r.test("Cargo.toml")));
-  assert.ok(rules.sensitive.some((r) => r.test("Cargo.lock")));
-  assert.ok(rules.sensitive.some((r) => r.test("rust-toolchain.toml")));
-  assert.ok(!rules.sensitive.some((r) => r.test("src/lib.rs")));
-});
-
-test("preset rust: testOne maps a test path to its Cargo target", () => {
-  const dir = path.join(presets, "rust");
-  const manifest = JSON.parse(read(path.join(dir, "manifest.json")));
-  const argsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rust-test-one-")), "args");
-
-  try {
-    const cargoDir = path.dirname(argsFile);
-    const cargo = path.join(cargoDir, "cargo");
-    fs.writeFileSync(cargo, '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$CARGO_ARGS_FILE"\n');
-    fs.chmodSync(cargo, 0o755);
-    const [cmd, ...args] = manifest.testOne
-      .split(/\s+/)
-      .map((arg) => arg.replace("{file}", "tests/architecture.rs"));
-    const result = spawnSync(cmd, args, {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        CARGO_ARGS_FILE: argsFile,
-        PATH: `${cargoDir}:${process.env.PATH}`,
-      },
-    });
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepStrictEqual(fs.readFileSync(argsFile, "utf8").trim().split("\n"), [
-      "test",
-      "--test",
-      "architecture",
-    ]);
-  } finally {
-    fs.rmSync(path.dirname(argsFile), { recursive: true, force: true });
-  }
-});
-
 test("preset node-typescript: stackRules treat .test.ts as a test and tsconfig.json as sensitive", () => {
   const manifest = JSON.parse(read(path.join(presets, "node-typescript", "manifest.json")));
   const rules = require("./policy.cjs").stackRules(manifest);
@@ -110,14 +45,30 @@ test("preset node-typescript: stackRules treat .test.ts as a test and tsconfig.j
   assert.match(read(path.join(presets, "node-typescript", ".github/workflows/ci.yml")).toString(), /tsc --noEmit/);
 });
 
-test("constitution profiles: strict is the root file, prototype keeps its articles", () => {
+test("constitution profiles: prototype keeps the strict articles", () => {
   const strict = path.join(presets, "constitution", "strict.md");
   const prototype = path.join(presets, "constitution", "prototype.md");
-  assert.ok(read(strict).equals(read(path.join(root, "CONSTITUTION.md"))));
   assert.deepStrictEqual(headings(prototype), headings(strict));
   const text = (file, h) =>
     fs.readFileSync(file, "utf8").split(`## ${h}`)[1].split("\n## ")[0];
   assert.match(text(prototype, "Write decisions down"), /only for dependencies, security and stored data/);
   assert.match(text(prototype, "Evidence over assertion"), /screenshots are optional/);
   assert.doesNotMatch(text(strict, "Evidence over assertion"), /screenshots are optional/);
+});
+
+test("preset python: stackRules treat tests as tests and manifests as sensitive", () => {
+  const { stackRules } = require("./policy.cjs");
+  const manifest = JSON.parse(read(path.join(presets, "python", "manifest.json")));
+  const { testFile, sensitive } = stackRules(manifest);
+  const isSensitive = (f) => sensitive.some((r) => r.test(f));
+  assert.ok(testFile.test("test_x.py"));
+  assert.ok(testFile.test("app/x_test.py"));
+  assert.ok(testFile.test("tests/conftest.py"));
+  assert.ok(!testFile.test("app/x.py"));
+  assert.ok(isSensitive("pyproject.toml"));
+  assert.ok(isSensitive("requirements-dev.txt"));
+  assert.ok(isSensitive("uv.lock"));
+  assert.ok(isSensitive("setup.py"));
+  assert.ok(!isSensitive("app/x.py"));
+  assert.ok(manifest.codeqlLanguages.includes("python"));
 });

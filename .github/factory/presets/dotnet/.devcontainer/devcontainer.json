@@ -1,0 +1,18 @@
+{
+  "name": "Software factory",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:9.0",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  // Same setup as the cloud agent (copilot-setup-steps.yml) and CI.
+  "postCreateCommand": "bash scripts/bootstrap.sh",
+  "forwardPorts": [5000],
+  "customizations": {
+    "vscode": {
+      "extensions": ["GitHub.copilot-chat", "GitHub.vscode-pull-request-github", "ms-dotnettools.csdevkit"]
+    }
+  },
+  "hostRequirements": {
+    "cpus": 2
+  }
+}
