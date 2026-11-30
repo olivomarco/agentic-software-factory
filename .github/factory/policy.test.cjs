@@ -287,6 +287,23 @@ test("spec branches are recognised by prefix", () => {
   assert.strictEqual(isSpecBranch("main"), false);
 });
 
+test("a sync PR brings this repository's default branch into a spec branch", () => {
+  const { isMainSync } = require("./policy.cjs");
+  const pr = (head, base, from = "o/r") => ({ head: { ref: head, repo: { full_name: from } }, base: { ref: base, repo: { full_name: "o/r" } } });
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12"), "main"), true);
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12", "fork/r"), "main"), false, "a fork's main");
+  assert.strictEqual(isMainSync(pr("main", "main"), "main"), false);
+  assert.strictEqual(isMainSync(pr("copilot/x", "factory/spec-12"), "main"), false);
+});
+
+test("agent rule files are the ones agents read from their checkout", () => {
+  const { touchesAgentRules } = require("./policy.cjs");
+  assert.strictEqual(touchesAgentRules(["src/a.js", "AGENTS.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/agents/factory-implementer.agent.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/skills/tdd/SKILL.md"]), true);
+  assert.strictEqual(touchesAgentRules(["docs/AGENTS.md", ".github/factory/dispatch.cjs", "frontend/app.js"]), false);
+});
+
 test("describeLabels combines ticket type, conventional title and door", () => {
   const r = describeLabels({ title: "[WIP] fix(cart): round totals", body: "**Door:** two-way", issueLabels: ["enhancement", "ready-for-agent"] });
   assert.deepStrictEqual([r.add.sort(), r.oneWay], [["bug", "enhancement"], false]);
