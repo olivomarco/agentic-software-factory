@@ -11,10 +11,13 @@
 //      A spec's tickets start only once plan has published all of them (the
 //      spec carries `tickets:ready` and no plan run is active); a spec itself
 //      is never built;
-//   3. open the integration PR for every approved spec whose tickets are done;
+//   3. open the integration PR for every approved spec whose tickets are done,
+//      and a sync PR for every approved spec branch behind the default branch;
 //   4. acceptance review: start acceptance.md once per finished head of every
 //      agent, integration and local-lane PR whose `test` check passed; retry a
-//      run that left no verdict once, then label the PR `needs-human`;
+//      run that left no verdict once, then label the PR `needs-human`. An
+//      agent PR whose base changed agent rules (AGENTS.md, .github/agents/,
+//      skills, ...) is first updated from it;
 //   5. review fix loop: once Copilot code review and the acceptance review
 //      judged the head, ask @copilot to address the Copilot threads,
 //      [Acceptance] threads and new CodeQL alerts on its PRs (a `test` or
@@ -62,6 +65,7 @@ const {
   triageRetry,
   autoReady,
   isAcceptanceThread,
+  touchesAgentRules,
 } = require("./policy.cjs");
 
 const { AGENT_RUN_PATH, agentSessionsLastDay } = require("./sessions.cjs");
@@ -531,6 +535,30 @@ module.exports = async ({ github, bot = github, context, core }) => {
   // local session's own local/spec-N pull request instead.
   for (const spec of open.filter((i) => has(i, "spec:approved") && !has(i, "lane:local"))) {
     await attempt(`spec #${spec.number}`, () => integrate(spec));
+    await attempt(`sync of spec #${spec.number}`, () => syncSpec(specBranch(spec.number)));
+  }
+  // 3b. A spec branch behind the default branch gets a sync PR, so its tickets
+  // pick up factory fixes (rules, agents, skills) merged meanwhile. The risk
+  // gate merges it; a conflict leaves it to a human.
+  async function syncSpec(branch) {
+    if (!(await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound))) return;
+    const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: branch, head: defaultBranch });
+    if (cmp.ahead_by === 0) return;
+    const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${defaultBranch}`, base: branch, state: "open" });
+    if (prs.length) return;
+    const { data: pr } = await github.rest.pulls.create({
+      owner,
+      repo,
+      head: defaultBranch,
+      base: branch,
+      title: `chore: sync ${branch} with ${defaultBranch}`,
+      body: [
+        `Brings ${cmp.ahead_by} commit(s) from \`${defaultBranch}\` into \`${branch}\`, so the tickets built on it follow the current factory rules.`,
+        "",
+        `**Door:** two-way. Every commit already passed the risk gate on \`${defaultBranch}\`, so this merges on its own (as a merge commit) once the checks pass; a conflict needs a human.`,
+      ].join("\n"),
+    });
+    core.info(`Opened sync PR #${pr.number} for ${branch}`);
   }
   async function integrate(spec) {
     const tickets = await subIssues(spec.number);
@@ -616,6 +644,17 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const busy = agentPr && (copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) }) || isCopilotUnfinished(pr));
     if (busy) return;
 
+    // The agent and the reviews read their rules from this branch: when the
+    // base changed them since, update the branch first (CI and reviews rerun).
+    if (agentPr) {
+      const { data: behind } = await github.rest.repos.compareCommits({ owner, repo, base: pr.head.sha, head: pr.base.ref });
+      if (touchesAgentRules((behind.files || []).map((f) => f.filename))) {
+        const updated = await github.rest.pulls
+          .updateBranch({ owner, repo, pull_number: pr.number, expected_head_sha: pr.head.sha })
+          .then(() => true, (e) => core.info(`#${pr.number}: could not bring in the base's rule changes (${e.message})`));
+        if (updated) return core.info(`#${pr.number}: updated from ${pr.base.ref}, which changed agent rules`);
+      }
+    }
     const escalate = async (why) => {
       await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: ["needs-human"] });
       await comment(pr.number, `🧑‍⚖️ ${why}, so this pull request now needs a human. [Dispatch run](${runUrl})`);
