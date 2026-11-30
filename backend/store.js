@@ -28,7 +28,10 @@ function createStore(file) {
         typeof todo === "object" &&
         !Array.isArray(todo) &&
         Number.isSafeInteger(todo.id) &&
-        todo.id > 0
+        todo.id > 0 &&
+        typeof todo.title === "string" &&
+        todo.title.trim() !== "" &&
+        typeof todo.done === "boolean"
       ) ||
       new Set(todos.map((todo) => todo.id)).size !== todos.length
     ) {

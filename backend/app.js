@@ -29,13 +29,20 @@ function createApp(store = createStore()) {
       let data = "";
       req.on("data", (chunk) => (data += chunk));
       req.on("end", () => {
+        let body;
         try {
-          resolve(data ? JSON.parse(data) : {});
+          body = data ? JSON.parse(data) : {};
         } catch {
           const error = new Error("Invalid JSON");
           error.statusCode = 400;
-          reject(error);
+          return reject(error);
         }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          const error = new Error("Request body must be an object");
+          error.statusCode = 400;
+          return reject(error);
+        }
+        resolve(body);
       });
     });
   }
@@ -70,7 +77,9 @@ function createApp(store = createStore()) {
       const changes = {};
       if (dueDate !== undefined) changes.dueDate = dueDate;
       if (typeof body.done === "boolean") changes.done = body.done;
-      return send(res, 200, store.update(id, changes));
+      const updated = store.update(id, changes);
+      if (!updated) return send(res, 404, { error: "Todo not found" });
+      return send(res, 200, updated);
     }
 
     if (id && req.method === "DELETE") {

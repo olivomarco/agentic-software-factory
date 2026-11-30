@@ -62,16 +62,36 @@ test("invalid persisted IDs stop startup without changing the file", () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   for (const data of [
     [{ title: "missing id" }],
-    [{ id: 1 }, { id: 1 }],
-    [{ id: 0 }],
-    [{ id: Number.MAX_SAFE_INTEGER + 1 }],
-    { nextId: 1, todos: [{ id: 1 }] },
+    [{ id: 1, ...todo("a") }, { id: 1, ...todo("b") }],
+    [{ id: 0, ...todo("a") }],
+    [{ id: Number.MAX_SAFE_INTEGER + 1, ...todo("a") }],
+    { nextId: 1, todos: [{ id: 1, ...todo("a") }] },
     { todos: [] },
   ]) {
     const contents = JSON.stringify(data);
     fs.writeFileSync(file, contents);
     assert.throws(() => createStore(file), /Invalid todo data file/);
     assert.equal(fs.readFileSync(file, "utf8"), contents);
+  }
+});
+
+test("invalid persisted fields stop startup without changing the file", () => {
+  const file = tmpFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (const item of [
+    { id: 1 },
+    { id: 1, title: "", done: false },
+    { id: 1, title: "   ", done: false },
+    { id: 1, title: 42, done: false },
+    { id: 1, title: "valid" },
+    { id: 1, title: "valid", done: "false" },
+  ]) {
+    for (const data of [[item], { nextId: 2, todos: [item] }]) {
+      const contents = JSON.stringify(data);
+      fs.writeFileSync(file, contents);
+      assert.throws(() => createStore(file), /Invalid todo data file/);
+      assert.equal(fs.readFileSync(file, "utf8"), contents);
+    }
   }
 });
 

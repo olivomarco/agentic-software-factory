@@ -1,5 +1,6 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -57,6 +58,47 @@ test("rejects malformed JSON with 400", async () => {
   });
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { error: "Invalid JSON" });
+});
+
+test("rejects non-object JSON bodies with 400", async () => {
+  const todo = await (await json("POST", "/api/todos", { title: "Keep" })).json();
+  for (const body of [null, [], "text", 42, true]) {
+    for (const [method, path] of [["POST", "/api/todos"], ["PATCH", `/api/todos/${todo.id}`]]) {
+      const res = await json(method, path, body);
+      assert.equal(res.status, 400);
+      assert.equal(typeof (await res.json()).error, "string");
+    }
+  }
+});
+
+test("PATCH returns 404 if the todo is deleted while its body arrives", async () => {
+  const store = createStore();
+  const todo = store.create({ title: "Delete", done: false, dueDate: null });
+  let checked;
+  const checkedPromise = new Promise((resolve) => (checked = resolve));
+  const get = store.get;
+  store.get = (id) => {
+    const result = get(id);
+    checked();
+    return result;
+  };
+  await withServer(createApp(store), async (url) => {
+    let response;
+    const responsePromise = new Promise((resolve, reject) => {
+      const req = http.request(url + `/api/todos/${todo.id}`, { method: "PATCH" }, resolve);
+      req.on("error", reject);
+      req.flushHeaders();
+      response = req;
+    });
+    await checkedPromise;
+    assert.equal((await fetch(url + `/api/todos/${todo.id}`, { method: "DELETE" })).status, 204);
+    response.end(JSON.stringify({ done: true }));
+    const res = await responsePromise;
+    let body = "";
+    for await (const chunk of res) body += chunk;
+    assert.equal(res.statusCode, 404);
+    assert.deepEqual(JSON.parse(body), { error: "Todo not found" });
+  });
 });
 
 test("toggles and deletes a todo", async () => {
