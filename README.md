@@ -12,5 +12,5 @@ finds, and risky PRs come with a one-click Codespace running the change.
 
 - How the factory works, setup, gates and risk policy: [docs/factory.md](docs/factory.md)
 - Copilot CLI cockpit canvas: [.github/extensions/factory-cockpit/README.md](.github/extensions/factory-cockpit/README.md)
-- Contributor and agent instructions: [AGENTS.md](AGENTS.md), [CODING_STANDARDS.md](CODING_STANDARDS.md)
+- Contributor and agent instructions: [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CODING_STANDARDS.md](CODING_STANDARDS.md)
 - Skills: [.github/skills/README.md](.github/skills/README.md) (from mattpocock/skills, MIT)
