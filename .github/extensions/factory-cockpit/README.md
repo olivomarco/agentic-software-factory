@@ -52,8 +52,9 @@ runs. See "When things fail" in `docs/factory.md`.
   current head (accepted, possible gaps, blocking gaps, or reviewing…, linked to
   the check) and, on ticket pull requests, the fix round against
   `FACTORY_MAX_FIX_ROUNDS`.
-- **Epics** in Specs roll up their features: shipped, building (with its tickets
-  done), spec to approve, or not specced yet. **Focus epic** filters every tab to
+- **Epics** in Specs roll up their children: shipped, building (with its tickets
+  done), spec to approve, task (triage sized it for the agent, no spec needed),
+  not specced (sized as a feature, waiting for `/spec`), or to triage. **Focus epic** filters every tab to
   the epic's features, their tickets and the pull requests that build them; the
   ◆ chip on a member card does the same.
 
