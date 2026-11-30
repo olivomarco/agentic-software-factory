@@ -96,7 +96,98 @@ fn contains_test_cfg(attribute: &str) -> bool {
     false
 }
 
+fn strip_comments_and_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut code = bytes.to_vec();
+    let mut index = 0;
+
+    while index < bytes.len() {
+        let start = index;
+        let mut skip = false;
+        if bytes[index..].starts_with(b"//") {
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            skip = true;
+        } else if bytes[index..].starts_with(b"/*") {
+            index += 2;
+            let mut depth = 1;
+            while index < bytes.len() && depth > 0 {
+                if bytes[index..].starts_with(b"/*") {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index..].starts_with(b"*/") {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            skip = true;
+        } else {
+            let raw_start = if bytes[index..].starts_with(b"br") {
+                Some(index + 2)
+            } else if bytes[index..].starts_with(b"r") {
+                Some(index + 1)
+            } else {
+                None
+            };
+            if let Some(mut quote) = raw_start {
+                while quote < bytes.len() && bytes[quote] == b'#' {
+                    quote += 1;
+                }
+                if quote < bytes.len() && bytes[quote] == b'"' {
+                    let hashes = quote - raw_start.unwrap();
+                    let closing = vec![b'#'; hashes];
+                    let mut end = quote + 1;
+                    while end < bytes.len()
+                        && !(bytes[end] == b'"' && bytes[end + 1..].starts_with(&closing))
+                    {
+                        end += 1;
+                    }
+                    index = (end + 1 + hashes).min(bytes.len());
+                    skip = true;
+                }
+            }
+
+            if !skip {
+                let quote = if bytes[index..].starts_with(b"b\"") {
+                    Some(index + 1)
+                } else if bytes[index] == b'"' {
+                    Some(index)
+                } else {
+                    None
+                };
+                if let Some(quote) = quote {
+                    index = quote + 1;
+                    while index < bytes.len() && bytes[index] != b'"' {
+                        if bytes[index] == b'\\' {
+                            index += 1;
+                        }
+                        index += 1;
+                    }
+                    index = (index + 1).min(bytes.len());
+                    skip = true;
+                } else {
+                    index += 1;
+                }
+            }
+        }
+
+        if skip {
+            for byte in &mut code[start..index] {
+                if *byte != b'\n' && *byte != b'\r' {
+                    *byte = b' ';
+                }
+            }
+        }
+    }
+
+    String::from_utf8(code).unwrap()
+}
+
 fn contains_inline_test_attribute(source: &str) -> bool {
+    let source = strip_comments_and_strings(source);
     let mut offset = 0;
     while let Some(hash) = source[offset..].find('#') {
         let after_hash = offset + hash + 1;
@@ -177,4 +268,11 @@ fn inline_test_check_detects_test_attributes_and_cfg_forms() {
     assert!(!contains_inline_test_attribute(
         "#[cfg(feature = \"contest\")] fn feature() {}"
     ));
+    assert!(!contains_inline_test_attribute(
+        "const EXAMPLE: &str = \"#[test]\";"
+    ));
+    assert!(!contains_inline_test_attribute(
+        r##"const EXAMPLE: &str = r#"#[test]"#;"##
+    ));
+    assert!(!contains_inline_test_attribute("// #[cfg(test)]"));
 }
