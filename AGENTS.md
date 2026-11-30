@@ -16,7 +16,7 @@ Demo todo app that exercises the SDLC factory. Node 22, zero dependencies.
 
 ## Boundaries
 
-- Feature and review changes stay in app code and docs. Changes to `.github/`, `.devcontainer/`, `scripts/` and the rule files above go in their own pull request; the risk gate and `CODEOWNERS` hold them for a human.
+- Feature and review changes stay in app code and docs. Changes to `.github/`, `.devcontainer/`, `scripts/` and the rule files above go in their own pull request; the risk gate and `CODEOWNERS` hold them for a human. The exception is a ticket that is itself about those paths (factory work): its implementation and review fixes may change them, and the risk gate still holds the pull request for a human.
 - Environment setup: `scripts/bootstrap.sh` (dev container, cloud agent, CI).
 
 ## Skills
