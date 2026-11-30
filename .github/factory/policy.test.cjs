@@ -540,3 +540,13 @@ test("a safe output gh-aw skipped is reported, other warnings are not", () => {
   assert.deepStrictEqual(skippedSafeOutputs(annotations), [skip]);
   assert.deepStrictEqual(skippedSafeOutputs([]), []);
 });
+
+test("a stack manifest drives the test-file pattern and the sensitive manifests", () => {
+  const { stackRules } = require("./policy.cjs");
+  const py = stackRules({ testFile: "(^|/)test_[^/]*\\.py$", test: "pytest", testOne: "pytest {file}", sensitive: ["^pyproject\\.toml$"] });
+  assert.ok(py.testFile.test("tests/test_x.py"));
+  assert.ok(!py.testFile.test("x.test.js"));
+  assert.ok(py.sensitive.some((re) => re.test("pyproject.toml")));
+  assert.ok(py.sensitive.some((re) => re.test(".github/factory/stack.json")));
+  assert.ok(!py.sensitive.some((re) => re.test("package.json")));
+});

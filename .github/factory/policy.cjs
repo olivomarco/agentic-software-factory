@@ -3,18 +3,45 @@
 
 const LIMITS = { maxLines: 300, maxFiles: 12 };
 
+// The stack manifest names the test-file pattern, the test commands and the
+// dependency manifests of the project's language.
+const STACK = require("./stack.json");
+
+// Rules a stack manifest drives: the test-file regex and the sensitive paths.
+function stackRules(stack) {
+  return {
+    testFile: new RegExp(stack.testFile),
+    sensitive: [
+      /^\.github\//,
+      /^\.devcontainer\//,
+      /^scripts\//,
+      ...stack.sensitive.map((s) => new RegExp(s)),
+      /^AGENTS\.md$/,
+      /^ARCHITECTURE\.md$/,
+      /^CONSTITUTION\.md$/,
+      /^CODING_STANDARDS\.md$/,
+      /^docs\/adr\//,
+    ],
+  };
+}
+
 // Paths whose changes always need a human, whatever their size.
-const SENSITIVE = [
-  /^\.github\//,
-  /^\.devcontainer\//,
-  /^scripts\//,
-  /^package(-lock)?\.json$/,
-  /^AGENTS\.md$/,
-  /^ARCHITECTURE\.md$/,
-  /^CONSTITUTION\.md$/,
-  /^CODING_STANDARDS\.md$/,
-  /^docs\/adr\//,
+const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
+
+// Files the factory needs before it builds anything. `when` gets the repo's
+// facts ({ frontend }) and says whether the item applies.
+const FOUNDATIONS = [
+  { name: "constitution", files: ["CONSTITUTION.md"], when: () => true },
+  { name: "agents", files: ["AGENTS.md"], when: () => true },
+  { name: "coding standards", files: ["CODING_STANDARDS.md"], when: () => true },
+  { name: "architecture", files: ["ARCHITECTURE.md"], when: () => true },
+  { name: "product & design", files: ["PRODUCT.md", "DESIGN.md"], when: ({ frontend }) => frontend },
 ];
+
+// Missing files of the foundations that apply. exists: path -> boolean.
+function missingFoundations(exists, { frontend }) {
+  return FOUNDATIONS.filter((f) => f.when({ frontend })).flatMap((f) => f.files.filter((file) => !exists(file)));
+}
 
 const SPEC_BRANCH_PREFIX = "factory/spec-";
 // Integration branch of a spec built locally with implement-spec (lane:local).
@@ -454,7 +481,6 @@ function projectValues(item) {
 // bug (or the missing feature) does not count. Types that need no new test
 // (docs, refactor, test, ci, build) skip the check; so do changes that touch
 // no source code.
-const TEST_FILE = /(^|\/)(tests?|__tests__|src\/test)\/|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.(java|kt|cs)$/;
 const NON_SOURCE = /^(\.github|\.devcontainer|docs|samples|scripts)\/|\.(md|txt|png|jpe?g|svg|gif)$|^(LICENSE|CODEOWNERS|\.gitignore)$/;
 const BITE_SKIP_TYPES = ["documentation", "refactor", "tests", "ci", "dependencies"];
 
@@ -747,6 +773,10 @@ const mentions = (owners) =>
     .join(" ");
 
 module.exports = {
+  stackRules,
+  STACK,
+  FOUNDATIONS,
+  missingFoundations,
   waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,
