@@ -53,8 +53,8 @@ ${{ github.event.inputs.retros }}
 
 Each entry is a **key**, the PRs that hit it, and a **mode**:
 
-- `propose` or `recurrence`: friction (`standard:<CODING_STANDARDS.md
-  heading>`, `acceptance:<top directory>`, `check:<workflow>`, `agent:retry`,
+- `propose` or `recurrence`: friction (`standard:<CODING_STANDARDS.md or
+  ARCHITECTURE.md heading>`, `acceptance:<top directory>`, `check:<workflow>`, `agent:retry`,
   `ticket:oversized`) repeated, with no fix yet or despite the fix merged in
   `fix`. `ticket:oversized` means the PR needed 2+ review fix rounds or the
   size gate held it: the ticket was likely too big for one agent session;

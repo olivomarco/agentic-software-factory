@@ -62,6 +62,7 @@ test("size, file count, sensitive paths, renames and hold make it high risk", ()
   const renamed = { ...file("evil.yml", 0), previous_filename: ".github/workflows/ci.yml" };
   assert.strictEqual(classifyRisk({ files: [renamed] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("scripts/bootstrap.sh", 1)] }).risk, "high");
+  assert.strictEqual(classifyRisk({ files: [file("ARCHITECTURE.md", 1)] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file(".devcontainer/devcontainer.json", 1)] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("a.js")], labels: ["hold"] }).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("a.js")], labels: ["needs-human"] }).risk, "high");

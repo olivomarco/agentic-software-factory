@@ -75,7 +75,8 @@ A pull request is **low risk** when all of these hold:
 
 - at most 300 changed lines and 12 files;
 - it touches none of `.github/`, `.devcontainer/`, `scripts/`,
-  `package.json` / `package-lock.json`, `AGENTS.md`, `CODING_STANDARDS.md`,
+  `package.json` / `package-lock.json`, `AGENTS.md`, `ARCHITECTURE.md`,
+  `CODING_STANDARDS.md`,
   `docs/adr/` (renames count on both sides);
 - it carries no `hold` or `needs-human` label;
 - its description does not declare a one-way door (`**Door:** one-way` in the

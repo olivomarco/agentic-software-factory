@@ -10,6 +10,7 @@ const SENSITIVE = [
   /^scripts\//,
   /^package(-lock)?\.json$/,
   /^AGENTS\.md$/,
+  /^ARCHITECTURE\.md$/,
   /^CODING_STANDARDS\.md$/,
   /^docs\/adr\//,
 ];

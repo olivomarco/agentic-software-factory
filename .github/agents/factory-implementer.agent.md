@@ -18,7 +18,8 @@ it does not replace the testing, review or evidence requirements below.
 Follow the `implement` skill (`.github/skills/implement/SKILL.md`) with these
 factory specifics:
 
-1. Read `AGENTS.md`, `CODING_STANDARDS.md` and the relevant code first. Read
+1. Read `AGENTS.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md` and the
+   relevant code first. Put new code where `ARCHITECTURE.md` says it goes. Read
    `GLOSSARY.md` and `docs/adr/` when they exist.
 2. If the issue is a sub-issue, read its parent: the parent's `## Spec`
    section is the agreed design. Stay inside your ticket; sibling tickets

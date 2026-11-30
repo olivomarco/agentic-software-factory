@@ -1,8 +1,8 @@
 # Copilot instructions
 
-Read `AGENTS.md` (commands and conventions) and `CODING_STANDARDS.md` before
-changing or reviewing code. When reviewing, cite violated rules by their
-`CODING_STANDARDS.md` heading.
+Read `AGENTS.md` (commands and conventions), `CODING_STANDARDS.md` and
+`ARCHITECTURE.md` before changing or reviewing code. When reviewing, cite
+violated rules by their `CODING_STANDARDS.md` or `ARCHITECTURE.md` heading.
 
 - Add or update a `*.test.js` next to every behavior change; `npm test` must pass.
 - The project is dependency-free; do not add packages.
