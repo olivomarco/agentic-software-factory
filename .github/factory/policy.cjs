@@ -106,6 +106,17 @@ function isLocalSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(LOCAL_SPEC_BRANCH_PREFIX);
 }
 
+// A pull request that brings the default branch into a spec branch: its
+// commits already passed the default branch's gate.
+function isMainSync(pr, defaultBranch) {
+  return pr.head?.ref === defaultBranch && pr.head.repo?.full_name === pr.base?.repo?.full_name && isSpecBranch(pr.base?.ref);
+}
+
+// Files the agents take their rules from, read from the pull request's own
+// checkout: a change to one of them on the base must reach open agent PRs.
+const AGENT_RULES_RE = /^(AGENTS\.md|CODING_STANDARDS\.md|CONSTITUTION\.md|ARCHITECTURE\.md|\.github\/(copilot-instructions\.md|instructions\/|agents\/|skills\/))/;
+const touchesAgentRules = (paths) => paths.some((p) => AGENT_RULES_RE.test(p));
+
 // Labels that always send a pull request to a human.
 const HOLD_LABELS = ["hold", "needs-human"];
 
@@ -841,6 +852,8 @@ module.exports = {
   ticketCriteria,
   ACCEPTANCE_MARKER_RE,
   isLocalSpecBranch,
+  isMainSync,
+  touchesAgentRules,
   specBranch,
   TICKETS_READY,
   ticketGate,
