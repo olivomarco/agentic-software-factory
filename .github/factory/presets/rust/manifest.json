@@ -1,7 +1,7 @@
 {
-  "testFile": "(^|/)tests/.+\\.rs$",
+  "testFile": "(^|/)tests/[^/]+\\.rs$",
   "test": "cargo test",
-  "testOne": "cargo test --test {file}",
+  "testOne": "bash scripts/cargo-test-one.sh {file}",
   "sensitive": [
     "^Cargo\\.(toml|lock)$",
     "^rust-toolchain(\\.toml)?$"
@@ -26,6 +26,7 @@
     ".devcontainer/devcontainer.json",
     ".github/instructions/rust.instructions.md",
     "CODING_STANDARDS.md",
+    "scripts/cargo-test-one.sh",
     "tests/architecture.rs"
   ]
 }
