@@ -47,9 +47,9 @@ fn declares_main_module(text: &str) -> bool {
             return false;
         }
         let rest = after_mod.trim_start();
-        rest.strip_prefix("main")
-            .and_then(|suffix| suffix.chars().next())
-            .is_none_or(|next| !is_identifier_char(next))
+        rest.strip_prefix("main").is_some_and(|suffix| {
+            suffix.chars().next().is_none_or(|next| !is_identifier_char(next))
+        })
     })
 }
 
@@ -151,6 +151,7 @@ fn tests_live_in_tests_dir_not_inline() {
 fn binary_reference_check_matches_complete_identifiers() {
     assert!(references_binary("mod main;"));
     assert!(references_binary("crate::main()"));
+    assert!(!references_binary("mod domain;"));
     assert!(!references_binary("mod maintenance;"));
     assert!(!references_binary("crate::maintenance::run()"));
     assert!(!references_binary("mod main_helper;"));
