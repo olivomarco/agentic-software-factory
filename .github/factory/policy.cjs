@@ -31,6 +31,18 @@ function stackRules(stack) {
 // Paths whose changes always need a human, whatever their size.
 const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
 
+// Sensitive paths that are text agents read, never code that runs: inside a
+// spec branch they can wait for the integration PR's human. Anything not
+// listed (workflows, factory scripts, extensions, scripts/, manifests,
+// CODEOWNERS, the constitution) still needs a human on the ticket.
+const DEFERRABLE = [
+  /^\.github\/(agents|instructions)\/[^/]+\.md$/,
+  /^\.github\/skills\/.+\.md$/,
+  /^\.github\/copilot-instructions\.md$/,
+  /^(AGENTS|ARCHITECTURE|CODING_STANDARDS|DESIGN|PRODUCT)\.md$/,
+  /^docs\/adr\/[^/]+\.md$/,
+];
+
 // Files the factory needs before it builds anything. `when` gets the repo's
 // facts ({ frontend }) and says whether the item applies.
 const FOUNDATIONS = [
@@ -101,6 +113,17 @@ function ticketGate(issueLabels, parent) {
   return null;
 }
 
+// The tickets of a spec that one cloud session builds together, in order
+// (null: one session per ticket). Only a fresh spec qualifies: 2 to `max`
+// open tickets, all ready for the agent and none started.
+// shortcut: issue-number order stands in for the blocked-by order plan writes; read the edges if plan ever numbers out of order.
+function specSession(tickets, max) {
+  if (!(max > 0) || tickets.length < 2 || tickets.length > max) return null;
+  const labels = (t) => (t.labels || []).map((l) => l.name || l);
+  if (tickets.some((t) => t.state !== "open" || !labels(t).includes("ready-for-agent") || labels(t).includes("status:in-progress"))) return null;
+  return tickets.map((t) => t.number).sort((a, b) => a - b);
+}
+
 function isSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(SPEC_BRANCH_PREFIX);
 }
@@ -142,7 +165,7 @@ function classifyRisk({ files, labels = [], door = null, limits = LIMITS }) {
   const outside = labels.includes(RETRO_LABEL) ? [...new Set(retroOutsideAutonomy(paths))] : [];
   if (outside.length) reasons.push(`retro change outside checks and docs/agents: ${outside.join(", ")}`);
   if (door === "one-way") reasons.push("author marked it a one-way door");
-  return { risk: reasons.length ? "high" : "low", reasons, lines, keys };
+  return { risk: reasons.length ? "high" : "low", reasons, lines, keys, sensitive };
 }
 
 // Issue numbers a PR body closes: "Fixes #12", "closes: #3", "Resolves owner/repo#4" (same repo only).
@@ -288,6 +311,7 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
       : ok;
   }
   if (s.failed) return { status: "failed", reason: "the agent's session ended with an error" };
+  if (/^\s*\[Blocked\]/i.test(pr.title || "")) return { status: "blocked", reason: "the agent stopped: the ticket conflicts with a rule (its pull request says which)" };
   // Draft or not: a session can die after marking the PR ready but before
   // its wrap-up (title and description).
   if (/^\s*\[WIP\]/i.test(pr.title || "") && s.finished && now - s.finished > limits.wipMs) {
@@ -297,10 +321,11 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
 }
 
 // What the dispatcher does about an unhealthy ticket: retry up to maxRetries
-// times, except when a human closed the PR or unassigned the agent.
+// times, except when a human closed the PR or unassigned the agent, or the
+// agent itself asked for one (a retry would hit the same conflict).
 function recoveryAction({ status }, { retries, maxRetries = 1 }) {
   if (status === "ok") return "none";
-  if (status === "closed" || status === "unassigned") return "handoff";
+  if (["closed", "unassigned", "blocked"].includes(status)) return "handoff";
   return retries < maxRetries ? "retry" : "handoff";
 }
 
@@ -330,13 +355,15 @@ function triageRetry({ labels, createdAt, triageLabelledAt = null, retries, now 
 }
 
 // Should triage's advice (`triage:agent`: start the agent; `triage:spec`: write
-// the spec) go ahead without a maintainer? Yes once it stood `hours` unvetoed
-// (`hold`, or the label removed). The caller checks who opened the issue, who
-// added the label and, for a spec, that nothing blocks it.
+// the spec) go ahead without a maintainer? `triage:agent` once it stood `hours`
+// unvetoed (`hold`, or the label removed); `triage:spec` at once, since a human
+// approves the spec before anything is built. 0 hours turns both off. The
+// caller checks who opened the issue, who added the label and, for a spec,
+// that nothing blocks it.
 function autoReady({ labels, labelledAt, now = Date.now(), hours = 3, label = "triage:agent" }) {
   if (!hours || !labelledAt || !labels.includes(label)) return false;
   if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress", "spec", "spec:approved", "lane:local"].includes(l))) return false;
-  return now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
+  return label === "triage:spec" || now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
 }
 
 const isCopilotReviewerLogin = (login) => /^copilot-pull-request-reviewer(\[bot\])?$/.test(login || "");
@@ -363,37 +390,55 @@ function parseFixRequest(body) {
   return m ? { sha: m[1], round: Number(m[2]) } : null;
 }
 
-// Review fix loop: once Copilot code review and the acceptance review have both
-// judged the current head, ask @copilot to address the blocking findings
-// (Copilot threads, [Acceptance] threads, new CodeQL alerts), at most maxRounds
-// times per PR, then hand the PR to a human. A request on this head that ended
-// (agent finished or the request went stale) without a new commit means
-// Copilot declined or failed: a human takes over. Advisory acceptance findings
-// (verdict `neutral`) get the first round only and never escalate.
-// acceptance: the `acceptance` check's conclusion on the head, or null.
+// Review fix loop: once the PR's reviews have judged the current head, ask
+// @copilot to address the blocking findings (Copilot threads, [Acceptance]
+// threads, new CodeQL alerts), at most maxRounds times per PR, then hand the PR
+// to a human. A request on this head that ended (agent finished or the request
+// went stale) without a new commit means Copilot declined or failed: a human
+// takes over. Advisory acceptance findings (verdict `neutral`) never start a round.
+// reviewedHead / acceptance: whether the reviews this PR gets are in (a ticket
+// PR into a spec branch passes true / "success": its only review is CodeQL).
 // failing: test checks that really failed, or a conflict with the base; they
 // need no review to be fixed (and a failing `test` never gets an acceptance review).
-function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
+// declined: threads the agent answered instead of fixing; they are not asked
+// again. A human judges the replies: the one who must approve the PR anyway
+// (humanGate), otherwise the PR goes to one.
+function fixLoopAction({ reviewedHead, acceptance, blocking, declined = 0, humanGate = false, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
   if (busy) return "none";
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
   if (failing > 0) return stuck;
   if (!reviewedHead || !acceptance) return "none";
   if (blocking > 0) return stuck;
-  return acceptance === "neutral" && rounds === 0 ? "request" : "none";
+  return declined > 0 && !humanGate ? "escalate" : "none";
 }
 
-// Whether the acceptance check lets the gate merge. An advisory verdict
-// (neutral) on an agent PR first gets the fix round fixLoopAction promises it,
-// so it passes only once the dispatcher has asked for one (fixRounds > 0).
-function acceptancePasses({ conclusion, mode, fixRounds }) {
-  if (conclusion === "success") return true;
-  return conclusion === "neutral" && (mode !== "ticket" || fixRounds > 0);
-}
+// Whether the acceptance check lets the gate merge: advisory findings (neutral) do not block.
+const acceptancePasses = (conclusion) => conclusion === "success" || conclusion === "neutral";
+
+// A ticket PR into a spec branch only gets the automated checks (tests,
+// tests-bite, CodeQL); Copilot code review and the acceptance review judge the
+// spec's integration PR once, instead of every ticket.
+const reviewDeferred = (headRef, baseRef) => /^copilot\//.test(headRef || "") && isSpecBranch(baseRef);
+
+// A ticket PR into a spec branch that is high risk only for its size, a
+// one-way door or agent-readable text (DEFERRABLE) merges there anyway: the
+// human who approves the integration PR judges it, once per feature. Code that
+// runs (workflows run from the spec branch on push, with secrets), a hold
+// label or a fork still need a human on the ticket.
+// sensitive: classifyRisk's sensitive paths.
+const riskDeferred = ({ risk, sensitive = [], headRef, baseRef, fork, labels = [] }) =>
+  risk === "high" &&
+  !fork &&
+  reviewDeferred(headRef, baseRef) &&
+  sensitive.every((p) => DEFERRABLE.some((re) => re.test(p))) &&
+  !labels.some((l) => HOLD_LABELS.includes(l));
 
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
-// an agent PR against its ticket, an integration or local-lane PR against the
-// whole spec. Everything else (humans', retro) has no acceptance check.
-function acceptanceMode(headRef) {
+// an agent PR into the default branch against its ticket, an integration or
+// local-lane PR against the whole spec. Everything else (humans', retro,
+// ticket PRs into a spec branch) has no acceptance check.
+function acceptanceMode(headRef, baseRef) {
+  if (reviewDeferred(headRef, baseRef)) return null;
   if (/^copilot\//.test(headRef || "")) return "ticket";
   if (isSpecBranch(headRef) || isLocalSpecBranch(headRef)) return "spec";
   return null;
@@ -850,6 +895,9 @@ module.exports = {
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  specSession,
+  reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,

@@ -10,6 +10,7 @@ const {
   closingRefs,
   isCopilotDone,
   ticketGate,
+  specSession,
   scorecard,
   scorecardTable,
   frictionKeys,
@@ -46,6 +47,8 @@ const {
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,
@@ -125,6 +128,7 @@ test("agent health: stuck, failed and closed work is noticed, slow work is not",
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done) }), "ok");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { draft: true, title: "[WIP] Wrap titles" }) }), "stalled", "gave up as WIP");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[WIP] Wrap titles" }) }), "stalled", "marked ready, wrap-up never ran");
+  assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[Blocked] Wrap titles" }) }), "blocked", "the ticket conflicts with a rule");
 });
 
 test("recovery retries once, but never overrides a human", () => {
@@ -133,6 +137,7 @@ test("recovery retries once, but never overrides a human", () => {
   assert.strictEqual(recoveryAction({ status: "stalled" }, { retries: 1 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "closed" }, { retries: 0 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "unassigned" }, { retries: 0 }), "handoff");
+  assert.strictEqual(recoveryAction({ status: "blocked" }, { retries: 0 }), "handoff", "a retry would hit the same conflict");
 });
 
 test("CI failures without a failing step count as infrastructure", () => {
@@ -192,6 +197,13 @@ test("the fix loop asks Copilot at most maxRounds times, then escalates", () => 
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
 });
 
+test("findings the agent declined with a reason are not asked again; a human judges them", () => {
+  const base = { reviewedHead: true, acceptance: "success", blocking: 0, declined: 2, busy: false, requestedForHead: true, rounds: 1 };
+  assert.strictEqual(fixLoopAction(base), "escalate", "nobody else would see the replies");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true }), "none", "the approver judges them");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true, blocking: 1, requestedForHead: false }), "request", "other findings still get a round");
+});
+
 test("a really failing test goes back to the agent without waiting for reviews", () => {
   const base = { reviewedHead: false, acceptance: null, blocking: 0, failing: 1, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction(base), "request");
@@ -209,37 +221,53 @@ test("triage:agent starts on its own once it stood unvetoed for the window", () 
   assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
 });
 
-test("triage:spec gets its spec written once it stood unvetoed, but only once", () => {
-  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T03:00:00Z"), hours: 3, label: "triage:spec" };
-  assert.strictEqual(autoReady(base), true);
-  assert.strictEqual(autoReady({ ...base, now: Date.parse("2026-01-01T02:59:00Z") }), false, "veto window still open");
+test("triage:spec gets its spec written at once, unless vetoed, and only once", () => {
+  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T00:05:00Z"), hours: 3, label: "triage:spec" };
+  assert.strictEqual(autoReady(base), true, "a human approves the spec, so no veto window");
+  assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
   assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "hold"] }), false, "vetoed");
   assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "spec"] }), false, "spec already written");
   assert.strictEqual(autoReady({ ...base, label: "triage:agent" }), false, "a spec issue is not a task");
 });
 
-test("the fix loop waits for both reviews and gives advisory findings one round", () => {
+test("the fix loop waits for both reviews and never runs on advisory findings", () => {
   const base = { reviewedHead: true, acceptance: "success", blocking: 1, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "request");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral", rounds: 1 }), "none", "advisory never escalates");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "none");
 });
 
-test("an advisory verdict lets an agent PR merge only after its fix round was asked for", () => {
-  assert.strictEqual(acceptancePasses({ conclusion: "success", mode: "ticket", fixRounds: 0 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 0 }), false, "the dispatcher has not asked yet");
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 1 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "spec", fixRounds: 0 }), true, "no agent to fix a spec PR");
-  assert.strictEqual(acceptancePasses({ conclusion: "failure", mode: "ticket", fixRounds: 2 }), false);
-  assert.strictEqual(acceptancePasses({ conclusion: undefined, mode: "spec", fixRounds: 0 }), false);
+test("an advisory acceptance verdict does not block the merge", () => {
+  assert.strictEqual(acceptancePasses("success"), true);
+  assert.strictEqual(acceptancePasses("neutral"), true);
+  assert.strictEqual(acceptancePasses("failure"), false);
+  assert.strictEqual(acceptancePasses(undefined), false);
 });
 
-test("acceptance reviews agent, integration and local-lane PRs only", () => {
-  assert.strictEqual(acceptanceMode("copilot/fix-12"), "ticket");
-  assert.strictEqual(acceptanceMode("factory/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("local/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("retro/drop-rule"), null);
-  assert.strictEqual(acceptanceMode("feat/cockpit"), null);
+test("ticket PRs into a spec branch leave the reviews to the integration PR", () => {
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "main"), "ticket");
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "factory/spec-7"), null);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "factory/spec-7"), true);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "main"), false);
+  assert.strictEqual(reviewDeferred("factory/spec-7", "main"), false);
+  assert.strictEqual(acceptanceMode("factory/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("local/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("retro/drop-rule", "main"), null);
+  assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
+});
+
+test("a large, one-way or agent-text ticket inside a spec waits for the integration PR's human, unless it changes code that runs", () => {
+  const base = { risk: "high", sensitive: [], headRef: "copilot/fix-1", baseRef: "factory/spec-3", fork: false, labels: [] };
+  assert.strictEqual(riskDeferred(base), true, "size or one-way door");
+  const text = [".github/skills/tdd/SKILL.md", ".github/skills/impeccable/reference/craft-floor.md", ".github/agents/factory-implementer.agent.md", "AGENTS.md", "docs/adr/0003-x.md"];
+  assert.strictEqual(riskDeferred({ ...base, sensitive: text }), true, "text agents read");
+  for (const runs of [".github/workflows/ci.yml", ".github/factory/dispatch.cjs", ".github/skills/x/scripts/run.sh", ".github/CODEOWNERS", "CONSTITUTION.md", "scripts/bootstrap.sh", "package.json", ".devcontainer/devcontainer.json", ".github/extensions/factory-cockpit/extension.mjs"]) {
+    assert.strictEqual(riskDeferred({ ...base, sensitive: [...text, runs] }), false, `${runs} needs a human on the ticket`);
+  }
+  assert.strictEqual(riskDeferred({ ...base, risk: "low" }), false);
+  assert.strictEqual(riskDeferred({ ...base, baseRef: "main" }), false, "no integration PR behind it");
+  assert.strictEqual(riskDeferred({ ...base, fork: true }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["hold"] }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["needs-human"] }), false);
 });
 
 test("acceptance is dispatched once per head, retried once, then handed to a human", () => {
@@ -637,4 +665,15 @@ test("deployment never joins the required Foundations", () => {
   assert.ok(!FOUNDATIONS.some((f) => /deploy/i.test(f.name)));
   assert.deepEqual(missingFoundations(() => true, { frontend: true }), []);
   assert.deepEqual(missingFoundations(() => false, { frontend: false }), ["CONSTITUTION.md", "AGENTS.md", "CODING_STANDARDS.md", "ARCHITECTURE.md"]);
+});
+
+test("a fresh small spec is built in one session; a started or large one is not", () => {
+  const t = (number, labels = ["ready-for-agent"], state = "open") => ({ number, state, labels: labels.map((name) => ({ name })) });
+  assert.deepStrictEqual(specSession([t(5), t(3), t(4)], 4), [3, 4, 5]);
+  assert.strictEqual(specSession([t(3)], 4), null, "one ticket is already one session");
+  assert.strictEqual(specSession([t(1), t(2), t(3)], 2), null, "too many");
+  assert.strictEqual(specSession([t(1), t(2)], 0), null, "0 always splits");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent", "status:in-progress"])], 4), null, "already started");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-human"])], 4), null, "a ticket for a human");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent"], "closed")], 4), null, "a ticket already done");
 });

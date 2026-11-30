@@ -21,7 +21,7 @@ flowchart LR
     plan --> ticket
     ticket --> agent[Cloud agent writes a PR]
     agent --> checks[Tests, reviews, risk gate]
-    checks -->|low risk| merged([Merged])
+    checks -->|low risk, or large inside a feature| merged([Merged])
     checks -->|high risk| you[You review]
     you --> merged
 ```
@@ -53,8 +53,8 @@ automatic.
 
 | You decide | When |
 |---|---|
-| What gets built | You approve each spec. Small requests you opened start on their own after 3 hours unless you add `hold`; their specs are written the same way once nothing blocks them. |
-| Risky changes | Pull requests that are large, touch the factory's own files or rules, or declare a hard-to-undo change wait for your approval. |
+| What gets built | You approve each spec. Small requests you opened start on their own after 3 hours unless you add `hold`; specs are written right after triage, once nothing blocks them. |
+| Risky changes | Pull requests that are large, touch the factory's own files or rules, or declare a hard-to-undo change wait for your approval. Inside a feature only changes to code that runs wait; you judge the rest on the integration pull request. |
 | Finished features | Each feature's integration pull request waits for your review. |
 | When to stop | `hold` stops a single merge; `scripts/factory-pause.sh on` stops everything. |
 
@@ -90,7 +90,8 @@ how to work here, and a change to any of them always waits for a person.
 ## Limits that keep cost in check
 
 - At most 10 tickets build at once, and at most 120 agent sessions start a day.
-- Each pull request gets at most two fix rounds before a person takes over.
+- Each pull request gets at most two fix rounds before a person takes over;
+  a ticket inside a feature gets one, and the reviews run once per feature.
 - A failed agent session is retried twice, then handed to a person.
 
 You can change all three in the repository variables.
