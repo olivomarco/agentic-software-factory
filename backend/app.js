@@ -50,7 +50,7 @@ function createApp() {
       const body = await readJson(req);
       const title = typeof body.title === "string" ? body.title.trim() : "";
       if (!title) return send(res, 400, { error: "title is required" });
-      const dueDate = body.dueDate ?? null;
+      const dueDate = typeof body.dueDate === "string" ? body.dueDate.trim() : body.dueDate ?? null;
       if (dueDate !== null && !validDueDate(dueDate)) {
         return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
       }
@@ -64,10 +64,11 @@ function createApp() {
 
     if (id && req.method === "PATCH") {
       const body = await readJson(req);
-      if (body.dueDate !== undefined && body.dueDate !== null && !validDueDate(body.dueDate)) {
+      const dueDate = typeof body.dueDate === "string" ? body.dueDate.trim() : body.dueDate;
+      if (dueDate !== undefined && dueDate !== null && !validDueDate(dueDate)) {
         return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
       }
-      if (body.dueDate !== undefined) todo.dueDate = body.dueDate;
+      if (dueDate !== undefined) todo.dueDate = dueDate;
       if (typeof body.done === "boolean") todo.done = body.done;
       return send(res, 200, todo);
     }

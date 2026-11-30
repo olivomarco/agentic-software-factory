@@ -58,18 +58,31 @@ test("due date is optional and defaults to null", async () => {
 });
 
 test("accepts a valid due date on create and patch, and can clear it", async () => {
-  const todo = await (await json("POST", "/api/todos", { title: "Dated", dueDate: "2026-01-31" })).json();
+  const created = await json("POST", "/api/todos", { title: "Dated", dueDate: " 2026-01-31 " });
+  assert.equal(created.status, 201);
+  const todo = await created.json();
   assert.equal(todo.dueDate, "2026-01-31");
-  const patched = await (await json("PATCH", `/api/todos/${todo.id}`, { dueDate: "2026-02-01" })).json();
+  const patched = await (await json("PATCH", `/api/todos/${todo.id}`, { dueDate: " 2026-02-01 " })).json();
   assert.equal(patched.dueDate, "2026-02-01");
+  const unchanged = await (await json("PATCH", `/api/todos/${todo.id}`, { done: true })).json();
+  assert.equal(unchanged.dueDate, "2026-02-01");
+  assert.equal(unchanged.done, true);
   const cleared = await (await json("PATCH", `/api/todos/${todo.id}`, { dueDate: null })).json();
   assert.equal(cleared.dueDate, null);
 });
 
 test("rejects invalid due dates with 400", async () => {
-  for (const dueDate of ["tomorrow", "2026-13-01", "2026-02-30", "2026-1-1", 20260101]) {
-    assert.equal((await json("POST", "/api/todos", { title: "Bad", dueDate })).status, 400);
+  const todo = await (await json("POST", "/api/todos", { title: "Ok", dueDate: "2026-01-31" })).json();
+  const original = await (await json("GET", "/api/todos")).json();
+  for (const dueDate of ["tomorrow", "2026-13-01", "2026-02-30", "2026-1-1", "   ", 20260101]) {
+    for (const [method, path, body] of [
+      ["POST", "/api/todos", { title: "Bad", dueDate }],
+      ["PATCH", `/api/todos/${todo.id}`, { done: true, dueDate }],
+    ]) {
+      const res = await json(method, path, body);
+      assert.equal(res.status, 400);
+      assert.equal(typeof (await res.json()).error, "string");
+      assert.deepEqual(await (await json("GET", "/api/todos")).json(), original);
+    }
   }
-  const todo = await (await json("POST", "/api/todos", { title: "Ok" })).json();
-  assert.equal((await json("PATCH", `/api/todos/${todo.id}`, { dueDate: "nope" })).status, 400);
 });

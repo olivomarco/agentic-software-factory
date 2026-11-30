@@ -20,11 +20,18 @@ h1 {
 
 #add-form {
   display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   gap: 0.5rem;
 }
 
+#add-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
 #new-title {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   padding: 0.5rem;
   border: 1px solid #8170a6;
