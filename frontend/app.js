@@ -40,8 +40,9 @@ async function refresh() {
       remove.addEventListener("click", async () => {
         await api(`/api/todos/${todo.id}`, { method: "DELETE" });
         await refresh();
-        const next = focusIndexAfterDelete(index, todos.length);
-        const target = next < 0 ? input : listEl.querySelectorAll("button")[next];
+        const buttons = listEl.querySelectorAll("button");
+        const next = focusIndexAfterDelete(index, buttons.length + 1);
+        const target = next < 0 ? input : buttons[next];
         target.focus();
       });
       li.append(checkbox, label, due, remove);

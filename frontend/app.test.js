@@ -4,24 +4,36 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, fetch = async () => ({ json: async () => [] })) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
-    elements[id] = {
+  const document = {
+    documentElement: { dataset: {} },
+    getElementById: (id) => elements[id],
+    createElement: (tagName) => element(tagName),
+  };
+  function element(tagName) {
+    return {
+      tagName,
+      children: [],
       listeners: {},
       attributes: {},
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      querySelectorAll(selector) {
+        return this.children.flatMap((child) =>
+          [ ...(child.tagName === selector ? [child] : []), ...child.querySelectorAll(selector) ]);
+      },
+      focus() { document.activeElement = this; },
     };
   }
-  const document = {
-    documentElement: { dataset: {} },
-    getElementById: (id) => elements[id],
-  };
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+    elements[id] = element(id);
+  }
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -36,6 +48,56 @@ function page(storage) {
   };
   return { document, elements, run, runHead };
 }
+
+test("deleting a todo focuses the appropriate control after refresh", async () => {
+  for (const [count, deleted, expected] of [[2, 0, 0], [3, 0, 0], [3, 1, 1], [3, 2, 1], [1, 0, -1]]) {
+    let todos = Array.from({ length: count }, (_, id) => ({
+      id, title: `Todo ${id}`, done: false,
+    }));
+    let releaseRefresh;
+    const refreshed = new Promise((resolve) => { releaseRefresh = resolve; });
+    const fetch = async (url, options) => {
+      if (options.method === "DELETE") {
+        todos = todos.filter((todo) => url !== `/api/todos/${todo.id}`);
+        return { status: 204 };
+      }
+      if (todos.length < count) await refreshed;
+      return { json: async () => todos };
+    };
+    const { document, elements, run, runHead } = page(() => ({}), fetch);
+    runHead();
+    run("app.js");
+    await new Promise(setImmediate);
+    const button = elements["todo-list"].querySelectorAll("button")[deleted];
+    button.focus();
+    const deleting = button.listeners.click();
+    await new Promise(setImmediate);
+    assert.equal(document.activeElement, button);
+    releaseRefresh();
+    await deleting;
+    const buttons = elements["todo-list"].querySelectorAll("button");
+    assert.equal(document.activeElement, expected < 0 ? elements["new-title"] : buttons[expected]);
+    if (expected >= 0) assert.notEqual(document.activeElement, button);
+  }
+});
+
+test("concurrent deletions focus the input when the refreshed list is empty", async () => {
+  let todos = [{ id: 1, title: "First" }, { id: 2, title: "Second" }];
+  const fetch = async (url, options) => {
+    if (options.method === "DELETE") {
+      todos = todos.filter((todo) => url !== `/api/todos/${todo.id}`);
+      return { status: 204 };
+    }
+    return { json: async () => todos };
+  };
+  const { document, elements, run, runHead } = page(() => ({}), fetch);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  const buttons = elements["todo-list"].querySelectorAll("button");
+  await Promise.all(buttons.map((button) => button.listeners.click()));
+  assert.equal(document.activeElement, elements["new-title"]);
+});
 
 test("blocked storage still allows startup, loading todos, and toggling", async () => {
   const { document, elements, run, runHead } = page(() => { throw new Error("denied"); });
