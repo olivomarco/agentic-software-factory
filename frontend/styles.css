@@ -30,6 +30,11 @@ h1 {
   gap: 0.25rem;
 }
 
+#add-form + label {
+  display: block;
+  margin-top: 1rem;
+}
+
 #new-title {
   flex: 1 1 8rem;
   min-width: 0;

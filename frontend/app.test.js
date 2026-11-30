@@ -4,16 +4,19 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, fetch = async () => ({ json: async () => [] })) {
+  const element = () => ({
+    listeners: {},
+    attributes: {},
+    children: [],
+    addEventListener(event, callback) { this.listeners[event] = callback; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+  });
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle", "shortcut-enabled"]) {
-    elements[id] = {
-      listeners: {},
-      attributes: {},
-      addEventListener(event, callback) { this.listeners[event] = callback; },
-      setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
-    };
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "new-due", "theme-toggle", "shortcut-enabled"]) {
+    elements[id] = element();
   }
   elements["shortcut-enabled"].checked = true;
   const document = {
@@ -21,10 +24,11 @@ function page(storage) {
     listeners: {},
     addEventListener(event, callback) { this.listeners[event] = callback; },
     getElementById: (id) => elements[id],
+    createElement: element,
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -126,4 +130,30 @@ test("slash respects controls, modifiers and the shortcut setting", () => {
   elements["shortcut-enabled"].checked = true;
   assert.equal(press({ tagName: "BODY" }), true);
   assert.equal(focused, 5);
+});
+
+test("shortcut remains available after adding and deleting a todo", async () => {
+  let todos = [];
+  const fetch = async (path, options = {}) => {
+    if (options.method === "POST") todos = [{ id: 1, title: JSON.parse(options.body).title, done: false }];
+    if (options.method === "DELETE") todos = [];
+    return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
+  };
+  const { document, elements, run } = page(() => ({}), fetch);
+  let focused = 0;
+  elements["new-title"].focus = () => focused++;
+  run("logic.js");
+  run("app.js");
+  await new Promise(setImmediate);
+  elements["new-title"].value = "A todo";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(elements["todo-list"].children.length, 1);
+  const press = () => document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() {} });
+  press();
+  await elements["todo-list"].children[0].children[3].listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(elements["todo-list"].children.length, 0);
+  press();
+  assert.equal(focused, 2);
 });
