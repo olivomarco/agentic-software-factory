@@ -840,17 +840,22 @@ function ticketIcon(t) {
   return "open";
 }
 
-// Where each feature of an epic stands, from its own spec.
+// Where each child of an epic stands: from its own spec, or from triage when it has none.
 const FEATURE = {
   shipped: ["shipped", "var(--purple)", "done"],
   building: ["building", "var(--warn)", "bot"],
   spec: ["spec to approve", "var(--accent)", "open"],
+  task: ["task", "var(--teal)", "open"],
   todo: ["not specced", "var(--gray)", "open"],
+  triage: ["to triage", "var(--muted)", "open"],
 };
 function featureStatus(f) {
   if (f.state === "closed") return "shipped";
   const spec = specByNumber(f.number);
-  return spec?.stage === "approved" ? "building" : spec?.stage === "spec" ? "spec" : "todo";
+  if (spec?.stage === "approved" || f.labels.includes("status:in-progress")) return "building";
+  if (spec?.stage === "spec") return "spec";
+  if (f.labels.includes("triage:agent") || f.labels.includes("ready-for-agent")) return "task";
+  return f.labels.includes("triage:spec") ? "todo" : "triage";
 }
 
 function epicRollup(s) {
@@ -866,7 +871,7 @@ function epicRollup(s) {
     ul.append(el("li", { class: f.state === "closed" ? "closed" : "" },
       icon(FEATURE[st][2]),
       el("a", { href: f.url, target: "_blank", rel: "noopener", title: f.title }, el("span", { class: "num", textContent: `#${f.number} ` }), f.title),
-      el("span", { class: "sub", textContent: st === "building" && spec.tickets.length ? `${done}/${spec.tickets.length} tickets` : FEATURE[st][0] })));
+      el("span", { class: "sub", textContent: st === "building" && spec?.tickets.length ? `${done}/${spec.tickets.length} tickets` : FEATURE[st][0] })));
   }
   return [
     el("div", { class: "progress" },
