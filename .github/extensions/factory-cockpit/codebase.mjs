@@ -20,6 +20,7 @@ export function repoHasCode(files) {
 }
 
 export function detectPreset(files, read = () => "") {
+  files = files.filter((f) => !FACTORY_LAYER.test(f));
   const matching = (re) => files.filter((f) => re.test(f));
   const springBoot = (f) => /spring(framework)?[-.]boot/i.test(read(f) || "");
   const preset = (() => {
@@ -28,19 +29,20 @@ export function detectPreset(files, read = () => "") {
     if (matching(/\.(csproj|sln)$/).length) return "dotnet";
     if (matching(/(?:^|\/)(pom\.xml|build\.gradle.*)$/).some(springBoot)) return "java-spring-boot";
     if (matching(/(?:^|\/)(pyproject\.toml|requirements.*\.txt|setup\.py)$/).length) return "python";
+    let node = false;
     for (const path of matching(/(?:^|\/)package\.json$/)) {
       const contents = read(path);
       let pkg;
       try {
         pkg = JSON.parse(contents);
       } catch {
-        return null;
+        continue;
       }
-      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null;
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) continue;
       if (files.includes(path.replace(/package\.json$/, "tsconfig.json"))) return "node-typescript";
-      if (!pkg.dependencies && !pkg.devDependencies) return "node";
+      if (!pkg.dependencies && !pkg.devDependencies) node = true;
     }
-    return null;
+    return node ? "node" : null;
   })();
   return { preset, shape: preset ? SHAPES[preset] : null };
 }

@@ -53,6 +53,36 @@ test("nested project markers are detected with their matching manifest", () => {
   })).preset, "java-spring-boot");
 });
 
+test("TypeScript takes precedence over Node regardless of manifest order", () => {
+  const list = ["package.json", "web/package.json", "web/tsconfig.json"];
+  const manifests = read({ "package.json": '{"private":true}', "web/package.json": '{"name":"web"}' });
+  for (const order of [list, [...list].reverse()]) {
+    assert.deepEqual(detectPreset(order, manifests), { preset: "node-typescript", shape: SHAPES["node-typescript"] });
+  }
+});
+
+test("invalid manifests do not hide other valid projects", () => {
+  for (const content of ["{", "null", "[]"]) {
+    const manifests = read({ "package.json": content, "web/package.json": '{"name":"web"}' });
+    for (const list of [
+      ["package.json", "web/package.json", "web/tsconfig.json"],
+      ["web/tsconfig.json", "web/package.json", "package.json"],
+    ]) {
+      assert.equal(detectPreset(list, manifests).preset, "node-typescript");
+    }
+    assert.equal(detectPreset(["package.json", "web/package.json"], manifests).preset, "node");
+  }
+});
+
+test("factory-layer markers do not determine the application preset", () => {
+  for (const dir of [".github", ".devcontainer", "scripts", "docs"]) {
+    assert.equal(detectPreset([`${dir}/Cargo.toml`, "package.json"], read({ "package.json": "{}" })).preset, "node");
+    assert.deepEqual(detectPreset([`${dir}/package.json`, `${dir}/tsconfig.json`], read({
+      [`${dir}/package.json`]: "{}",
+    })), { preset: null, shape: null });
+  }
+});
+
 test("invalid package manifests return none and read failures surface", () => {
   for (const content of ["{", "null", "[]", '"package"', "42", "true"]) {
     assert.deepEqual(detectPreset(["package.json"], read({ "package.json": content })), { preset: null, shape: null });
