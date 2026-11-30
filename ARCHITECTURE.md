@@ -9,17 +9,6 @@ The rules apply to new and changed code. Existing code that does not match is
 known drift: it moves only through its own ticket.
 `backend/architecture.test.js` checks the rules a script can check.
 
-## Code map
-
-| Path | Role |
-| --- | --- |
-| `backend/server.js` | Entry point: reads configuration (`PORT`) and starts the server. |
-| `backend/app.js` | `createApp()`: HTTP server, static files, `/api/todos` routing, validation and the in-memory store. |
-| `frontend/index.html` | The single page; loads `logic.js` then `app.js`. |
-| `frontend/logic.js` | Pure functions over todo data, shared by the browser and Node tests. |
-| `frontend/app.js` | Wires the DOM to the API. |
-| `frontend/styles.css` | All styling. |
-
 ## Layers
 
 Dependencies point one way, left to right:
@@ -34,8 +23,6 @@ Rules:
   frontend files only as static assets.
 - `frontend/logic.js` is pure: no `document`, `window`, `fetch` or other
   browser globals, so Node tests can load it.
-- Only `backend/server.js` reads `process.env` or other configuration;
-  `createApp()` takes what it needs as arguments.
 - `createApp()` returns a server without listening, and each call has its
   own state, so tests can run isolated instances.
 
@@ -61,15 +48,34 @@ The only boundary between frontend and backend.
 
 ## Invariants
 
-- Zero runtime and dev dependencies: Node 22 standard library only, loaded
-  with `require("node:…")`. Backend code requires only `node:` modules and
-  relative paths.
-- No build step: the browser runs the files in `frontend/` as written,
-  as classic scripts (no bundler, no ES module imports between them).
+- Backend code requires only `node:` modules and relative paths.
+- The browser runs the files in `frontend/` as written, as classic scripts:
+  no bundler and no ES module imports between them.
 - The server serves a fixed allow-list of static files (`STATIC_FILES`),
   never a path taken from the request.
-- `npm start` runs the app with no setup beyond `node`, and `npm test` runs
-  every test with no network or external service.
+- `npm test` runs every test with no network or external service.
+
+## Runtime and deployment
+
+There is no deployment target yet. Today the app runs locally, in a
+Codespace and in CI, so code assumes no cloud, container or host.
+
+- One Node process. State lives in that process, so the app runs as a single
+  instance: no replicas, no load balancing, data lost on restart.
+- Configuration comes only from environment variables, read in
+  `backend/server.js` (`PORT` today); `createApp()` takes what it needs as
+  arguments. A new setting gets a working default so `npm start` needs no
+  setup.
+- Choosing a deployment target (container image, Azure, AWS, …) or running
+  more than one instance needs an ADR; this section then records the result.
+
+## Cross-cutting concerns
+
+- Errors: route handlers return `{ error }` with a fixed message the client
+  can show. Unexpected errors map to a generic message; the detail goes to
+  the server log. Drift: the catch-all in `createApp()` echoes `err.message`.
+- Logging: plain lines on stdout (events) and stderr (errors), so any host
+  can collect them. Today only `server.js` logs, at startup.
 
 ## Where new things go
 
@@ -82,7 +88,7 @@ The only boundary between frontend and backend.
   the default for tests. The storage choice needs an ADR.
 - New page behaviour: DOM wiring in `frontend/app.js`, the logic behind it in
   `frontend/logic.js` with a test.
-- New static file: add it to `STATIC_FILES` and the code map.
+- New static file: add it to `STATIC_FILES` and load it from `index.html`.
 
 ## When to write an ADR
 
@@ -91,4 +97,5 @@ Write one in `docs/adr/` when a change:
 - adds a dependency, a build step or a new runtime;
 - changes the HTTP API contract in a non-additive way;
 - adds persistence, a new process or an external service;
+- picks a deployment target or a second instance;
 - adds a top-level folder or moves code between `backend/` and `frontend/`.

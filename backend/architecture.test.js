@@ -22,7 +22,7 @@ test("Layers: logic.js is pure", () => {
   assert.doesNotMatch(read("frontend/logic.js"), /\b(document|window|fetch)\b/);
 });
 
-test("Layers: only server.js reads process.env", () => {
+test("Runtime and deployment: only server.js reads process.env", () => {
   for (const file of [...sources("backend"), ...sources("frontend")]) {
     if (file === "backend/server.js") continue;
     assert.doesNotMatch(read(file), /process\.env/, file);
@@ -37,7 +37,7 @@ test("Invariants: backend requires only node: modules and relative paths", () =>
   }
 });
 
-test("Invariants: zero dependencies", () => {
+test("Dependencies: zero dependencies", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.deepStrictEqual(pkg.dependencies ?? {}, {});
   assert.deepStrictEqual(pkg.devDependencies ?? {}, {});
