@@ -1,6 +1,7 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const { createStore } = require("./store");
 
 const FRONTEND_DIR = path.join(__dirname, "..", "frontend");
 const STATIC_FILES = {
@@ -16,9 +17,7 @@ function validDueDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function createApp() {
-  const todos = [];
-  let nextId = 1;
+function createApp(store = createStore()) {
 
   function send(res, status, body) {
     res.writeHead(status, { "Content-Type": "application/json" });
@@ -44,7 +43,7 @@ function createApp() {
     if (!match) return send(res, 404, { error: "Not found" });
     const id = match[1] ? Number(match[1]) : null;
 
-    if (!id && req.method === "GET") return send(res, 200, todos);
+    if (!id && req.method === "GET") return send(res, 200, store.list());
 
     if (!id && req.method === "POST") {
       const body = await readJson(req);
@@ -54,12 +53,10 @@ function createApp() {
       if (dueDate !== null && !validDueDate(dueDate)) {
         return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
       }
-      const todo = { id: nextId++, title, done: false, dueDate };
-      todos.push(todo);
-      return send(res, 201, todo);
+      return send(res, 201, store.create({ title, done: false, dueDate }));
     }
 
-    const todo = todos.find((t) => t.id === id);
+    const todo = store.get(id);
     if (id && !todo) return send(res, 404, { error: "Todo not found" });
 
     if (id && req.method === "PATCH") {
@@ -68,13 +65,14 @@ function createApp() {
       if (dueDate !== undefined && dueDate !== null && !validDueDate(dueDate)) {
         return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
       }
-      if (dueDate !== undefined) todo.dueDate = dueDate;
-      if (typeof body.done === "boolean") todo.done = body.done;
-      return send(res, 200, todo);
+      const changes = {};
+      if (dueDate !== undefined) changes.dueDate = dueDate;
+      if (typeof body.done === "boolean") changes.done = body.done;
+      return send(res, 200, store.update(id, changes));
     }
 
     if (id && req.method === "DELETE") {
-      todos.splice(todos.indexOf(todo), 1);
+      store.remove(id);
       res.writeHead(204);
       return res.end();
     }
