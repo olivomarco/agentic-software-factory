@@ -57,8 +57,8 @@ Codespace and in CI, so code assumes no cloud, container or host.
   `backend/server.js` (`PORT` today); `createApp()` takes what it needs as
   arguments. A new setting gets a working default so `npm start` needs no
   setup.
-- Once an ADR picks a deployment target (container image, Azure, AWS, …),
-  this section records it.
+- The deployment decision is recorded in
+  [docs/adr/0001-no-deployment-target-yet.md](docs/adr/0001-no-deployment-target-yet.md).
 
 ## Cross-cutting concerns
 
