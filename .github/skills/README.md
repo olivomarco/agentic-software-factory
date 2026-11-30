@@ -18,8 +18,8 @@ not exceptions to the factory's testing, review or PR evidence requirements.
 `impeccable` is copied unchanged from
 [pbakaus/impeccable](https://github.com/pbakaus/impeccable) at commit
 `89dd7ea1627fa5a68fc528212293fa9e46ee8972` (skill 4.12.0), Apache 2.0 licence
-(see `LICENSE-impeccable`), without its `.github/hooks/impeccable.json` edit
-hook. Its launcher downloads a checksum-verified engine binary on first run,
+(see `LICENSE-impeccable`). Its edit hook (`.github/hooks/impeccable.json`) is
+vendored and does nothing without the engine. Its launcher downloads a checksum-verified engine binary on first run,
 which a locked-down cloud agent may not reach; the skill then falls back to
 reading `PRODUCT.md` and `DESIGN.md` directly.
 
@@ -51,7 +51,7 @@ a fixed professional, direct voice instead of asking for one and saving it to
 | `codebase-design` | `tdd` and `improve-codebase-architecture`: deep modules, seams, the deletion test |
 | `retro` | the `retro` workflow on friction that repeats across merged agent PRs, and the weekly `retro-prune` workflow (both open `retro` PRs); `/retro` in a local session after a hard run |
 | `humanize-content` | any agent writing prose (docs, PR bodies, issue comments, UI copy), loaded through its description |
-| `impeccable` | UI work in `frontend/`: named explicitly (`/impeccable shape`, `audit`, `polish`, ...); not loaded automatically |
+| `impeccable` | Loaded on tickets touching `frontend/`, refine and fix commands only (`polish`, `harden`, `clarify`, `adapt`, `onboard`); other commands only when named explicitly (`/impeccable shape`, `audit`, ...) |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
 | `map-codebase` | the cockpit's Foundations panel, Map codebase item |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |

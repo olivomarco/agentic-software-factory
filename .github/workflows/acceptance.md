@@ -149,7 +149,30 @@ states; bad or unusual input; what survives a reload; wording and glossary
 terms; keyboard and screen-reader access; anything that used to work and now
 does not. Report only what a user would notice.
 
-## 4. Report
+## 4. Audit the design (only when the PR touches `frontend/`)
+
+Check `git diff --name-only refs/remotes/pr/base...refs/remotes/pr/head`. If no
+path starts with `frontend/`, skip this section: add no audit section anywhere.
+
+Otherwise audit the frontend changes with impeccable `audit`
+(`.github/skills/impeccable/reference/audit.md`) against `PRODUCT.md`,
+`DESIGN.md` and the craft floor
+(`.github/skills/impeccable/reference/craft-floor.md`). If the impeccable
+engine is unavailable (it cannot run in this read-only review), audit by
+reading `DESIGN.md` and the diff instead. A missing engine is never a failure:
+do not fail, stop or report it as a finding.
+
+Also flag, as blocking, a PR whose diff or description shows the implementer
+ran `bolder`, `overdrive`, `delight`, `redesign` or `shape`, or ignored the
+craft floor. Only `polish`, `harden`, `clarify`, `adapt` and `onboard` are
+allowed.
+
+Report design findings in the outputs of section 5: blocking ones as
+`[Acceptance]` line comments, the rest under **Possible**. Add an
+`## Audit` section to the review body and the verdict summary with the
+findings, or "no design findings".
+
+## 5. Report
 
 Previous `[Acceptance]` threads on this PR are yours. Judge each against the
 new head: one the head does not fix is still a blocking finding, so keep it in
