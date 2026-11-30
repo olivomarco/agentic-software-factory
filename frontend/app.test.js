@@ -17,10 +17,17 @@ function page(storage, fetch = async () => ({ json: async () => [] })) {
       children: [],
       listeners: {},
       attributes: {},
+      dataset: {},
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
       append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
+      contains(target) { return this === target || this.children.some((child) => child.contains(target)); },
+      replaceChildren(...children) {
+        if (this.children.some((child) => child.contains(document.activeElement))) {
+          document.activeElement = document.body;
+        }
+        this.children = children;
+      },
       querySelectorAll(selector) {
         return this.children.flatMap((child) =>
           [ ...(child.tagName === selector ? [child] : []), ...child.querySelectorAll(selector) ]);
@@ -28,7 +35,9 @@ function page(storage, fetch = async () => ({ json: async () => [] })) {
       focus() { document.activeElement = this; },
     };
   }
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+  document.body = element("body");
+  document.activeElement = document.body;
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle", "delete-status"]) {
     elements[id] = element(id);
   }
   const context = vm.createContext({
@@ -79,6 +88,76 @@ test("deleting a todo focuses the appropriate control after refresh", async () =
     assert.equal(document.activeElement, expected < 0 ? elements["new-title"] : buttons[expected]);
     if (expected >= 0) assert.notEqual(document.activeElement, button);
   }
+});
+
+test("deletion preserves focus moved during a delayed request or refresh", async () => {
+  for (const [phase, control] of [["DELETE", "new-title"], ["refresh", "theme-toggle"], ["refresh", "checkbox"], ["DELETE", "button"]]) {
+    let todos = [{ id: 1, title: "First" }, { id: 2, title: "Second" }];
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const fetch = async (url, options) => {
+      if (options.method === "DELETE") {
+        if (phase === "DELETE") await pending;
+        todos = todos.filter((todo) => url !== `/api/todos/${todo.id}`);
+        return { status: 204 };
+      }
+      if (phase === "refresh" && todos.length === 1) await pending;
+      return { json: async () => todos };
+    };
+    const { document, elements, run, runHead } = page(() => ({}), fetch);
+    runHead();
+    run("app.js");
+    await new Promise(setImmediate);
+    const list = elements["todo-list"];
+    const button = list.querySelectorAll("button")[0];
+    button.focus();
+    const deleting = button.listeners.click();
+    await new Promise(setImmediate);
+    const selected = control === "checkbox" ? list.children[1].children[0]
+      : control === "button" ? list.children[1].children[3] : elements[control];
+    selected.focus();
+    release();
+    await deleting;
+    const expected = control === "checkbox" ? list.children[0].children[0]
+      : control === "button" ? list.children[0].children[3] : selected;
+    assert.equal(document.activeElement, expected, `${phase}: ${control}`);
+  }
+});
+
+test("successful deletions update a live status", async () => {
+  const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="delete-status"[^>]*role="status"/);
+  let todos = [{ id: 1, title: "First" }, { id: 2, title: "Second" }];
+  const fetch = async (url, options) => {
+    if (options.method === "DELETE") {
+      todos = todos.filter((todo) => url !== `/api/todos/${todo.id}`);
+      return { status: 204 };
+    }
+    return { json: async () => todos };
+  };
+  const { elements, run, runHead } = page(() => ({}), fetch);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  await elements["todo-list"].querySelectorAll("button")[0].listeners.click();
+  assert.equal(elements["delete-status"].textContent, "Todo deleted.");
+  const deleting = elements["todo-list"].querySelectorAll("button")[0].listeners.click();
+  assert.equal(elements["delete-status"].textContent, "");
+  await deleting;
+  assert.equal(elements["delete-status"].textContent, "Todo deleted.");
+});
+
+test("a failed deletion is not announced as successful", async () => {
+  const fetch = async (url, options) => options.method === "DELETE"
+    ? { status: 404, json: async () => ({ error: "Not found" }) }
+    : { json: async () => [{ id: 1, title: "First" }] };
+  const { elements, run, runHead } = page(() => ({}), fetch);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  await elements["todo-list"].querySelectorAll("button")[0].listeners.click();
+  assert.equal(elements["delete-status"].textContent, "");
+  assert.equal(elements["todo-list"].querySelectorAll("button").length, 1);
 });
 
 test("concurrent deletions focus the input when the refreshed list is empty", async () => {

@@ -1,5 +1,6 @@
 const listEl = document.getElementById("todo-list");
 const summaryEl = document.getElementById("summary");
+const deleteStatus = document.getElementById("delete-status");
 const form = document.getElementById("add-form");
 const dueInput = document.getElementById("new-due");
 const input = document.getElementById("new-title");
@@ -12,12 +13,16 @@ async function api(path, options) {
   return res.status === 204 ? null : res.json();
 }
 
-async function refresh() {
+async function refresh(deletion) {
   const todos = await api("/api/todos");
   const today = new Date().toLocaleDateString("en-CA");
+  const active = document.activeElement;
+  const focusedRow = deletion && [...listEl.children].find((row) => row.contains(active));
+  const focusedIndex = focusedRow && [...focusedRow.children].indexOf(active);
   listEl.replaceChildren(
     ...todos.map((todo, index) => {
       const li = document.createElement("li");
+      li.dataset.todoId = String(todo.id);
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = todo.done;
@@ -38,18 +43,30 @@ async function refresh() {
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
-        await api(`/api/todos/${todo.id}`, { method: "DELETE" });
-        await refresh();
-        const buttons = listEl.querySelectorAll("button");
-        const next = focusIndexAfterDelete(index, buttons.length + 1);
-        const target = next < 0 ? input : buttons[next];
-        target.focus();
+        deleteStatus.textContent = "";
+        const result = await api(`/api/todos/${todo.id}`, { method: "DELETE" });
+        if (result !== null) return;
+        await refresh({ remove, index });
+        deleteStatus.textContent = "Todo deleted.";
       });
       li.append(checkbox, label, due, remove);
       return li;
     }),
   );
   summaryEl.textContent = summaryText(todos);
+  if (!deletion) return;
+  if (focusedRow && active !== deletion.remove) {
+    const row = [...listEl.children].find((child) => child.dataset.todoId === focusedRow.dataset.todoId);
+    if (row && row.children[focusedIndex]) {
+      row.children[focusedIndex].focus();
+      return;
+    }
+  } else if (active !== deletion.remove && active !== document.body) {
+    return;
+  }
+  const buttons = listEl.querySelectorAll("button");
+  const next = focusIndexAfterDelete(deletion.index, buttons.length + 1);
+  (next < 0 ? input : buttons[next]).focus();
 }
 
 form.addEventListener("submit", async (event) => {
