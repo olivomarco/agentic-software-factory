@@ -1,15 +1,15 @@
 // Tests-bite check (tests-bite.yml): the tests a pull request adds or changes
 // must fail on the base branch and pass on the pull request. Runs each changed
-// test file with TEST_CMD (default `node --test`) twice: on the checked-out
+// test file with `testOne` from stack.json twice: on the checked-out
 // head, then in a worktree of the merge base with only those test files copied
 // in. Rules live in policy.cjs (biteMode, biteVerdict).
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { biteMode, biteVerdict } = require("./policy.cjs");
+const { biteMode, biteVerdict, STACK } = require("./policy.cjs");
 
-const { BASE_SHA, HEAD_REF = "", PR_TITLE = "", TEST_CMD = "node --test", GITHUB_STEP_SUMMARY } = process.env;
+const { BASE_SHA, HEAD_REF = "", PR_TITLE = "", GITHUB_STEP_SUMMARY } = process.env;
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const summary = (text) => {
   console.log(text);
@@ -17,8 +17,8 @@ const summary = (text) => {
 };
 
 function run(cwd, file) {
-  const [cmd, ...args] = TEST_CMD.split(/\s+/);
-  const r = spawnSync(cmd, [...args, file], { cwd, encoding: "utf8", timeout: 10 * 60 * 1000 });
+  const [cmd, ...args] = STACK.testOne.split(/\s+/).map((a) => a.replace("{file}", file));
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: 10 * 60 * 1000 });
   const out = `${r.stdout || ""}${r.stderr || ""}`;
   console.log(`::group::${path.basename(cwd)} ${file} (exit ${r.status})\n${out}\n::endgroup::`);
   return r.status === null ? 1 : r.status;

@@ -1,0 +1,244 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const dispatch = require("./dispatch.cjs");
+
+// A fake GitHub client: every REST call succeeds with empty data unless the
+// scenario says otherwise, and the writes are recorded.
+const SHA = "a".repeat(40);
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [] }) {
+  const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
+  const writes = [];
+  const data = {
+    "repos.get": { default_branch: "main" },
+    "users.getAuthenticated": { login: "factory" },
+    "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
+    "repos.getContent": (a) => {
+      if (missing.includes(a.path)) throw Object.assign(new Error("nf"), { status: 404 });
+      return {};
+    },
+    "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
+    "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
+    "repos.compareCommits": compare,
+    "pulls.list": syncPrs,
+    "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
+  };
+  const lists = {
+    "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
+    "issues.listForRepo": tickets,
+    "issues.listEvents": ["ready-for-agent", "tickets:ready"].map((name) => ({ event: "labeled", label: { name }, actor: { login: "github-actions[bot]" } })),
+    "issues.listComments": (a) => tickets.find((t) => t.number === a.issue_number)?.comments || [],
+    "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
+    "pulls.listReviews": reviews,
+    "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
+  };
+  const rest = new Proxy({}, {
+    get: (_, ns) => new Proxy({}, {
+      get: (_, fn) => {
+        const key = `${ns}.${fn}`;
+        const f = async (a) => {
+          if (/^(create|add|update)/.test(fn)) writes.push({ key, ...a });
+          const d = data[key];
+          return { data: typeof d === "function" ? d(a) : d ?? [] };
+        };
+        f.key = key;
+        return f;
+      },
+    }),
+  });
+  const github = {
+    rest,
+    paginate: async (f, a) => (typeof f === "string" ? (f.endsWith("/sub_issues") ? subIssues : []) : typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
+    request: async (route, a) => {
+      if (route.endsWith("/parent") && parents[a.issue_number]) return { data: parents[a.issue_number] };
+      if (!route.startsWith("POST")) throw Object.assign(new Error("no parent"), { status: 404 });
+      writes.push({ key: route, ...a });
+      return { data: {} };
+    },
+    graphql: async () => ({ repository: { pullRequest: { reviewThreads: { nodes: threads } } }, search: { nodes: [] } }),
+  };
+  const failed = [];
+  const core = { info() {}, warning() {}, setFailed: (m) => failed.push(m) };
+  if (off) process.env.FACTORY_FOUNDATIONS = "off";
+  try {
+    await dispatch({ github, context: { repo: { owner: "o", repo: "r" }, serverUrl: "s", runId: 1 }, core });
+  } finally {
+    delete process.env.FACTORY_FOUNDATIONS;
+  }
+  assert.deepStrictEqual(failed, []);
+  return writes;
+}
+
+const copilotReviewed = [{ user: { type: "Bot", login: "copilot-pull-request-reviewer[bot]" }, commit_id: SHA }];
+
+test("the acceptance review starts once CI passes on the head", async () => {
+  assert.deepStrictEqual(await sweep({}), [], "no green test check yet");
+  const writes = await sweep({ checks: { test: "success" } });
+  assert.deepStrictEqual(writes.find((w) => w.key === "actions.createWorkflowDispatch").inputs, { pr: "7", sha: SHA, mode: "ticket" });
+  assert.match(writes.find((w) => w.key === "issues.createComment").body, /<!-- factory:acceptance sha=a{40} -->/);
+});
+
+test("one fix round covers acceptance findings and new CodeQL alerts", async () => {
+  const thread = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Acceptance] missing", author: { login: "github-actions" } }] } };
+  const [ask] = await sweep({ checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed, threads: [thread] });
+  assert.match(ask.body, /^@copilot/);
+  assert.match(ask.body, /1 blocking finding\(s\) of the \[acceptance review\]/);
+  assert.match(ask.body, /CodeQL `js\/xss`/);
+});
+
+test("a finding the agent declined is not asked again, and a human judges the reply", async () => {
+  const declined = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Standards] x", author: { login: "copilot-pull-request-reviewer" } }] }, last: { nodes: [{ author: { login: "Copilot" } }] } };
+  const run = (labels) => sweep({ checks: { test: "success", acceptance: "success" }, reviews: copilotReviewed, threads: [declined], labels, baseAlerts: [{ number: 9 }] });
+  const low = await run([]);
+  assert.ok(!low.some((w) => /^@copilot/.test(w.body || "")), "no second fix round");
+  assert.match(low.find((w) => w.key === "issues.createComment").body, /Copilot declined 1 finding/);
+  const high = await run(["risk:high"]);
+  assert.ok(!high.some((w) => w.key === "issues.addLabels"), "its approver sees the reply; no needs-human");
+});
+
+test("a test that fails in a step goes back to the agent without waiting for reviews", async () => {
+  const [ask] = await sweep({ checks: { test: "failure" }, failedStep: true });
+  assert.match(ask.body, /^@copilot/);
+  assert.match(ask.body, /the `test` check fails/);
+  assert.deepStrictEqual(await sweep({ checks: { test: "failure" } }), [], "a lost runner is the risk gate's to re-run");
+});
+
+test("a conflict with the base goes back to the agent without waiting for reviews", async () => {
+  const [ask] = await sweep({ mergeable: "dirty" });
+  assert.match(ask.body, /^@copilot/);
+  assert.match(ask.body, /conflicts with `main`: merge `main` into it/);
+});
+
+test("the fix loop waits for Copilot code review of the head", async () => {
+  assert.deepStrictEqual(await sweep({ checks: { test: "success", acceptance: "failure" } }), []);
+});
+
+test("a ticket PR into a spec branch skips the reviews and gets one round for new CodeQL alerts", async () => {
+  const spec = { base: "factory/spec-3" };
+  assert.deepStrictEqual(await sweep({ ...spec, checks: { test: "success" } }), [], "no acceptance review, CodeQL not in yet");
+  const [ask, ...rest] = await sweep({ ...spec, checks: { test: "success", analyze: "success" } });
+  assert.deepStrictEqual(rest, []);
+  assert.match(ask.body, /^@copilot Please address/);
+  assert.match(ask.body, /CodeQL `js\/xss`/);
+  assert.match(ask.body, /round 1 of 1/);
+  assert.deepStrictEqual(await sweep({ ...spec, checks: { test: "success", analyze: "success" }, baseAlerts: [{ number: 9 }] }), [], "the spec branch already has that alert");
+});
+
+test("an integration PR's findings go to @copilot as a fix PR into the spec branch", async () => {
+  const integration = { head: "factory/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed };
+  const [ask] = await sweep(integration);
+  assert.match(ask.body, /^@copilot Open a pull request into `factory\/spec-3`/);
+  assert.match(ask.body, /blocking finding\(s\) of the \[acceptance review\]/);
+  const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "factory/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const fix = { number: 8, draft: false, title: "fix", labels: [], head: { ref: "copilot/fix", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "factory/spec-3" } };
+  assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
+});
+
+test("the integration PR lists the high-risk tickets merged into the spec branch", async () => {
+  const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
+  const merged = (number, labels) => ({ number, title: `t${number}`, merged_at: "2026-11-30T10:00:00Z", labels: labels.map((name) => ({ name })) });
+  const writes = await sweep({
+    tickets: [spec],
+    subIssues: [{ number: 4, title: "t4", state: "closed" }],
+    openPrs: (a) => (a.state === "closed" ? [merged(10, ["risk:high"]), merged(11, ["risk:low"])] : []),
+  });
+  const body = writes.find((w) => w.key === "pulls.create" && w.base === "main").body;
+  assert.match(body, /High-risk pull requests[^\n]*\n\n- #10 t10\n/);
+  assert.doesNotMatch(body, /#11/);
+});
+
+test("a ticket starts on its spec branch only once the branch has the default branch's factory files", async () => {
+  const spec = { number: 3, title: "Spec", state: "open", labels: ["spec", "spec:approved", "tickets:ready"].map((name) => ({ name })), comments: [] };
+  const ticket = { number: 4, state: "open", labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const run = (files, { ready = true, syncOpen = false } = {}) =>
+    sweep({
+      tickets: [spec, ready ? ticket : { ...ticket, labels: [] }],
+      subIssues: [ticket],
+      parents: { 4: spec },
+      openPrs: [],
+      syncPrs: syncOpen ? [{ number: 9 }] : [],
+      compare: { ahead_by: 2, files: files.map((filename) => ({ filename })) },
+    });
+  const synced = (w) => w.some((x) => x.key === "pulls.create" && x.head === "main" && x.base === "factory/spec-3");
+  const assigned = (w) => w.some((x) => x.key.endsWith("/assignees") && x.issue_number === 4);
+  const app = await run(["backend/app.js"]);
+  assert.ok(!synced(app) && assigned(app), "app code waits for the integration PR");
+  const rules = await run(["backend/app.js", ".github/skills/tdd/SKILL.md"]);
+  assert.ok(synced(rules) && !assigned(rules), "the ticket waits for the rules it reads");
+  const pending = await run([".github/skills/tdd/SKILL.md"], { syncOpen: true });
+  assert.ok(!synced(pending) && !assigned(pending), "one sync PR at a time");
+  assert.ok(!synced(await run([".github/workflows/ci.yml"], { ready: false })), "no ticket starting, no sync");
+});
+
+test("a spec whose tickets are closed but whose branch has nothing to integrate is flagged once", async () => {
+  const spec = (comments) => ({ number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments });
+  const run = (comments) => sweep({ tickets: [spec(comments)], subIssues: [{ number: 4, state: "closed" }], openPrs: [], compare: { ahead_by: 0, files: [] } });
+  const [flag, ...rest] = await run([]);
+  assert.deepStrictEqual(rest, []);
+  assert.match(flag.body, /factory:empty-spec[\s\S]*nothing to integrate/);
+  assert.deepStrictEqual(await run([{ body: "<!-- factory:empty-spec -->" }]), []);
+});
+
+test("a ticket whose agent pull request the gate merged into main closes instead of retrying", async () => {
+  // A merge with the workflow token does not fire GitHub's closing keywords (#1, #72).
+  const merged = { number: 72, state: "closed", merged_at: "2026-11-30T10:30:29Z", body: "Fixes #1", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const timeline = [
+    { event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-30T08:19:50Z" },
+    { event: "cross-referenced", source: { issue: { number: 72, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-30T08:20:00Z" },
+  ];
+  const ticket = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline };
+  const writes = await sweep({ tickets: [ticket], ticketPrs: [merged] });
+  assert.ok(!writes.some((w) => w.key.endsWith("/assignees")), "no second agent session");
+  assert.ok(writes.some((w) => w.key === "issues.update" && w.issue_number === 1 && w.state === "closed"), "the ticket closes");
+});
+
+test("a ticket whose pull request waits on a human frees its agent slot", async () => {
+  const waiting = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline: [{ event: "assigned", assignee: { login: "Copilot" }, created_at: new Date().toISOString() }] };
+  const next = { number: 2, labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const pr = (labels) => ({ number: 7, body: "Fixes #1", labels: labels.map((name) => ({ name })), head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } });
+  process.env.MAX_ACTIVE = "1";
+  try {
+    const assigned = async (labels) => (await sweep({ tickets: [waiting, next], openPrs: [pr(labels)] })).some((w) => w.key.endsWith("/assignees") && w.issue_number === 2);
+    assert.ok(await assigned(["risk:high"]), "a high-risk PR waits on a human");
+    assert.ok(!(await assigned([])), "a PR in automated review still holds the slot");
+  } finally {
+    delete process.env.MAX_ACTIVE;
+  }
+});
+
+test("foundations: a missing required file blocks assignment and the notice posts once", async () => {
+  const next = { number: 2, labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const run = async (missing, { off = false, noticed = false } = {}) => {
+    return sweep({ tickets: [noticed ? { ...next, comments: [{ body: "<!-- factory:foundations -->" }] } : next], openPrs: [], missing, off });
+  };
+  const assigned = (w) => w.some((x) => x.key.endsWith("/assignees"));
+  const w = await run(["CONSTITUTION.md"]);
+  assert.ok(!assigned(w), "no assignment");
+  assert.strictEqual(w.filter((x) => x.key === "issues.createComment" && /factory:foundations/.test(x.body)).length, 1);
+  assert.ok(!(await run(["CONSTITUTION.md"], { noticed: true })).some((x) => x.key === "issues.createComment"), "notice only once");
+  assert.ok(assigned(await run([])), "all present");
+  assert.ok(assigned(await run(["CONSTITUTION.md"], { off: true })), "FACTORY_FOUNDATIONS=off");
+  assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md"])) === false, "frontend exists, so product & design are required");
+  assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md", "frontend"])), "no frontend, not required");
+});
+
+test("a fresh small spec is built in one session: the first ticket's agent builds them all", async () => {
+  const spec = (...names) => ({ number: 10, labels: ["spec", "spec:approved", "tickets:ready", ...names].map((name) => ({ name })) });
+  const t1 = { number: 1, state: "open", labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const t2 = { ...t1, number: 2, issue_dependencies_summary: { blocked_by: 1 } };
+  const start = (parent) => sweep({ tickets: [t1, t2], openPrs: [], subIssues: [t1, t2], parents: { 1: parent, 2: parent } });
+  const writes = await start(spec());
+  const assign = writes.find((w) => w.key.endsWith("/assignees") && w.issue_number === 1);
+  assert.match(assign.agent_assignment.custom_instructions, /#1, #2[\s\S]*"Fixes #1", "Fixes #2"/);
+  assert.ok(writes.some((w) => w.key === "issues.addLabels" && w.issue_number === 10 && w.labels.includes("lane:session")));
+  assert.ok(!(await start(spec("lane:session"))).some((w) => w.key.endsWith("/assignees")), "a running session holds the other tickets");
+
+  const tl = [
+    { event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-30T08:19:50Z" },
+    { event: "cross-referenced", source: { issue: { number: 72, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-30T08:20:00Z" },
+  ];
+  const merged = { number: 72, state: "closed", merged_at: "2026-11-30T10:30:29Z", body: "Fixes #1\nFixes #2", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "factory/spec-10" } };
+  const lead = { ...t1, labels: [{ name: "status:in-progress" }], timeline: tl };
+  const done = await sweep({ tickets: [lead, t2], ticketPrs: [merged], subIssues: [lead, t2], parents: { 1: spec("lane:session"), 2: spec("lane:session") }, openPrs: [] });
+  const closed = done.filter((w) => w.key === "issues.update" && w.state === "closed").map((w) => w.issue_number);
+  assert.deepStrictEqual(closed.sort(), [1, 2], "the merge closes every ticket the PR lists");
+});

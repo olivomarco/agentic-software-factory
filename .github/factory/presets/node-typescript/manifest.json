@@ -1,0 +1,32 @@
+{
+  "testFile": "(^|/)(tests?|__tests__|src/test)/|\\.(test|spec)\\.[cm]?[jt]sx?$",
+  "test": "npx tsc --noEmit && npm test",
+  "testOne": "node --experimental-strip-types --test {file}",
+  "sensitive": [
+    "^package(-lock)?\\.json$",
+    "^tsconfig(\\..+)?\\.json$"
+  ],
+  "start": "npm start",
+  "setupAction": "actions/setup-node@v4",
+  "install": "npm install",
+  "codeqlLanguages": [
+    "javascript-typescript",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/typescript-node:22",
+  "architecture": {
+    "name": "Layered Node app compiled by tsc, dev dependencies only",
+    "layers": "backend: server → app → store; frontend: app → logic; compiled by tsc; runtime dependencies none, dev dependencies allowed"
+  },
+  "invariantsTest": "backend/architecture.test.js",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/backend.instructions.md",
+    ".github/instructions/frontend.instructions.md",
+    "CODING_STANDARDS.md",
+    "backend/architecture.test.js"
+  ]
+}

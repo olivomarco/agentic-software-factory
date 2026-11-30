@@ -20,11 +20,18 @@ h1 {
 
 #add-form {
   display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   gap: 0.5rem;
 }
 
+#add-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
 #new-title {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   padding: 0.5rem;
   border: 1px solid #8170a6;
@@ -61,7 +68,25 @@ button {
   accent-color: #6540d6;
 }
 
+#new-due {
+  padding: 0.5rem;
+  border: 1px solid #8170a6;
+  border-radius: 6px;
+  font: inherit;
+}
+
+li .due {
+  flex: none;
+  font-size: 0.85rem;
+}
+
+.overdue .due {
+  color: #b00020;
+  font-weight: 600;
+}
+
 button:focus-visible,
+#new-due:focus-visible,
 #new-title:focus-visible,
 #todo-list input[type="checkbox"]:focus-visible {
   outline: 2px solid #4d2bb6;
@@ -89,4 +114,58 @@ li span {
 .done {
   text-decoration: line-through;
   color: #6b627a;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+#theme-toggle {
+  background: #6540d6;
+}
+
+#theme-toggle:hover {
+  background: #4d2bb6;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] body {
+  color: #f1ebff;
+  background: #120c20;
+}
+
+:root[data-theme="dark"] main {
+  background: #1e1633;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] h1 {
+  color: #cfbfff;
+}
+
+:root[data-theme="dark"] #new-title {
+  color: #f1ebff;
+  background: #120c20;
+  border-color: #a595cc;
+}
+
+:root[data-theme="dark"] .done {
+  color: #b8aecb;
+}
+
+:root[data-theme="dark"] .overdue .due {
+  color: #ff9aab;
+}
+
+:root[data-theme="dark"] button:focus-visible,
+:root[data-theme="dark"] #new-due:focus-visible,
+:root[data-theme="dark"] #new-title:focus-visible,
+:root[data-theme="dark"] #todo-list input[type="checkbox"]:focus-visible {
+  outline-color: #cfbfff;
 }

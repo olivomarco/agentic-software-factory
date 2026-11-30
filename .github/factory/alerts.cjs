@@ -5,15 +5,20 @@
 //     and mobile), once per time the label is added;
 //   - a factory workflow fails on the default branch: one open
 //     "[factory] <name> is failing" issue, closed when it next succeeds;
+//   - an agentic workflow's latest run skipped a safe output (gh-aw ends
+//     green anyway): one open "[factory] <name> skipped safe outputs" issue,
+//     closed when its latest run applies them all;
 //   - the daily agent session cap holds work back: one open
 //     "[factory] Agent session cap reached" issue, closed when there is room.
 // FACTORY_ALERT_WEBHOOK (optional secret) also gets each alert as
 // {"text": ...}: a Slack incoming webhook, or a Teams workflow that posts it.
-const { ATTENTION_LABELS, alertMarker, alertDue, mentions } = require("./policy.cjs");
+const { ATTENTION_LABELS, alertMarker, alertDue, mentions, skippedSafeOutputs } = require("./policy.cjs");
 const { agentSessionsLastDay } = require("./sessions.cjs");
 
 const BOT = "github-actions[bot]";
-const WATCHED = ["Dispatch", "Risk gate", "Project sync", "Evidence publish"];
+const WATCHED = ["Dispatch", "Risk gate", "Project sync", "Evidence publish", "Acceptance review"];
+// gh-aw workflows, by name.
+const AGENTIC = ["Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"];
 const CAP_TITLE = "[factory] Agent session cap reached";
 const HINTS = {
   "agent:failed": "The cloud agent could not finish this ticket, even after a retry. Take it over, or use **Retry** in the factory cockpit.",
@@ -62,10 +67,13 @@ module.exports = async ({ github, context, core }) => {
     }
   }
 
-  // 1. A factory workflow failing (or recovering) on the default branch.
-  const run = context.payload.workflow_run;
-  if (run && WATCHED.includes(run.name) && run.head_branch === repoInfo.default_branch && !/^pull_request/.test(run.event)) {
-    if (["failure", "success"].includes(run.conclusion)) {
+  // 1. A factory workflow failing (or recovering) on the default branch. Swept
+  // from each watched workflow's latest finished run, not read from the
+  // triggering event: the concurrency group drops queued runs, events included.
+  const { data: recent } = await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, branch: repoInfo.default_branch, status: "completed", per_page: 100 });
+  for (const name of WATCHED) {
+    const run = recent.workflow_runs.find((r) => r.name === name && !/^pull_request/.test(r.event) && ["failure", "success"].includes(r.conclusion));
+    if (run) {
       await condition(
         `[factory] ${run.name} is failing`,
         run.conclusion === "failure",
@@ -73,6 +81,26 @@ module.exports = async ({ github, context, core }) => {
         `**${run.name}** succeeded again ([run #${run.run_number}](${run.html_url})).`,
       );
     }
+  }
+
+  // 1b. Safe outputs gh-aw skipped in an agentic workflow's latest run.
+  // shortcut: reads only the latest finished run per workflow, so a skip
+  // followed by a clean run before this sweep goes unreported; scan more runs if that bites.
+  for (const name of AGENTIC) {
+    const run = recent.workflow_runs.find((r) => r.name === name && r.conclusion === "success");
+    if (!run) continue;
+    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: run.id, per_page: 100 });
+    const job = jobs.find((j) => j.name === "safe_outputs");
+    const annotations = job
+      ? await github.paginate("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", { owner, repo, check_run_id: job.id, per_page: 100 })
+      : [];
+    const skipped = skippedSafeOutputs(annotations);
+    await condition(
+      `[factory] ${name} skipped safe outputs`,
+      skipped.length > 0,
+      `The **${name}** workflow ended green, but gh-aw did not apply ${skipped.length} of its outputs: [run #${run.run_number}](${run.html_url}). The agent believes they happened. Usually a token lacks access or the workflow's \`safe-outputs\` config is wrong.\n\n${[...new Set(skipped)].slice(0, 5).map((m) => `- ${m.slice(0, 300)}`).join("\n")}\n\nThis issue closes itself when the workflow's latest run applies all its outputs.`,
+      `**${name}** applied all its outputs again ([run #${run.run_number}](${run.html_url})).`,
+    );
   }
 
   // 2. The daily cap on agent sessions.

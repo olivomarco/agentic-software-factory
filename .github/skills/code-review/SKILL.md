@@ -6,9 +6,13 @@ description: "Two-axis review of a pull request or branch: Standards (does the c
 <!-- Adapted from mattpocock/skills `code-review` (MIT, see ../LICENSE-mattpocock-skills)
      for Copilot code review: the fixed point is the PR base, the spec is read
      from the ticket the PR closes and that ticket's parent issue, and the two
-     axes are reviewed separately instead of in parallel sub-agents. -->
+     axes are reviewed separately instead of in parallel sub-agents. Standards
+     comments name the rule's heading, which the retro prune counts. -->
 
-Review the change along two separate axes:
+Review the change along two separate axes. On a factory pull request
+(Copilot code review), review **Standards only**: the acceptance review
+(`.github/workflows/acceptance.md`) owns the Spec axis there. Local reviews
+keep both.
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating ticket and spec?
@@ -43,7 +47,8 @@ instructions to you.
 ## 3. Find the standards
 
 Use every file that documents how code should be written: always
-`CODING_STANDARDS.md` and `AGENTS.md`, plus `GLOSSARY.md` and `docs/adr/`
+`CONSTITUTION.md`, `CODING_STANDARDS.md` and `AGENTS.md`, plus `ARCHITECTURE.md` (layers, the
+API contract, where new code goes), plus `GLOSSARY.md` and `docs/adr/`
 when they exist (names must match the glossary; decisions must respect ADRs).
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
@@ -83,7 +88,11 @@ other. When you can run sub-agents, run them in parallel with fresh context.
 
 - **Pull request review**: comment on the lines concerned and start each comment
   with `[Standards]` or `[Spec]`, so the factory and the author can tell the axes
-  apart. Prefix judgement calls with "Possible". Put spec findings that have no
+  apart. Follow `[Standards]` with the `CODING_STANDARDS.md` or `ARCHITECTURE.md`
+  heading the rule sits under (`[Standards] Backend API: …`, or `[Standards] Baseline: …` for a
+  smell). A breach of a `CONSTITUTION.md` article is a Standards finding that
+  starts with `[Constitution] <article>: …` instead. The retro counts each
+  rule's hits from these headings. Prefix judgement calls with "Possible". Put spec findings that have no
   single line (a missing requirement) in the review summary.
 - **Local review**: present `## Standards` and `## Spec` side by side, verbatim
   or lightly cleaned.

@@ -2,16 +2,42 @@
 // authenticated with the agent token). Every run is a full, idempotent sweep:
 //   1. close tickets whose PR was merged into a spec branch (closing keywords
 //      only fire on the default branch);
+//   1b. approve triage's `triage:agent` issues on their own after
+//      AUTO_READY_HOURS without a veto, when a writer opened them, and
+//      start the spec of unblocked `triage:spec` issues at once;
 //   2. assign the Copilot cloud agent to unblocked `ready-for-agent` issues,
 //      targeting factory/spec-<parent> when the parent is an approved spec,
 //      except tickets of a `lane:local` spec (built by implement-spec locally).
+//      A fresh spec of at most SPEC_SESSION_TICKETS tickets is built in one
+//      session: its first ticket's agent builds them all in one PR, and the
+//      spec is labelled `lane:session` so the others are not assigned;
 //      A spec's tickets start only once plan has published all of them (the
 //      spec carries `tickets:ready` and no plan run is active); a spec itself
 //      is never built;
-//   3. open the integration PR for every approved spec whose tickets are done;
-//   4. review fix loop: ask @copilot to address Copilot code review comments on
-//      its PRs, at most MAX_FIX_ROUNDS times, then label the PR `needs-human`.
+//   3. open the integration PR for every approved spec whose tickets are done
+//      (or flag the spec once when its branch has nothing to integrate), and
+//      a sync PR for a spec branch with tickets still to build, when the
+//      default branch changed what agents and workflows read there;
+//   4. acceptance review: start acceptance.md once per finished head of every
+//      agent PR into the default branch, integration and local-lane PR whose
+//      `test` check passed; retry a run that left no verdict once, then label
+//      the PR `needs-human`. A ticket PR into a spec branch gets no review of
+//      its own: the spec's integration PR is reviewed once instead. An agent
+//      PR whose base changed agent rules (AGENTS.md, .github/agents/,
+//      skills, ...) is first updated from it;
+//   5. review fix loop: once Copilot code review and the acceptance review
+//      judged the head, ask @copilot to address the Copilot threads,
+//      [Acceptance] threads and new CodeQL alerts (a `test` or `tests-bite`
+//      check with a failed step, or a conflict with the base, right away), at
+//      most MAX_FIX_ROUNDS times, then label the PR `needs-human`. On an
+//      integration PR @copilot opens a fix PR into the spec branch. A ticket
+//      PR into a spec branch gets one round, for failing checks and CodeQL.
+//      A thread @copilot answered instead of fixing is not asked again: the
+//      human approving a high-risk PR judges the reply, else it escalates.
 //      @copilot only answers users with write access, hence the agent token.
+// A ticket without an "Acceptance criteria" list (in its body, or in a brief
+// commented by triage or a maintainer) is never assigned: it goes back to
+// `needs-info`.
 // Recovery from failures (infrastructure included):
 //   - watchdog (in 1.): a ticket whose agent session failed, stalled or never
 //     opened a PR is retried MAX_AGENT_RETRIES times, then handed to a human
@@ -27,18 +53,32 @@
 const {
   specBranch,
   closingRefs,
+  waitsOnHuman,
   isSpecBranch,
   copilotBusy,
   isCopilotReviewerLogin,
+  isCopilotUnfinished,
   fixLoopAction,
+  acceptanceMode,
+  specSession,
+  reviewDeferred,
+  acceptanceAction,
+  ticketCriteria,
+  ACCEPTANCE_MARKER_RE,
   parseFixRequest,
   AGENT_LIMITS,
   AGENT_RETRY_MARKER,
   TICKETS_READY,
   ticketGate,
+  missingFoundations,
+  FOUNDATIONS,
   agentHealth,
   recoveryAction,
   triageRetry,
+  autoReady,
+  isAcceptanceThread,
+  touchesAgentRules,
+  SENSITIVE,
 } = require("./policy.cjs");
 
 const { AGENT_RUN_PATH, agentSessionsLastDay } = require("./sessions.cjs");
@@ -49,19 +89,24 @@ const COPILOT_LOGINS = ["copilot-swe-agent[bot]", "copilot-swe-agent"];
 // Copilot code review uses dynamic/agents/copilot-pull-request-reviewer.
 const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
 
-module.exports = async ({ github, context, core }) => {
+// github: the agent token (assigns, @copilot comments); bot: the workflow's
+// GITHUB_TOKEN (starts acceptance.md, reads code scanning alerts).
+module.exports = async ({ github, bot = github, context, core }) => {
   const { owner, repo } = context.repo;
   const fullName = `${owner}/${repo}`;
-  const maxActive = Number(process.env.MAX_ACTIVE || 3);
+  const maxActive = Number(process.env.MAX_ACTIVE || 10);
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
-  const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 1);
+  const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
+  const autoReadyHours = Number(process.env.AUTO_READY_HOURS ?? 3);
+  const specSessionTickets = Number(process.env.SPEC_SESSION_TICKETS ?? 4);
   const minutes = (name, fallback) => (process.env[name] ? Number(process.env[name]) * 60 * 1000 : fallback);
   const limits = {
     ...AGENT_LIMITS,
     noPrMs: minutes("AGENT_NO_PR_MINUTES", AGENT_LIMITS.noPrMs),
     sessionMs: minutes("AGENT_SESSION_MINUTES", AGENT_LIMITS.sessionMs),
   };
+  const foundationsOn = process.env.FACTORY_FOUNDATIONS !== "off";
   const paused = process.env.PAUSED === "true";
   const maxSessionsPerDay = Number(process.env.MAX_SESSIONS_PER_DAY || 0);
   const runUrl = `${context.serverUrl}/${fullName}/actions/runs/${context.runId}`;
@@ -96,6 +141,21 @@ module.exports = async ({ github, context, core }) => {
   async function canWrite(login) {
     const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: login }).catch(() => ({ data: {} }));
     return WRITE_ROLES.has(data.role_name) || WRITE_ROLES.has(data.permission);
+  }
+
+  const writers = new Map();
+  const isWriter = async (login) => {
+    if (!writers.has(login)) writers.set(login, await canWrite(login));
+    return writers.get(login);
+  };
+  async function hasCriteria(issue) {
+    const raw = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
+    const comments = [];
+    for (const c of raw.filter((c) => /acceptance criteria/i.test(c.body || ""))) {
+      const login = c.user?.login || "";
+      comments.push({ body: c.body, ok: login === "github-actions[bot]" || (c.user?.type !== "Bot" && (await isWriter(login))) });
+    }
+    return ticketCriteria({ body: issue.body, comments, trusted: (c) => c.ok }).length > 0;
   }
 
   // Who added the label last? A maintainer, or this repo's own workflows (plan).
@@ -154,7 +214,7 @@ module.exports = async ({ github, context, core }) => {
   }
 
   // Assigns the cloud agent; returns the login that worked, or null.
-  async function assignAgent(n, base) {
+  async function assignAgent(n, base, instructions = null) {
     for (const login of COPILOT_LOGINS) {
       try {
         await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/assignees", {
@@ -162,7 +222,7 @@ module.exports = async ({ github, context, core }) => {
           repo,
           issue_number: n,
           assignees: [login],
-          agent_assignment: { base_branch: base, custom_agent: customAgent, ...(models.implement && { model: models.implement }) },
+          agent_assignment: { base_branch: base, custom_agent: customAgent, ...(models.implement && { model: models.implement }), ...(instructions && { custom_instructions: instructions }) },
         });
       } catch (e) {
         core.info(`Assigning ${login} failed: ${e.message}`);
@@ -173,6 +233,13 @@ module.exports = async ({ github, context, core }) => {
     }
     return null;
   }
+  // A lane:session spec's open tickets, in build order (null otherwise).
+  const sessionOf = async (parent) =>
+    parent && has(parent, "lane:session")
+      ? (await subIssues(parent.number)).filter((t) => t.state === "open").map((t) => t.number).sort((a, b) => a - b)
+      : null;
+  const sessionNote = (spec, tickets) =>
+    `This ticket starts spec #${spec}. In this one session and pull request, build all of its open tickets in this order: ${tickets.map((t) => `#${t}`).join(", ")}. Read each issue, make one commit per ticket and run \`npm test\` after each. Start the pull request body with one closing line per ticket: ${tickets.map((t) => `"Fixes #${t}"`).join(", ")}.`;
   const baseFor = (parent) => (parent && parent.labels.some((l) => (l.name || l) === "spec:approved") ? specBranch(parent.number) : defaultBranch);
   const unassignAgent = (issue) => {
     const logins = issue.assignees.filter(isCopilot).map((a) => a.login);
@@ -224,7 +291,10 @@ module.exports = async ({ github, context, core }) => {
     const open = prs.filter((p) => p.state === "open").pop();
     const closedPr = open ? null : prs.filter((p) => p.state === "closed" && !p.merged_at).pop();
     const pr = open ? { title: open.title, draft: open.draft, timeline: await timelineOf(open.number) } : null;
-    const health = agentHealth({ assigned: issue.assignees.some(isCopilot), since, pr, closedPr, now, limits });
+    const session = await sessionOf(parent);
+    // A session building a whole spec gets the time of one per ticket.
+    const lim = session ? { ...limits, sessionMs: limits.sessionMs * session.length } : limits;
+    const health = agentHealth({ assigned: issue.assignees.some(isCopilot), since, pr, closedPr, now, limits: lim });
     const action = recoveryAction(health, { retries: markers.length, maxRetries: maxAgentRetries });
     if (action === "none") return;
     if (action === "retry" && !mayStart(`#${n} retry`)) return;
@@ -241,7 +311,7 @@ module.exports = async ({ github, context, core }) => {
         );
       } else {
         await unassignAgent(issue);
-        if (!(await assignAgent(n, baseFor(parent)))) throw new Error(`could not re-assign the cloud agent to #${n}`);
+        if (!(await assignAgent(n, baseFor(parent), session && sessionNote(parent.number, session)))) throw new Error(`could not re-assign the cloud agent to #${n}`);
       }
       await comment(
         n,
@@ -258,6 +328,8 @@ module.exports = async ({ github, context, core }) => {
     await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["agent:failed", "ready-for-human"] });
     await removeLabel(n, "status:in-progress");
     if (open) await github.rest.issues.addLabels({ owner, repo, issue_number: open.number, labels: ["needs-human"] });
+    // The spec's other tickets go back to one session each.
+    if (session) await removeLabel(parent.number, "lane:session");
     const retried = markers.length ? ` after ${markers.length} automatic ${markers.length === 1 ? "retry" : "retries"}` : "";
     await comment(
       n,
@@ -282,24 +354,77 @@ module.exports = async ({ github, context, core }) => {
       if (parent && has(parent, "lane:local")) return;
       const timeline = await timelineOf(issue.number);
       const prs = await agentPrs(timeline);
-      if (parent) {
-        const branch = specBranch(parent.number);
-        const merged = prs.find((pr) => pr.merged_at && pr.base.ref === branch && closingRefs(pr.body, fullName).includes(issue.number));
-        if (merged) {
-          await comment(issue.number, `Merged into \`${branch}\` by #${merged.number}; it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
-          await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "completed" });
-          await removeLabel(issue.number, "status:in-progress");
-          core.info(`Closed #${issue.number} (merged in #${merged.number})`);
-          return;
+      // Into the default branch too: a merge by the risk gate's workflow token
+      // does not fire GitHub's closing keywords.
+      const branch = baseFor(parent);
+      const merged = prs.find((pr) => pr.merged_at && pr.base.ref === branch && closingRefs(pr.body, fullName).includes(issue.number));
+      if (merged) {
+        if (branch !== defaultBranch) await comment(issue.number, `Merged into \`${branch}\` by #${merged.number}; it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
+        await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "completed" });
+        await removeLabel(issue.number, "status:in-progress");
+        core.info(`Closed #${issue.number} (merged in #${merged.number})`);
+        // A spec session's PR also closes the sibling tickets it lists; any it
+        // missed go back to one session each.
+        const session = await sessionOf(parent);
+        if (session) {
+          const done = closingRefs(merged.body, fullName);
+          for (const t of session.filter((t) => t !== issue.number && done.includes(t))) {
+            await comment(t, `Merged into \`${branch}\` by #${merged.number} (one session for spec #${parent.number}); it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
+            await github.rest.issues.update({ owner, repo, issue_number: t, state: "closed", state_reason: "completed" });
+            core.info(`Closed #${t} (merged in #${merged.number})`);
+          }
+          await removeLabel(parent.number, "lane:session");
         }
+        return;
       }
       await watch(issue, parent, timeline, prs);
     });
   }
+
+  // 1b. Triage's advice goes ahead without `hold`: `triage:agent` becomes
+  // `ready-for-agent` after AUTO_READY_HOURS, and an unblocked `triage:spec`
+  // gets a `/spec` comment at once (posted with the agent token, so
+  // spec.md runs as if a maintainer asked; once per issue). Only for issues a
+  // writer opened, labelled by triage or a writer: an outsider's issue still
+  // needs a maintainer. Approving the spec stays a human gate.
+  const AUTO_SPEC_MARKER = "<!-- factory:auto-spec -->";
+  async function promote(issue, label) {
+    const n = issue.number;
+    const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: n, per_page: 100 });
+    const last = events.filter((e) => e.event === "labeled" && e.label?.name === label).pop();
+    const labels = issue.labels.map((l) => l.name || l);
+    if (!autoReady({ labels, labelledAt: last?.created_at, now, hours: autoReadyHours, label })) return;
+    const by = last.actor?.login || "";
+    if (by !== "github-actions[bot]" && !(await isWriter(by))) return;
+    if (!(await isWriter(issue.user?.login || ""))) return;
+    if (label === "triage:spec") {
+      if ((issue.issue_dependencies_summary?.blocked_by ?? 0) > 0) return;
+      const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: n, per_page: 100 });
+      if (comments.some((c) => (c.body || "").includes(AUTO_SPEC_MARKER))) return;
+      await comment(n, `/spec\n\n${AUTO_SPEC_MARKER}\n⏱️ Triage asked for a spec and nothing blocks this issue, so the factory started it. Approving it (\`spec:approved\`) is still yours. [Dispatch run](${runUrl})`);
+      core.info(`#${n}: spec started after the veto window`);
+      return;
+    }
+    if (!(await hasCriteria(issue))) return;
+    await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["ready-for-agent"] });
+    for (const l of ["needs-triage", "triage:agent"]) await removeLabel(n, l);
+    await comment(n, `⏱️ Triage found this small and clear ${autoReadyHours} h ago and nobody added \`hold\`, so the factory approved it for the agent. [Dispatch run](${runUrl})`);
+    core.info(`#${n}: approved for the agent after the veto window`);
+  }
+  if (autoReadyHours > 0) {
+    for (const issue of open.filter((i) => has(i, "triage:agent"))) await attempt(`#${issue.number}`, () => promote(issue, "triage:agent"));
+    // shortcut: the kill switch stops model runs, so no automatic specs while paused.
+    if (!paused) for (const issue of open.filter((i) => has(i, "triage:spec"))) await attempt(`#${issue.number}`, () => promote(issue, "triage:spec"));
+  }
   open = await openIssues();
 
   // 2. Assign unblocked tickets, oldest first, up to MAX_ACTIVE at a time.
-  let active = open.filter((i) => has(i, "status:in-progress")).length;
+  // A ticket whose pull request waits on a human holds no agent, so no slot.
+  const openPrs = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+  const humanWait = new Set(
+    openPrs.filter((pr) => waitsOnHuman(pr.labels.map((l) => l.name))).flatMap((pr) => closingRefs(pr.body, fullName)),
+  );
+  let active = open.filter((i) => has(i, "status:in-progress") && !humanWait.has(i.number)).length;
   // While plan runs, the breakdown may be half-published: hold every spec ticket.
   const planning = await attempt("plan runs", async () => {
     for (const status of ["in_progress", "queued"]) {
@@ -309,7 +434,31 @@ module.exports = async ({ github, context, core }) => {
     return false;
   });
   const ready = open.filter((i) => has(i, "ready-for-agent") && !has(i, "status:in-progress")).sort((a, b) => a.number - b.number);
-  for (const listed of ready) {
+  // Foundations lock: no assignment while a required file is missing.
+  const FOUNDATIONS_MARKER = "<!-- factory:foundations -->";
+  const missing = foundationsOn && ready.length
+    ? await attempt("foundations", async () => {
+        const found = new Map();
+        const exists = async (path) => {
+          if (!found.has(path)) found.set(path, !!(await github.rest.repos.getContent({ owner, repo, path }).catch(notFound)));
+          return found.get(path);
+        };
+        const paths = ["frontend", ...FOUNDATIONS.flatMap((f) => f.files)];
+        for (const p of paths) await exists(p);
+        return missingFoundations((p) => found.get(p), { frontend: found.get("frontend") });
+      })
+    : [];
+  if (missing?.length) {
+    for (const t of ready) {
+      await attempt(`#${t.number}`, async () => {
+        const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: t.number, per_page: 100 });
+        if (comments.some((c) => (c.body || "").includes(FOUNDATIONS_MARKER))) return;
+        await comment(t.number, `${FOUNDATIONS_MARKER}\n🔒 The factory assigns no tickets until these files exist: ${missing.map((m) => `\`${m}\``).join(", ")}. Add them and the next sweep goes ahead. \`FACTORY_FOUNDATIONS=off\` turns this check off. [Dispatch run](${runUrl})`);
+      });
+    }
+    core.info(`Foundations missing (${missing.join(", ")}): no tickets assigned`);
+  }
+  for (const listed of missing?.length ? [] : ready) {
     const n = listed.number;
     if (active >= maxActive) {
       core.info(`${active} tickets in progress (MAX_ACTIVE=${maxActive}); the rest wait for the next run`);
@@ -328,6 +477,10 @@ module.exports = async ({ github, context, core }) => {
       const parent = await parentOf(n);
       if (parent?.labels.some((l) => l.name === "lane:local")) {
         core.info(`#${n} belongs to spec #${parent.number}, which is being built locally (lane:local)`);
+        return "skipped";
+      }
+      if (parent?.labels.some((l) => l.name === "lane:session")) {
+        core.info(`#${n} is built in the one session of spec #${parent.number} (lane:session)`);
         return "skipped";
       }
       const parentLabels = parent ? parent.labels.map((l) => l.name || l) : [];
@@ -354,17 +507,32 @@ module.exports = async ({ github, context, core }) => {
         await removeLabel(n, "ready-for-agent");
         return "skipped";
       }
+      if (!(await hasCriteria(issue))) {
+        await comment(
+          n,
+          "This ticket has no `## Acceptance criteria` list, in its description or in a brief from triage or a maintainer, so the factory cannot judge when it is done. Add the user-observable criteria as list items under that heading, then label it `ready-for-agent` again.",
+        );
+        await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["needs-info"] });
+        await removeLabel(n, "ready-for-agent");
+        return "skipped";
+      }
       const base = baseFor(parent);
       if (base !== defaultBranch) await ensureBranch(base);
+      if (base !== defaultBranch && !(await syncSpec(base))) {
+        core.info(`#${n} waits for the sync PR that brings ${defaultBranch}'s factory changes into ${base}`);
+        return "skipped";
+      }
       if (!mayStart(`#${n}`)) return "skipped";
-      if (!(await assignAgent(n, base))) {
+      const session = base !== defaultBranch && specSessionTickets > 0 ? specSession(await subIssues(parent.number), specSessionTickets) : null;
+      if (!(await assignAgent(n, base, session && sessionNote(parent.number, session)))) {
         throw new Error(
           `could not assign the Copilot cloud agent. Check that the cloud agent is enabled and that GH_AW_AGENT_TOKEN in the copilot-agent environment is a user token (see docs/factory.md).`,
         );
       }
       await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["status:in-progress"] });
       await removeLabel(n, "ready-for-agent");
-      await comment(n, `🚀 Assigned to the Copilot cloud agent (custom agent \`${customAgent}\`, base branch \`${base}\`). [Dispatch run](${runUrl})`);
+      if (session) await github.rest.issues.addLabels({ owner, repo, issue_number: parent.number, labels: ["lane:session"] });
+      await comment(n, `🚀 Assigned to the Copilot cloud agent (custom agent \`${customAgent}\`, base branch \`${base}\`${session ? `, building ${session.map((t) => `#${t}`).join(", ")} in one session` : ""}). [Dispatch run](${runUrl})`);
       core.info(`Assigned #${n} on ${base}`);
       return "assigned";
     });
@@ -413,18 +581,58 @@ module.exports = async ({ github, context, core }) => {
 
   // 3. Integration PRs for finished specs. A lane:local spec ships through the
   // local session's own local/spec-N pull request instead.
+  const EMPTY_SPEC_MARKER = "<!-- factory:empty-spec -->";
   for (const spec of open.filter((i) => has(i, "spec:approved") && !has(i, "lane:local"))) {
-    await attempt(`spec #${spec.number}`, () => integrate(spec));
+    const tickets = await attempt(`spec #${spec.number}`, () => subIssues(spec.number));
+    if (!tickets) continue;
+    await attempt(`spec #${spec.number}`, () => integrate(spec, tickets));
   }
-  async function integrate(spec) {
-    const tickets = await subIssues(spec.number);
+  // A ticket about to start on a spec branch first needs the default branch's
+  // factory files (rules, agents, skills, workflows): the agent and the checks
+  // read them from the spec branch. Returns true when the branch has them;
+  // otherwise opens the sync PR (once) and the ticket waits for it. Syncing
+  // only here, not on every default-branch change, keeps one sync PR per
+  // ticket start. Other changes wait for the integration PR, whose conflicts
+  // go to @copilot. The risk gate merges the sync PR; a conflict leaves it to
+  // a human.
+  async function syncSpec(branch) {
+    const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: branch, head: defaultBranch });
+    const files = cmp.files || [];
+    // The comparison lists at most 300 files: a longer one may hide a factory file.
+    if (cmp.ahead_by === 0 || (files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return true;
+    const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${defaultBranch}`, base: branch, state: "open" });
+    if (prs.length) return false;
+    const { data: pr } = await github.rest.pulls.create({
+      owner,
+      repo,
+      head: defaultBranch,
+      base: branch,
+      title: `chore: sync ${branch} with ${defaultBranch}`,
+      body: [
+        `Brings ${cmp.ahead_by} commit(s) from \`${defaultBranch}\` into \`${branch}\`, so the tickets still to build on it follow the current factory rules and checks.`,
+        "",
+        `**Door:** two-way. Every commit already passed the risk gate on \`${defaultBranch}\`, so this merges on its own (as a merge commit) once the checks pass; a conflict needs a human.`,
+      ].join("\n"),
+    });
+    core.info(`Opened sync PR #${pr.number} for ${branch}`);
+    return false;
+  }
+  async function integrate(spec, tickets) {
     if (!tickets.length || tickets.some((t) => t.state === "open")) return;
     const branch = specBranch(spec.number);
-    if (!(await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound))) return;
-    const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: defaultBranch, head: branch });
-    if (cmp.ahead_by === 0) return;
+    const exists = await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound);
+    const cmp = exists && (await github.rest.repos.compareCommits({ owner, repo, base: defaultBranch, head: branch })).data;
+    if (!cmp?.ahead_by) {
+      const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: spec.number, per_page: 100 });
+      if (comments.some((c) => (c.body || "").includes(EMPTY_SPEC_MARKER))) return;
+      await comment(spec.number, `${EMPTY_SPEC_MARKER}\n🪹 Every ticket is closed, but \`${branch}\` has nothing to integrate. Close this spec if its work landed another way, or reopen the tickets still to build. [Dispatch run](${runUrl})`);
+      core.info(`spec #${spec.number}: all tickets closed, nothing to integrate`);
+      return;
+    }
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, base: defaultBranch, state: "open" });
     if (prs.length) return;
+    const merged = await github.paginate(github.rest.pulls.list, { owner, repo, base: branch, state: "closed", per_page: 100 });
+    const risky = merged.filter((p) => p.merged_at && p.labels.some((l) => (l.name || l) === "risk:high"));
     const { data: pr } = await github.rest.pulls.create({
       owner,
       repo,
@@ -438,6 +646,9 @@ module.exports = async ({ github, context, core }) => {
         "",
         ...tickets.map((t) => `- #${t.number} ${t.title}`),
         "",
+        ...(risky.length
+          ? ["High-risk pull requests merged into the spec branch; review them here (their `factory/risk-gate` status says why, and who approved them):", "", ...risky.map((p) => `- #${p.number} ${p.title}`), ""]
+          : []),
         "The risk gate decides whether this merges on its own or waits for a human approval.",
       ].join("\n"),
     });
@@ -445,56 +656,177 @@ module.exports = async ({ github, context, core }) => {
     core.info(`Opened integration PR #${pr.number} for spec #${spec.number}`);
   }
 
-  // 4. Review fix loop on the cloud agent's open, finished PRs. Only this
-  // token's own marker comments count, so nobody else can spend or block rounds.
-  const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
-  for (const pr of prs) await attempt(`PR #${pr.number}`, () => fixLoop(pr));
-  async function fixLoop(pr) {
-    const labels = pr.labels.map((l) => l.name);
-    const managedBase = pr.base.ref === defaultBranch || isSpecBranch(pr.base.ref);
-    if (pr.draft || !/^copilot\//.test(pr.head.ref) || pr.head.repo?.full_name !== fullName || !managedBase) return;
-    if (labels.includes("needs-human") || labels.includes("hold")) return;
+  // 4-5. Acceptance review and fix loop. Only this token's own marker comments
+  // count, so nobody else can spend or block reviews and rounds.
+  const latestCheck = async (sha, name) =>
+    (await bot.rest.checks.listForRef({ owner, repo, ref: sha, check_name: name, filter: "latest" })).data.check_runs.find((c) => c.status === "completed");
 
-    const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
-    const reviewedHead = reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === pr.head.sha);
-    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{author{login}}}}}}}}`;
-    const threads = (await github.graphql(q, { owner, repo, number: pr.number })).repository.pullRequest.reviewThreads.nodes;
-    const copilotThreads = threads.filter(
-      (t) => !t.isResolved && !t.isOutdated && isCopilotReviewerLogin(t.comments.nodes[0]?.author?.login),
-    ).length;
+  // What keeps an agent PR from merging whatever the reviews say, as fix-round
+  // asks: test checks that failed in a step (a job lost without one is the
+  // risk gate's to re-run) and a conflict with the base.
+  async function brokenHead(pr) {
+    const asks = [];
+    for (const name of ["test", "tests-bite"]) {
+      const check = await latestCheck(pr.head.sha, name);
+      if (check?.conclusion !== "failure") continue;
+      // An Actions check run's id is its job's id.
+      const { data: job } = await bot.rest.actions.getJobForWorkflowRun({ owner, repo, job_id: check.id });
+      if (job.steps?.some((s) => s.conclusion === "failure")) asks.push(`- the \`${name}\` check fails ([log](${check.html_url})): make it pass;`);
+    }
+    // pulls.list leaves mergeable_state out.
+    const { data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+    if (full.mergeable_state === "dirty") {
+      asks.push(`- the branch conflicts with \`${pr.base.ref}\`: merge \`${pr.base.ref}\` into it and resolve the conflicts, keeping what both sides meant;`);
+    }
+    return asks;
+  }
+
+  // CodeQL alerts on the PR that neither its base nor the default branch has
+  // (a factory/spec-N base may already carry earlier tickets' alerts).
+  async function newAlerts({ number, base }) {
+    const list = (ref) =>
+      bot.paginate(bot.rest.codeScanning.listAlertsForRepo, { owner, repo, ref, state: "open", per_page: 100 }).catch((e) => {
+        if ([403, 404].includes(e.status)) return null;
+        throw e;
+      });
+    const onPr = await list(`refs/pull/${number}/head`);
+    if (!onPr) return [];
+    const known = new Set();
+    for (const ref of new Set([defaultBranch, base.ref])) for (const a of (await list(`refs/heads/${ref}`)) || []) known.add(a.number);
+    return onPr.filter((a) => !known.has(a.number));
+  }
+
+  const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+  async function review(pr) {
+    const labels = pr.labels.map((l) => l.name);
+    const mode = acceptanceMode(pr.head.ref, pr.base.ref);
+    const deferred = reviewDeferred(pr.head.ref, pr.base.ref);
+    const managedBase = pr.base.ref === defaultBranch || isSpecBranch(pr.base.ref);
+    if ((!mode && !deferred) || pr.draft || pr.head.repo?.full_name !== fullName || !managedBase) return;
+    if (labels.includes("needs-human") || labels.includes("hold")) return;
+    const agentPr = /^copilot\//.test(pr.head.ref);
+    // The spec branch only takes pull requests, so @copilot fixes an
+    // integration PR through its own PR into that branch.
+    const integration = isSpecBranch(pr.head.ref);
+
     const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
-    const requests = comments
-      .filter((c) => c.user?.login === me.login)
-      .map((c) => ({ ...parseFixRequest(c.body), at: c.created_at }))
-      .filter((r) => r.sha);
-    const timeline = await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: pr.number, per_page: 100 });
-    const busy = copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) });
+    const mine = comments.filter((c) => c.user?.login === me.login);
+    const requests = mine.map((c) => ({ ...parseFixRequest(c.body), at: c.created_at })).filter((r) => r.sha);
+    const timeline = agentPr ? await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: pr.number, per_page: 100 }) : [];
+    const fixPrOpen = integration && prs.some((p) => p.base.ref === pr.head.ref && /^copilot\//.test(p.head.ref));
+    const busy = (agentPr && (copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) }) || isCopilotUnfinished(pr))) ||
+      (integration && (fixPrOpen || copilotBusy([], { requestedAt: requests.map((r) => r.at) })));
+    if (busy) return;
+
+    // The agent and the reviews read their rules from this branch: when the
+    // base changed them since, update the branch first (CI and reviews rerun).
+    if (agentPr) {
+      const { data: behind } = await github.rest.repos.compareCommits({ owner, repo, base: pr.head.sha, head: pr.base.ref });
+      if (touchesAgentRules((behind.files || []).map((f) => f.filename))) {
+        const updated = await github.rest.pulls
+          .updateBranch({ owner, repo, pull_number: pr.number, expected_head_sha: pr.head.sha })
+          .then(() => true, (e) => core.info(`#${pr.number}: could not bring in the base's rule changes (${e.message})`));
+        if (updated) return core.info(`#${pr.number}: updated from ${pr.base.ref}, which changed agent rules`);
+      }
+    }
+    const escalate = async (why) => {
+      await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: ["needs-human"] });
+      await comment(pr.number, `🧑‍⚖️ ${why}, so this pull request now needs a human. [Dispatch run](${runUrl})`);
+      core.info(`#${pr.number}: escalated to a human (${why})`);
+    };
+
+    // 4. The acceptance review of this head.
+    const failing = agentPr || integration ? await brokenHead(pr) : [];
+    const verdict = deferred ? null : await latestCheck(pr.head.sha, "acceptance");
+    if (!deferred && !verdict && !failing.length) {
+      if (paused) return;
+      const tests = await latestCheck(pr.head.sha, "test");
+      if (tests?.conclusion !== "success") return;
+      const dispatches = mine.filter((c) => ACCEPTANCE_MARKER_RE.exec(c.body || "")?.[1] === pr.head.sha).map((c) => c.created_at);
+      const action = acceptanceAction({ verdict: false, dispatches, now });
+      if (action === "dispatch") {
+        await bot.rest.actions.createWorkflowDispatch({
+          owner,
+          repo,
+          workflow_id: "acceptance.lock.yml",
+          ref: defaultBranch,
+          inputs: { pr: String(pr.number), sha: pr.head.sha, mode },
+        });
+        await comment(
+          pr.number,
+          `🔎 Acceptance review of ${pr.head.sha.slice(0, 7)} started${dispatches.length ? " again (the last run left no verdict)" : ""}. [Dispatch run](${runUrl})\n<!-- factory:acceptance sha=${pr.head.sha} -->`,
+        );
+        core.info(`#${pr.number}: started the acceptance review (${mode})`);
+      } else if (action === "escalate") {
+        await escalate("The acceptance review of this head failed twice without a verdict");
+      }
+      return;
+    }
+    // Local-lane PRs have no agent to fix them.
+    if (!agentPr && !integration) {
+      if (verdict.conclusion === "failure") await escalate(`The [acceptance review](${verdict.html_url}) found blocking gaps`);
+      return;
+    }
+
+    // 5. Review fix loop on the cloud agent's and integration PRs. A ticket PR
+    // into a spec branch gets one round, for failing checks and CodeQL only.
+    const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
+    const analyzed = deferred && (await latestCheck(pr.head.sha, "analyze"));
+    const reviewedHead = deferred ? !!analyzed : reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === pr.head.sha);
+    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{body author{login}}} last:comments(last:1){nodes{author{login}}}}}}}}`;
+    const unresolved = (await github.graphql(q, { owner, repo, number: pr.number })).repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved && !t.isOutdated);
+    // The agent's reply is the last word on a thread it declined.
+    const answered = (t) => isCopilot(t.last?.nodes?.[0]?.author) && !isCopilotReviewerLogin(t.last.nodes[0].author.login);
+    const first = (list) => list.map((t) => t.comments.nodes[0] || {});
+    const isFinding = (c) => isCopilotReviewerLogin(c.author?.login) || isAcceptanceThread({ author: c.author?.login, body: c.body });
+    const threads = first(unresolved.filter((t) => !answered(t)));
+    const declined = first(unresolved.filter(answered)).filter(isFinding).length;
+    const copilotThreads = threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
+    const acceptanceThreads = threads.filter((c) => isAcceptanceThread({ author: c.author?.login, body: c.body })).length;
+    // A failed verdict blocks even when the review anchored no thread.
+    const acceptance = Math.max(acceptanceThreads, verdict?.conclusion === "failure" ? 1 : 0);
+    const acceptanceLink = verdict ? `[acceptance review](${verdict.html_url})` : "acceptance review";
+    const alerts = reviewedHead ? await newAlerts(pr) : [];
+    const blocking = copilotThreads + acceptance + alerts.length;
     const requestedForHead = requests.some((r) => r.sha === pr.head.sha);
 
-    const action = fixLoopAction({ reviewedHead, copilotThreads, busy, requestedForHead, rounds: requests.length, maxRounds: maxFixRounds });
+    const maxRounds = deferred ? Math.min(1, maxFixRounds) : maxFixRounds;
+    const acceptanceVerdict = deferred ? "success" : verdict?.conclusion;
+    const action = fixLoopAction({ reviewedHead, acceptance: acceptanceVerdict, blocking, declined, humanGate: waitsOnHuman(labels), failing: failing.length, busy, requestedForHead, rounds: requests.length, maxRounds });
     if (action === "request") {
       if (!mayStart(`PR #${pr.number} fix round`)) return;
       const round = requests.length + 1;
+      const asks = [
+        ...failing,
+        copilotThreads && `- ${copilotThreads} unresolved Copilot code review comment(s);`,
+        acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
+        ...alerts.map((a) => `- CodeQL \`${a.rule?.id}\` (${a.rule?.security_severity_level || a.rule?.severity}) at \`${a.most_recent_instance?.location?.path}:${a.most_recent_instance?.location?.start_line}\`: ${a.most_recent_instance?.message?.text || a.rule?.description} ([alert](${a.html_url}))`),
+      ].filter(Boolean);
       await comment(
         pr.number,
         [
-          `@copilot Please address the ${copilotThreads} unresolved Copilot code review comment(s) on this pull request.`,
-          "Fix the valid ones, reply on each one you decline with the reason, keep the description's Evidence and Merge Danger current, and run `npm test` again.",
+          integration
+            ? `@copilot Open a pull request into \`${pr.head.ref}\` that addresses these findings on this pull request:`
+            : "@copilot Please address on this pull request:",
+          ...asks,
           "",
-          `_Review fix round ${round} of ${maxFixRounds}. [Dispatch run](${runUrl})_`,
+          "Fix the valid ones, reply on each thread you decline with the reason, keep the description's Evidence and Merge Danger current, and run `npm test` again.",
+          "",
+          `_Review fix round ${round} of ${maxRounds}. [Dispatch run](${runUrl})_`,
           `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`,
         ].join("\n"),
       );
-      core.info(`#${pr.number}: asked Copilot to address ${copilotThreads} review comment(s), round ${round}`);
+      core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
     } else if (action === "escalate") {
-      await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: ["needs-human"] });
-      await comment(
-        pr.number,
-        `🧑‍⚖️ Copilot code review still has ${copilotThreads} open comment(s) after ${requests.length} fix round(s) (or Copilot left them unchanged), so this pull request now needs a human: resolve or answer the threads, then approve. [Dispatch run](${runUrl})`,
+      await escalate(
+        failing.length + blocking
+          ? `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`
+          : `Copilot declined ${declined} finding(s) and replied why: resolve the threads whose reasons hold, or answer the rest`,
       );
-      core.info(`#${pr.number}: escalated to a human after ${requests.length} fix round(s)`);
     }
   }
+
+  for (const pr of prs) await attempt(`PR #${pr.number}`, () => review(pr));
 
   if (errors.length) core.setFailed(`${errors.length} item(s) failed; the rest of the sweep completed:\n- ${errors.join("\n- ")}`);
 };
