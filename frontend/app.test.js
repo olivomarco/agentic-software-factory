@@ -4,24 +4,28 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, fetch = async () => ({ json: async () => [] })) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
-    elements[id] = {
-      listeners: {},
-      attributes: {},
-      addEventListener(event, callback) { this.listeners[event] = callback; },
-      setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
-    };
+  const createElement = () => ({
+    listeners: {},
+    attributes: {},
+    children: [],
+    addEventListener(event, callback) { this.listeners[event] = callback; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+  });
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "new-due", "theme-toggle"]) {
+    elements[id] = createElement();
   }
   const document = {
     documentElement: { dataset: {} },
     getElementById: (id) => elements[id],
+    createElement,
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -36,6 +40,60 @@ function page(storage) {
   };
   return { document, elements, run, runHead };
 }
+
+test("title follows the summary on load and todo changes", async () => {
+  let todos = [
+    { id: 1, title: "First", done: false },
+    { id: 2, title: "Second", done: false },
+    { id: 3, title: "Done", done: true },
+  ];
+  const fetch = async (path, options) => {
+    if (options.method === "POST") {
+      todos.push({ id: 4, title: JSON.parse(options.body).title, done: false });
+    } else if (options.method === "PATCH") {
+      const todo = todos.find((item) => path === `/api/todos/${item.id}`);
+      todo.done = JSON.parse(options.body).done;
+    } else if (options.method === "DELETE") {
+      todos = todos.filter((item) => path !== `/api/todos/${item.id}`);
+    }
+    return { json: async () => todos };
+  };
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null }), fetch);
+  const settle = () => new Promise(setImmediate);
+  const checkTitle = (summary) => {
+    assert.equal(elements.summary.textContent, summary);
+    assert.equal(document.title, `Todo: ${summary}`);
+  };
+  runHead();
+  run("app.js");
+  await settle();
+  checkTitle("2 items left");
+
+  elements["new-title"].value = "Third";
+  elements["new-due"].value = "";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await settle();
+  checkTitle("3 items left");
+
+  let checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = true;
+  await checkbox.listeners.change();
+  await settle();
+  checkTitle("2 items left");
+
+  checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = false;
+  await checkbox.listeners.change();
+  await settle();
+  checkTitle("3 items left");
+
+  for (const expected of ["2 items left", "1 item left", "0 items left"]) {
+    const active = elements["todo-list"].children.find((item) => !item.children[0].checked);
+    await active.children[3].listeners.click();
+    await settle();
+    checkTitle(expected);
+  }
+});
 
 test("blocked storage still allows startup, loading todos, and toggling", async () => {
   const { document, elements, run, runHead } = page(() => { throw new Error("denied"); });

@@ -72,8 +72,9 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(themeButtonText("light"), "Dark mode: off");
 });
 
-test("titleText shows the remaining count only when there is some", () => {
-  assert.equal(titleText([{ done: false }, { done: true }]), "(1) Todo");
-  assert.equal(titleText([{ done: true }]), "Todo");
-  assert.equal(titleText([]), "Todo");
+test("titleText uses the summary wording", () => {
+  assert.equal(titleText([{ done: false }, { done: false }, { done: true }]), "Todo: 2 items left");
+  assert.equal(titleText([{ done: false }, { done: true }]), "Todo: 1 item left");
+  assert.equal(titleText([{ done: true }]), "Todo: 0 items left");
+  assert.equal(titleText([]), "Todo: 0 items left");
 });
