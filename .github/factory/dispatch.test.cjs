@@ -5,7 +5,7 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {} }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -19,6 +19,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "repos.compareCommits": compare,
+    "pulls.list": syncPrs,
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
   };
   const lists = {
@@ -145,14 +146,27 @@ test("the integration PR lists the high-risk tickets merged into the spec branch
   assert.doesNotMatch(body, /#11/);
 });
 
-test("a spec branch is synced only while tickets remain and the default branch changed factory files", async () => {
-  const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
-  const run = (files, ticket = "open") =>
-    sweep({ tickets: [spec], subIssues: [{ number: 4, state: ticket }], openPrs: [], compare: { ahead_by: 2, files: files.map((filename) => ({ filename })) } });
+test("a ticket starts on its spec branch only once the branch has the default branch's factory files", async () => {
+  const spec = { number: 3, title: "Spec", state: "open", labels: ["spec", "spec:approved", "tickets:ready"].map((name) => ({ name })), comments: [] };
+  const ticket = { number: 4, state: "open", labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const run = (files, { ready = true, syncOpen = false } = {}) =>
+    sweep({
+      tickets: [spec, ready ? ticket : { ...ticket, labels: [] }],
+      subIssues: [ticket],
+      parents: { 4: spec },
+      openPrs: [],
+      syncPrs: syncOpen ? [{ number: 9 }] : [],
+      compare: { ahead_by: 2, files: files.map((filename) => ({ filename })) },
+    });
   const synced = (w) => w.some((x) => x.key === "pulls.create" && x.head === "main" && x.base === "factory/spec-3");
-  assert.ok(!synced(await run(["backend/app.js"])), "app code waits for the integration PR");
-  assert.ok(synced(await run(["backend/app.js", ".github/skills/tdd/SKILL.md"])), "rules the next ticket reads");
-  assert.ok(!synced(await run([".github/workflows/ci.yml"], "closed")), "nothing left to build on it");
+  const assigned = (w) => w.some((x) => x.key.endsWith("/assignees") && x.issue_number === 4);
+  const app = await run(["backend/app.js"]);
+  assert.ok(!synced(app) && assigned(app), "app code waits for the integration PR");
+  const rules = await run(["backend/app.js", ".github/skills/tdd/SKILL.md"]);
+  assert.ok(synced(rules) && !assigned(rules), "the ticket waits for the rules it reads");
+  const pending = await run([".github/skills/tdd/SKILL.md"], { syncOpen: true });
+  assert.ok(!synced(pending) && !assigned(pending), "one sync PR at a time");
+  assert.ok(!synced(await run([".github/workflows/ci.yml"], { ready: false })), "no ticket starting, no sync");
 });
 
 test("a spec whose tickets are closed but whose branch has nothing to integrate is flagged once", async () => {

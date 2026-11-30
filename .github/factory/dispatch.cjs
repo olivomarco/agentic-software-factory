@@ -518,6 +518,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
       }
       const base = baseFor(parent);
       if (base !== defaultBranch) await ensureBranch(base);
+      if (base !== defaultBranch && !(await syncSpec(base))) {
+        core.info(`#${n} waits for the sync PR that brings ${defaultBranch}'s factory changes into ${base}`);
+        return "skipped";
+      }
       if (!mayStart(`#${n}`)) return "skipped";
       const session = base !== defaultBranch && specSessionTickets > 0 ? specSession(await subIssues(parent.number), specSessionTickets) : null;
       if (!(await assignAgent(n, base, session && sessionNote(parent.number, session)))) {
@@ -582,21 +586,22 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const tickets = await attempt(`spec #${spec.number}`, () => subIssues(spec.number));
     if (!tickets) continue;
     await attempt(`spec #${spec.number}`, () => integrate(spec, tickets));
-    if (tickets.some((t) => t.state === "open")) await attempt(`sync of spec #${spec.number}`, () => syncSpec(specBranch(spec.number)));
   }
-  // 3b. A spec branch with tickets still to build gets a sync PR when the
-  // default branch changed factory files (rules, agents, skills, workflows):
-  // its tickets and checks read them from the spec branch. Other changes wait
-  // for the integration PR, whose conflicts go to @copilot. The risk gate
-  // merges the sync PR; a conflict leaves it to a human.
+  // A ticket about to start on a spec branch first needs the default branch's
+  // factory files (rules, agents, skills, workflows): the agent and the checks
+  // read them from the spec branch. Returns true when the branch has them;
+  // otherwise opens the sync PR (once) and the ticket waits for it. Syncing
+  // only here, not on every default-branch change, keeps one sync PR per
+  // ticket start. Other changes wait for the integration PR, whose conflicts
+  // go to @copilot. The risk gate merges the sync PR; a conflict leaves it to
+  // a human.
   async function syncSpec(branch) {
-    if (!(await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }).catch(notFound))) return;
     const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: branch, head: defaultBranch });
     const files = cmp.files || [];
     // The comparison lists at most 300 files: a longer one may hide a factory file.
-    if (cmp.ahead_by === 0 || (files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return;
+    if (cmp.ahead_by === 0 || (files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return true;
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${defaultBranch}`, base: branch, state: "open" });
-    if (prs.length) return;
+    if (prs.length) return false;
     const { data: pr } = await github.rest.pulls.create({
       owner,
       repo,
@@ -610,6 +615,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       ].join("\n"),
     });
     core.info(`Opened sync PR #${pr.number} for ${branch}`);
+    return false;
   }
   async function integrate(spec, tickets) {
     if (!tickets.length || tickets.some((t) => t.state === "open")) return;
