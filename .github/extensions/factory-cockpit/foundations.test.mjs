@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert";
+import { createRequire } from "node:module";
+import { foundationsOf, lockReason, LOCKED_ACTIONS } from "./foundations.mjs";
+
+const { FOUNDATIONS, missingFoundations } = createRequire(import.meta.url)("../../factory/policy.cjs");
+const ALL = FOUNDATIONS.flatMap((f) => f.files);
+const facts = (over = {}) => ({ files: ALL, frontend: true, vars: [], stack: null, presets: [], profiles: [], pulls: [], ...over });
+const without = (...gone) => ALL.filter((f) => !gone.includes(f));
+
+test("a missing CONSTITUTION.md locks the cockpit and names the file", () => {
+  const f = foundationsOf(facts({ files: without("CONSTITUTION.md") }));
+  assert.equal(f.locked, true);
+  assert.deepEqual(f.missing, ["CONSTITUTION.md"]);
+  for (const a of ["spec", "approve-spec", "approve-agent", "build-local"]) assert.match(lockReason(f, a), /`CONSTITUTION\.md`/);
+});
+
+test("the reason reads as specified", () => {
+  const f = foundationsOf(facts({ files: without("CONSTITUTION.md", "ARCHITECTURE.md") }));
+  assert.equal(
+    lockReason(f, "spec"),
+    "Foundations first: missing `CONSTITUTION.md`, `ARCHITECTURE.md`. Set them up on the Foundations tab, or set `FACTORY_FOUNDATIONS=off`.",
+  );
+});
+
+test("capture, grill, triage and dispatch actions stay allowed while locked", () => {
+  const f = foundationsOf(facts({ files: without("CONSTITUTION.md") }));
+  for (const a of ["capture", "grill-new", "grill-local", "retriage", "wontfix", "gate-pr", "dispatch", "rerun-run"]) assert.equal(lockReason(f, a), null);
+  assert.deepEqual(LOCKED_ACTIONS.filter((a) => lockReason(f, a)), LOCKED_ACTIONS);
+});
+
+test("PRODUCT.md and DESIGN.md lock only with a frontend", () => {
+  const files = without("PRODUCT.md", "DESIGN.md");
+  assert.equal(foundationsOf(facts({ files, frontend: false })).locked, false);
+  assert.deepEqual(foundationsOf(facts({ files, frontend: true })).missing, ["PRODUCT.md", "DESIGN.md"]);
+  assert.equal(foundationsOf(facts({ files, frontend: true })).locked, true);
+});
+
+test("FACTORY_FOUNDATIONS=off unlocks but still reports what is missing", () => {
+  const f = foundationsOf(facts({ files: without("CONSTITUTION.md"), vars: [{ name: "FACTORY_FOUNDATIONS", value: "off" }] }));
+  assert.equal(f.on, false);
+  assert.equal(f.locked, false);
+  assert.deepEqual(f.missing, ["CONSTITUTION.md"]);
+  assert.equal(lockReason(f, "spec"), null);
+});
+
+test("unreadable variables keep the lock on", () => {
+  const f = foundationsOf(facts({ files: without("CONSTITUTION.md"), vars: null }));
+  assert.equal(f.on, true);
+  assert.equal(f.locked, true);
+});
+
+test("the required set equals missingFoundations for the same facts", () => {
+  for (const frontend of [true, false]) {
+    for (const gone of [[], ["CONSTITUTION.md"], ["PRODUCT.md"], [...ALL]]) {
+      const files = without(...gone);
+      assert.deepEqual(foundationsOf(facts({ files, frontend })).missing, missingFoundations((p) => files.includes(p), { frontend }));
+    }
+  }
+});
+
+test("the stack item is done when stack.json names a known preset, and carries its PR", () => {
+  const stackOf = (f) => f.items.find((i) => i.name === "stack");
+  assert.equal(stackOf(foundationsOf(facts({ presets: ["node"], stack: { preset: "node" } }))).done, true);
+  assert.equal(stackOf(foundationsOf(facts({ presets: ["node"], stack: { preset: "go" } }))).done, false);
+  assert.equal(stackOf(foundationsOf(facts({ presets: ["node"], stack: null }))).done, false);
+  const open = stackOf(foundationsOf(facts({ pulls: [{ number: 7, url: "u", head: "foundations/stack" }, { number: 8, url: "v", head: "feature/x" }] })));
+  assert.deepEqual(open.pr, { number: 7, url: "u" });
+});
+
+test("no presets: options are empty and nothing errors", () => {
+  const item = foundationsOf({}).items.find((i) => i.name === "stack");
+  assert.deepEqual(item.options, []);
+  assert.equal(item.pr, null);
+});

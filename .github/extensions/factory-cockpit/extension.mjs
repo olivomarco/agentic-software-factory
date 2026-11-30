@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
+import { lockReason } from "./foundations.mjs";
 import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,8 @@ function push(entry, msg) {
 }
 
 async function perform(entry, action, number, text) {
+  const reason = lockReason((await stateFor(entry)).foundations, action);
+  if (reason) throw new CanvasError("locked", reason);
   if (action === "capture" || action === "grill-new") {
     const n = await createIssue(entry.repo, text);
     entry.cache = null;
@@ -212,6 +215,13 @@ function summary(state) {
   return {
     repo: state.repo,
     issuesByStage: byStage,
+    foundations: state.foundations && {
+      on: state.foundations.on,
+      locked: state.foundations.locked,
+      reason: lockReason(state.foundations, "spec"),
+      missing: state.foundations.missing,
+      items: state.foundations.items,
+    },
     failedRuns: (state.failedRuns || []).map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, conclusion: r.conclusion, url: r.url })),
     specs: state.specs.map((s) => ({
       number: s.number,
