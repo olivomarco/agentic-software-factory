@@ -51,6 +51,9 @@ factory specifics:
    retries and then hands the ticket to a human.
 4. Make only the requested change. Do not modify `.github/`, `.devcontainer/`
    or `scripts/`: they define the factory and the environments it runs in.
+   The exception is a ticket that is itself about those paths (factory work):
+   its implementation and review fixes may change them, and the risk gate
+   still holds the pull request for a human (`AGENTS.md` Boundaries).
 5. Self-review with the `code-review` skill against the pull request's base
    branch, and fix what it finds before finishing.
 6. Check every item of the ticket's acceptance criteria (in the body, or in
