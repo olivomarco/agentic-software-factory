@@ -20,19 +20,24 @@ export function repoHasCode(files) {
 }
 
 export function detectPreset(files, read = () => "") {
-  const root = (name) => files.includes(name);
-  const rootMatch = (re) => files.some((f) => re.test(f));
+  const matching = (re) => files.filter((f) => re.test(f));
   const springBoot = (f) => /spring(framework)?[-.]boot/i.test(read(f) || "");
   const preset = (() => {
-    if (root("Cargo.toml")) return "rust";
-    if (root("go.mod")) return "go";
-    if (files.some((f) => /\.(csproj|sln)$/.test(f))) return "dotnet";
-    if (files.filter((f) => /^(pom\.xml|build\.gradle.*)$/.test(f)).some(springBoot)) return "java-spring-boot";
-    if (rootMatch(/^(pyproject\.toml|requirements.*\.txt|setup\.py)$/)) return "python";
-    if (root("package.json")) {
-      if (root("tsconfig.json")) return "node-typescript";
-      let pkg = {};
-      try { pkg = JSON.parse(read("package.json")); } catch {}
+    if (matching(/(?:^|\/)Cargo\.toml$/).length) return "rust";
+    if (matching(/(?:^|\/)go\.mod$/).length) return "go";
+    if (matching(/\.(csproj|sln)$/).length) return "dotnet";
+    if (matching(/(?:^|\/)(pom\.xml|build\.gradle.*)$/).some(springBoot)) return "java-spring-boot";
+    if (matching(/(?:^|\/)(pyproject\.toml|requirements.*\.txt|setup\.py)$/).length) return "python";
+    for (const path of matching(/(?:^|\/)package\.json$/)) {
+      const contents = read(path);
+      let pkg;
+      try {
+        pkg = JSON.parse(contents);
+      } catch {
+        return null;
+      }
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null;
+      if (files.includes(path.replace(/package\.json$/, "tsconfig.json"))) return "node-typescript";
       if (!pkg.dependencies && !pkg.devDependencies) return "node";
     }
     return null;

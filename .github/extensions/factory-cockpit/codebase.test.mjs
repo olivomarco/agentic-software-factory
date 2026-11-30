@@ -44,6 +44,24 @@ test("dependencies rule out node, and unknown stacks return none", () => {
   assert.deepEqual(detectPreset(["index.php"]), { preset: null, shape: null });
 });
 
+test("nested project markers are detected with their matching manifest", () => {
+  const list = ["api/package.json", "api/tsconfig.json"];
+  assert.equal(detectPreset(list, read({ "api/package.json": '{"name":"api"}' })).preset, "node-typescript");
+  assert.equal(detectPreset(["service/go.mod"], read()).preset, "go");
+  assert.equal(detectPreset(["service/build.gradle", "service/src/main/java/App.java"], read({
+    "service/build.gradle": "org.springframework.boot",
+  })).preset, "java-spring-boot");
+});
+
+test("invalid package manifests return none and read failures surface", () => {
+  for (const content of ["{", "null", "[]", '"package"', "42", "true"]) {
+    assert.deepEqual(detectPreset(["package.json"], read({ "package.json": content })), { preset: null, shape: null });
+  }
+  assert.throws(() => detectPreset(["package.json"], () => {
+    throw new Error("read failed");
+  }), /read failed/);
+});
+
 test("repo has code only outside the factory layer and root Markdown", () => {
   assert.equal(repoHasCode([".github/a.yml", ".devcontainer/d.json", "scripts/b.sh", "docs/x/y.png", "README.md", "AGENTS.md"]), false);
   assert.equal(repoHasCode(["README.md", "docs/a.md", "src/a.js"]), true);
