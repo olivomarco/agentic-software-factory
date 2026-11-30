@@ -7,4 +7,8 @@ function summaryText(todos) {
   return n === 1 ? "1 item left" : `${n} items left`;
 }
 
-if (typeof module !== "undefined") module.exports = { remainingCount, summaryText };
+function isOverdue(todo, today) {
+  return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
+}
+
+if (typeof module !== "undefined") module.exports = { isOverdue, remainingCount, summaryText };

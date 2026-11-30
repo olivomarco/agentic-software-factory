@@ -61,7 +61,25 @@ button {
   accent-color: #6540d6;
 }
 
+#new-due {
+  padding: 0.5rem;
+  border: 1px solid #8170a6;
+  border-radius: 6px;
+  font: inherit;
+}
+
+li .due {
+  flex: none;
+  font-size: 0.85rem;
+}
+
+.overdue .due {
+  color: #b00020;
+  font-weight: 600;
+}
+
 button:focus-visible,
+#new-due:focus-visible,
 #new-title:focus-visible,
 #todo-list input[type="checkbox"]:focus-visible {
   outline: 2px solid #4d2bb6;
