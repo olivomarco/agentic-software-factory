@@ -95,6 +95,11 @@ li span {
   margin: 0.75rem 0;
 }
 
+#filters button {
+  background: #fff;
+  color: #291d40;
+}
+
 #filters button[aria-pressed="true"] {
   background: #1d4ed8;
   color: #fff;
