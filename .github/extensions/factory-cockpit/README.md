@@ -94,13 +94,20 @@ the current session.
   Prefix any term with `-` to exclude it (`-label:bug`). Each tab keeps its own
   filter.
 
+**Foundations lock.** While a required foundation file is missing (the policy
+module's `FOUNDATIONS`, the list the dispatcher uses), the cockpit refuses
+/spec, Rewrite spec, Approve spec, Approve for agent, Hand to agent, Retry agent and Build
+here, from the panel and from the agent's `run`. Their buttons are disabled and
+the title says why. Capture, Grill me, Grill here, triage, PR and dispatch actions stay on.
+`FACTORY_FOUNDATIONS=off` lifts the lock. The header then shows an amber **Foundations off** pill (Paused takes precedence); delete the variable or set it to `on` to lock again. `get_state` includes the items and the lock.
+
 The agent can drive the canvas too (`get_state`, `show` with a tab, `state` and
 `filter`, and `run` for
 `spec`, `retriage`, `retriage-failed`, `gate-pr`, `dispatch`, `rerun-run`), but the gate buttons are
 deliberately not exposed to it: approving a spec, starting the agent and
 approving a risky PR stay a human click.
 
-Keyboard: `/` filters, `r` refreshes, `1` `2` `3` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
+Keyboard: `/` filters, `r` refreshes, `1` `2` `3` `4` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 
