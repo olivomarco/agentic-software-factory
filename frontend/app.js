@@ -15,8 +15,8 @@ async function api(path, options) {
 
 async function refresh() {
   const todos = await api("/api/todos");
-  emptyStateEl.textContent = "Add your first todo using the box above.";
   emptyStateEl.hidden = !showEmptyState(todos);
+  emptyStateEl.textContent = emptyStateEl.hidden ? "" : "Add your first todo using the box above.";
   const today = new Date().toLocaleDateString("en-CA");
   listEl.replaceChildren(
     ...todos.map((todo) => {

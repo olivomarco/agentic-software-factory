@@ -88,6 +88,7 @@ test("empty state follows loading, adding, and deleting the last todo", async ()
   await elements["add-form"].listeners.submit({ preventDefault() {} });
   await new Promise(setImmediate);
   assert.equal(elements["empty-state"].hidden, true);
+  assert.equal(elements["empty-state"].textContent, "");
   assert.equal(elements["todo-list"].children.length, 1);
   assert.equal(elements["todo-list"].children[0].children[1].textContent, "First todo");
   assert.equal(elements.summary.textContent, "1 item left");

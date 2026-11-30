@@ -10,5 +10,5 @@ test("date input has a visible label", () => {
 
 test("empty state is hidden before the list loads", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /<p id="empty-state" hidden><\/p>\s*<ul id="todo-list">/);
+  assert.match(html, /<div aria-live="polite">\s*<p id="empty-state" hidden><\/p>\s*<\/div>\s*<ul id="todo-list">/);
 });
