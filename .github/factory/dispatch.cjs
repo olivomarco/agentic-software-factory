@@ -55,6 +55,8 @@ const {
   AGENT_RETRY_MARKER,
   TICKETS_READY,
   ticketGate,
+  missingFoundations,
+  FOUNDATIONS,
   agentHealth,
   recoveryAction,
   triageRetry,
@@ -86,6 +88,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
     noPrMs: minutes("AGENT_NO_PR_MINUTES", AGENT_LIMITS.noPrMs),
     sessionMs: minutes("AGENT_SESSION_MINUTES", AGENT_LIMITS.sessionMs),
   };
+  const foundationsOn = process.env.FACTORY_FOUNDATIONS !== "off";
   const paused = process.env.PAUSED === "true";
   const maxSessionsPerDay = Number(process.env.MAX_SESSIONS_PER_DAY || 0);
   const runUrl = `${context.serverUrl}/${fullName}/actions/runs/${context.runId}`;
@@ -389,7 +392,31 @@ module.exports = async ({ github, bot = github, context, core }) => {
     return false;
   });
   const ready = open.filter((i) => has(i, "ready-for-agent") && !has(i, "status:in-progress")).sort((a, b) => a.number - b.number);
-  for (const listed of ready) {
+  // Foundations lock: no assignment while a required file is missing.
+  const FOUNDATIONS_MARKER = "<!-- factory:foundations -->";
+  const missing = foundationsOn && ready.length
+    ? await attempt("foundations", async () => {
+        const found = new Map();
+        const exists = async (path) => {
+          if (!found.has(path)) found.set(path, !!(await github.rest.repos.getContent({ owner, repo, path }).catch(notFound)));
+          return found.get(path);
+        };
+        const paths = ["frontend", ...FOUNDATIONS.flatMap((f) => f.files)];
+        for (const p of paths) await exists(p);
+        return missingFoundations((p) => found.get(p), { frontend: found.get("frontend") });
+      })
+    : [];
+  if (missing?.length) {
+    for (const t of ready) {
+      await attempt(`#${t.number}`, async () => {
+        const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: t.number, per_page: 100 });
+        if (comments.some((c) => (c.body || "").includes(FOUNDATIONS_MARKER))) return;
+        await comment(t.number, `${FOUNDATIONS_MARKER}\n🔒 The factory assigns no tickets until these files exist: ${missing.map((m) => `\`${m}\``).join(", ")}. Add them and the next sweep goes ahead. \`FACTORY_FOUNDATIONS=off\` turns this check off. [Dispatch run](${runUrl})`);
+      });
+    }
+    core.info(`Foundations missing (${missing.join(", ")}): no tickets assigned`);
+  }
+  for (const listed of missing?.length ? [] : ready) {
     const n = listed.number;
     if (active >= maxActive) {
       core.info(`${active} tickets in progress (MAX_ACTIVE=${maxActive}); the rest wait for the next run`);
