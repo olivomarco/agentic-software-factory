@@ -31,20 +31,13 @@ goes in `backend/store.js` (see Where new things go).
 
 ## HTTP API contract
 
-The only boundary between frontend and backend.
-
-| Method | Path | Success | Errors |
-| --- | --- | --- | --- |
-| GET | `/api/todos` | 200, array of todos | |
-| POST | `/api/todos` `{ title }` | 201, the created todo | 400 |
-| PATCH | `/api/todos/:id` `{ done }` | 200, the updated todo | 404 |
-| DELETE | `/api/todos/:id` | 204, no body | 404 |
+The only boundary between frontend and backend. The routes themselves are
+defined in `backend/app.js` and pinned by `backend/app.test.js`.
 
 - A todo is `{ id, title, done }`; `id` is a positive integer the server
   assigns.
-- Other methods on these paths return 405; unknown `/api/` paths return 404.
 - Changes are additive: new fields, routes or optional inputs. Renaming or
-  removing a field, route or status is a one-way door and needs an ADR.
+  removing a field, route or status code is a one-way door and needs an ADR.
 
 ## Invariants
 
@@ -79,8 +72,8 @@ Codespace and in CI, so code assumes no cloud, container or host.
 
 ## Where new things go
 
-- New route: in `backend/app.js` under `/api/`, following the contract
-  table above, with the table updated in the same change.
+- New route: in `backend/app.js` under `/api/`, with tests in
+  `backend/app.test.js`.
 - Todo validation or rules (title length, ordering, filtering): a pure
   function the route calls; frontend display rules go in `frontend/logic.js`.
 - Persistence (issue #8): `backend/store.js` exporting `list`, `create`,
