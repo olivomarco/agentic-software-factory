@@ -334,14 +334,14 @@ function parseFixRequest(body) {
   return m ? { sha: m[1], round: Number(m[2]) } : null;
 }
 
-// Review fix loop: once Copilot code review and the acceptance review have both
-// judged the current head, ask @copilot to address the blocking findings
-// (Copilot threads, [Acceptance] threads, new CodeQL alerts), at most maxRounds
-// times per PR, then hand the PR to a human. A request on this head that ended
-// (agent finished or the request went stale) without a new commit means
-// Copilot declined or failed: a human takes over. Advisory acceptance findings
-// (verdict `neutral`) get the first round only and never escalate.
-// acceptance: the `acceptance` check's conclusion on the head, or null.
+// Review fix loop: once the PR's reviews have judged the current head, ask
+// @copilot to address the blocking findings (Copilot threads, [Acceptance]
+// threads, new CodeQL alerts), at most maxRounds times per PR, then hand the PR
+// to a human. A request on this head that ended (agent finished or the request
+// went stale) without a new commit means Copilot declined or failed: a human
+// takes over. Advisory acceptance findings (verdict `neutral`) never start a round.
+// reviewedHead / acceptance: whether the reviews this PR gets are in (a ticket
+// PR into a spec branch passes true / "success": its only review is CodeQL).
 // failing: test checks that really failed, or a conflict with the base; they
 // need no review to be fixed (and a failing `test` never gets an acceptance review).
 function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
@@ -349,22 +349,23 @@ function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, 
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
   if (failing > 0) return stuck;
   if (!reviewedHead || !acceptance) return "none";
-  if (blocking > 0) return stuck;
-  return acceptance === "neutral" && rounds === 0 ? "request" : "none";
+  return blocking > 0 ? stuck : "none";
 }
 
-// Whether the acceptance check lets the gate merge. An advisory verdict
-// (neutral) on an agent PR first gets the fix round fixLoopAction promises it,
-// so it passes only once the dispatcher has asked for one (fixRounds > 0).
-function acceptancePasses({ conclusion, mode, fixRounds }) {
-  if (conclusion === "success") return true;
-  return conclusion === "neutral" && (mode !== "ticket" || fixRounds > 0);
-}
+// Whether the acceptance check lets the gate merge: advisory findings (neutral) do not block.
+const acceptancePasses = (conclusion) => conclusion === "success" || conclusion === "neutral";
+
+// A ticket PR into a spec branch only gets the automated checks (tests,
+// tests-bite, CodeQL); Copilot code review and the acceptance review judge the
+// spec's integration PR once, instead of every ticket.
+const reviewDeferred = (headRef, baseRef) => /^copilot\//.test(headRef || "") && isSpecBranch(baseRef);
 
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
-// an agent PR against its ticket, an integration or local-lane PR against the
-// whole spec. Everything else (humans', retro) has no acceptance check.
-function acceptanceMode(headRef) {
+// an agent PR into the default branch against its ticket, an integration or
+// local-lane PR against the whole spec. Everything else (humans', retro,
+// ticket PRs into a spec branch) has no acceptance check.
+function acceptanceMode(headRef, baseRef) {
+  if (reviewDeferred(headRef, baseRef)) return null;
   if (/^copilot\//.test(headRef || "")) return "ticket";
   if (isSpecBranch(headRef) || isLocalSpecBranch(headRef)) return "spec";
   return null;
@@ -820,6 +821,7 @@ module.exports = {
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  reviewDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,

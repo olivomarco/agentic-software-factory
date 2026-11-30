@@ -148,13 +148,22 @@ Each check answers a different question.
 The acceptance review reads the diff as data and never runs it, so code in a
 pull request cannot steer its own review.
 
+A ticket pull request into a spec branch gets the automated checks only. The
+two reviews run once, on the spec's integration pull request, against the
+whole spec: one review per feature instead of one per ticket.
+
 ## The fix loop
 
 Once both reviews have judged the latest commit, the dispatcher collects
 their findings and any new CodeQL alerts, and asks the agent to address them
 in one comment. The new commit goes through every check again. Failed tests
 and merge conflicts go back to the agent at once, without waiting for the
-reviews.
+reviews. Advisory findings never start a round.
+
+A ticket pull request into a spec branch gets one round, for failed checks,
+conflicts and new CodeQL alerts. On an integration pull request the agent
+opens a fix pull request into the spec branch; once it merges, the
+integration pull request is reviewed again.
 
 After two rounds (`FACTORY_MAX_FIX_ROUNDS`), or a round that produces no new
 commit, the pull request gets `needs-human`. The cap exists because each round

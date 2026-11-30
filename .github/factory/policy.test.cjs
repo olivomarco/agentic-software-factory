@@ -44,6 +44,7 @@ const {
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  reviewDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,
@@ -213,28 +214,29 @@ test("triage:spec gets its spec written once it stood unvetoed, but only once", 
   assert.strictEqual(autoReady({ ...base, label: "triage:agent" }), false, "a spec issue is not a task");
 });
 
-test("the fix loop waits for both reviews and gives advisory findings one round", () => {
+test("the fix loop waits for both reviews and never runs on advisory findings", () => {
   const base = { reviewedHead: true, acceptance: "success", blocking: 1, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "request");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral", rounds: 1 }), "none", "advisory never escalates");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "none");
 });
 
-test("an advisory verdict lets an agent PR merge only after its fix round was asked for", () => {
-  assert.strictEqual(acceptancePasses({ conclusion: "success", mode: "ticket", fixRounds: 0 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 0 }), false, "the dispatcher has not asked yet");
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 1 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "spec", fixRounds: 0 }), true, "no agent to fix a spec PR");
-  assert.strictEqual(acceptancePasses({ conclusion: "failure", mode: "ticket", fixRounds: 2 }), false);
-  assert.strictEqual(acceptancePasses({ conclusion: undefined, mode: "spec", fixRounds: 0 }), false);
+test("an advisory acceptance verdict does not block the merge", () => {
+  assert.strictEqual(acceptancePasses("success"), true);
+  assert.strictEqual(acceptancePasses("neutral"), true);
+  assert.strictEqual(acceptancePasses("failure"), false);
+  assert.strictEqual(acceptancePasses(undefined), false);
 });
 
-test("acceptance reviews agent, integration and local-lane PRs only", () => {
-  assert.strictEqual(acceptanceMode("copilot/fix-12"), "ticket");
-  assert.strictEqual(acceptanceMode("factory/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("local/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("retro/drop-rule"), null);
-  assert.strictEqual(acceptanceMode("feat/cockpit"), null);
+test("ticket PRs into a spec branch leave the reviews to the integration PR", () => {
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "main"), "ticket");
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "factory/spec-7"), null);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "factory/spec-7"), true);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "main"), false);
+  assert.strictEqual(reviewDeferred("factory/spec-7", "main"), false);
+  assert.strictEqual(acceptanceMode("factory/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("local/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("retro/drop-rule", "main"), null);
+  assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
 });
 
 test("acceptance is dispatched once per head, retried once, then handed to a human", () => {

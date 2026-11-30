@@ -10,7 +10,8 @@
 //   - re-runs the failed jobs of a CI run once when the failure looks like
 //     infrastructure (startup failure, timeout, a job lost without a failing
 //     step), not code;
-//   - asks Copilot to review the current head when it has not, and merges
+//   - asks Copilot to review the current head when it has not (except a
+//     ticket PR into a spec branch: its integration PR is reviewed), and merges
 //     when the gate, the required checks and that review all pass, the cloud
 //     agent is not working on the PR and no review thread blocks, then wakes
 //     the dispatcher (which also runs the review fix loop). A sync PR (the
@@ -22,6 +23,7 @@ const {
   isCopilotUnfinished,
   acceptanceMode,
   acceptancePasses,
+  reviewDeferred,
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
@@ -113,20 +115,17 @@ module.exports = async ({ github, context, core }) => {
     return null;
   }
 
-  // Agent, integration and local-lane PRs also need the acceptance review.
-  // Fix rounds count only when a writer (the dispatcher's token) asked for them.
-  async function checksPassed(pr, comments) {
+  // Agent PRs into the default branch, integration and local-lane PRs also
+  // need the acceptance review.
+  async function checksPassed(pr) {
     const missing = [];
-    const mode = acceptanceMode(pr.head.ref);
-    let fixRounds = 0;
-    for (const c of comments) if (parseFixRequest(c.body) && c.user?.type === "User" && (await canWrite(c.user.login))) fixRounds++;
     for (const name of requiredChecks) {
       const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: name, filter: "latest" });
       if (!data.check_runs.some((c) => c.conclusion === "success")) missing.push(name);
     }
-    if (mode) {
+    if (acceptanceMode(pr.head.ref, pr.base.ref)) {
       const { data } = await github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, check_name: "acceptance", filter: "latest" });
-      if (!data.check_runs.some((c) => acceptancePasses({ conclusion: c.conclusion, mode, fixRounds }))) missing.push("acceptance");
+      if (!data.check_runs.some((c) => acceptancePasses(c.conclusion))) missing.push("acceptance");
     }
     return missing;
   }
@@ -336,10 +335,10 @@ module.exports = async ({ github, context, core }) => {
     // A session that died before its wrap-up leaves "[WIP]": the squash commit
     // would carry it and the description is unfinished. The dispatcher retries.
     if (isCopilotUnfinished(pr)) return log("the agent has not finished: the title still starts with [WIP]");
-    const missing = await checksPassed(pr, comments);
+    const missing = await checksPassed(pr);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
-    if (requireCopilotReview && !sync && !copilotReviewed) {
+    if (requireCopilotReview && !sync && !reviewDeferred(pr.head.ref, pr.base.ref) && !copilotReviewed) {
       const requested = (pr.requested_reviewers || []).some((u) => /copilot/i.test(u.login));
       if (!requested) {
         await github.rest.pulls
@@ -350,7 +349,7 @@ module.exports = async ({ github, context, core }) => {
       return log("waiting for the Copilot code review of this head");
     }
     // checksPassed already required a passing acceptance check where one applies.
-    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref));
+    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref, pr.base.ref));
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
       // when a review lands (its own schedule catches the rest).

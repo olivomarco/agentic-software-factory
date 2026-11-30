@@ -5,8 +5,8 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false }) {
-  const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false }) {
+  const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
@@ -99,10 +99,25 @@ test("the fix loop waits for Copilot code review of the head", async () => {
   assert.deepStrictEqual(await sweep({ checks: { test: "success", acceptance: "failure" } }), []);
 });
 
-test("CodeQL alerts the spec branch already has are not the ticket's to fix", async () => {
-  const thread = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Acceptance] missing", author: { login: "github-actions" } }] } };
-  const [ask] = await sweep({ checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed, threads: [thread], base: "factory/spec-3", baseAlerts: [{ number: 9 }] });
-  assert.doesNotMatch(ask.body, /CodeQL/);
+test("a ticket PR into a spec branch skips the reviews and gets one round for new CodeQL alerts", async () => {
+  const spec = { base: "factory/spec-3" };
+  assert.deepStrictEqual(await sweep({ ...spec, checks: { test: "success" } }), [], "no acceptance review, CodeQL not in yet");
+  const [ask, ...rest] = await sweep({ ...spec, checks: { test: "success", analyze: "success" } });
+  assert.deepStrictEqual(rest, []);
+  assert.match(ask.body, /^@copilot Please address/);
+  assert.match(ask.body, /CodeQL `js\/xss`/);
+  assert.match(ask.body, /round 1 of 1/);
+  assert.deepStrictEqual(await sweep({ ...spec, checks: { test: "success", analyze: "success" }, baseAlerts: [{ number: 9 }] }), [], "the spec branch already has that alert");
+});
+
+test("an integration PR's findings go to @copilot as a fix PR into the spec branch", async () => {
+  const integration = { head: "factory/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed };
+  const [ask] = await sweep(integration);
+  assert.match(ask.body, /^@copilot Open a pull request into `factory\/spec-3`/);
+  assert.match(ask.body, /blocking finding\(s\) of the \[acceptance review\]/);
+  const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "factory/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const fix = { number: 8, draft: false, title: "fix", labels: [], head: { ref: "copilot/fix", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "factory/spec-3" } };
+  assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
 });
 
 test("a ticket whose agent pull request the gate merged into main closes instead of retrying", async () => {

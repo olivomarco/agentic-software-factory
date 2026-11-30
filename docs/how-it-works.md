@@ -90,7 +90,8 @@ how to work here, and a change to any of them always waits for a person.
 ## Limits that keep cost in check
 
 - At most 10 tickets build at once, and at most 120 agent sessions start a day.
-- Each pull request gets at most two fix rounds before a person takes over.
+- Each pull request gets at most two fix rounds before a person takes over;
+  a ticket inside a feature gets one, and the reviews run once per feature.
 - A failed agent session is retried twice, then handed to a person.
 
 You can change all three in the repository variables.
