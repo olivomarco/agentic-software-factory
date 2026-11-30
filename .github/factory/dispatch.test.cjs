@@ -5,18 +5,20 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false }) {
+async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
     "users.getAuthenticated": { login: "factory" },
     "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
-    "pulls.get": { mergeable_state: mergeable },
+    "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
   };
   const lists = {
-    "pulls.list": [pr],
+    "pulls.list": tickets.length ? [] : [pr],
+    "issues.listForRepo": tickets,
+    "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
     "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
   };
@@ -25,7 +27,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], base = "main", b
       get: (_, fn) => {
         const key = `${ns}.${fn}`;
         const f = async (a) => {
-          if (/^(create|add)/.test(fn)) writes.push({ key, ...a });
+          if (/^(create|add|update)/.test(fn)) writes.push({ key, ...a });
           const d = data[key];
           return { data: typeof d === "function" ? d(a) : d ?? [] };
         };
@@ -37,6 +39,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], base = "main", b
   const github = {
     rest,
     paginate: async (f, a) => (typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
+    request: async () => Promise.reject(Object.assign(new Error("no parent"), { status: 404 })),
     graphql: async () => ({ repository: { pullRequest: { reviewThreads: { nodes: threads } } }, search: { nodes: [] } }),
   };
   const failed = [];
@@ -84,4 +87,17 @@ test("CodeQL alerts the spec branch already has are not the ticket's to fix", as
   const thread = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Acceptance] missing", author: { login: "github-actions" } }] } };
   const [ask] = await sweep({ checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed, threads: [thread], base: "factory/spec-3", baseAlerts: [{ number: 9 }] });
   assert.doesNotMatch(ask.body, /CodeQL/);
+});
+
+test("a ticket whose agent pull request the gate merged into main closes instead of retrying", async () => {
+  // A merge with the workflow token does not fire GitHub's closing keywords (#1, #72).
+  const merged = { number: 72, state: "closed", merged_at: "2026-11-30T10:30:29Z", body: "Fixes #1", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const timeline = [
+    { event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-30T08:19:50Z" },
+    { event: "cross-referenced", source: { issue: { number: 72, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-30T08:20:00Z" },
+  ];
+  const ticket = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline };
+  const writes = await sweep({ tickets: [ticket], ticketPrs: [merged] });
+  assert.ok(!writes.some((w) => w.key === "issues.addAssignees"), "no second agent session");
+  assert.ok(writes.some((w) => w.key === "issues.update" && w.issue_number === 1 && w.state === "closed"), "the ticket closes");
 });

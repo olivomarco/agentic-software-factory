@@ -318,16 +318,16 @@ module.exports = async ({ github, bot = github, context, core }) => {
       if (parent && has(parent, "lane:local")) return;
       const timeline = await timelineOf(issue.number);
       const prs = await agentPrs(timeline);
-      if (parent) {
-        const branch = specBranch(parent.number);
-        const merged = prs.find((pr) => pr.merged_at && pr.base.ref === branch && closingRefs(pr.body, fullName).includes(issue.number));
-        if (merged) {
-          await comment(issue.number, `Merged into \`${branch}\` by #${merged.number}; it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
-          await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "completed" });
-          await removeLabel(issue.number, "status:in-progress");
-          core.info(`Closed #${issue.number} (merged in #${merged.number})`);
-          return;
-        }
+      // Into the default branch too: a merge by the risk gate's workflow token
+      // does not fire GitHub's closing keywords.
+      const branch = baseFor(parent);
+      const merged = prs.find((pr) => pr.merged_at && pr.base.ref === branch && closingRefs(pr.body, fullName).includes(issue.number));
+      if (merged) {
+        if (branch !== defaultBranch) await comment(issue.number, `Merged into \`${branch}\` by #${merged.number}; it reaches \`${defaultBranch}\` with the spec's integration pull request.`);
+        await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed", state_reason: "completed" });
+        await removeLabel(issue.number, "status:in-progress");
+        core.info(`Closed #${issue.number} (merged in #${merged.number})`);
+        return;
       }
       await watch(issue, parent, timeline, prs);
     });
