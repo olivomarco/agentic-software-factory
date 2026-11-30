@@ -257,7 +257,7 @@ seed_var() {
   if printf '%s\n' "$existing" | grep -qx "$1"; then echo "  $1 (kept)"; return; fi
   gh variable set "$1" --repo "$repo" --body "$2" >/dev/null && echo "  $1=$2"
 }
-seed_var FACTORY_MAX_ACTIVE 3
+seed_var FACTORY_MAX_ACTIVE 5
 seed_var FACTORY_MAX_SESSIONS_PER_DAY 20
 seed_var FACTORY_MAX_FIX_ROUNDS 2
 if $code_security; then

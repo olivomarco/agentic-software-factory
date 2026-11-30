@@ -39,6 +39,7 @@
 const {
   specBranch,
   closingRefs,
+  waitsOnHuman,
   isSpecBranch,
   copilotBusy,
   isCopilotReviewerLogin,
@@ -72,7 +73,7 @@ const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
 module.exports = async ({ github, bot = github, context, core }) => {
   const { owner, repo } = context.repo;
   const fullName = `${owner}/${repo}`;
-  const maxActive = Number(process.env.MAX_ACTIVE || 3);
+  const maxActive = Number(process.env.MAX_ACTIVE || 5);
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
   const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
@@ -356,7 +357,12 @@ module.exports = async ({ github, bot = github, context, core }) => {
   open = await openIssues();
 
   // 2. Assign unblocked tickets, oldest first, up to MAX_ACTIVE at a time.
-  let active = open.filter((i) => has(i, "status:in-progress")).length;
+  // A ticket whose pull request waits on a human holds no agent, so no slot.
+  const openPrs = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+  const humanWait = new Set(
+    openPrs.filter((pr) => waitsOnHuman(pr.labels.map((l) => l.name))).flatMap((pr) => closingRefs(pr.body, fullName)),
+  );
+  let active = open.filter((i) => has(i, "status:in-progress") && !humanWait.has(i.number)).length;
   // While plan runs, the breakdown may be half-published: hold every spec ticket.
   const planning = await attempt("plan runs", async () => {
     for (const status of ["in_progress", "queued"]) {
