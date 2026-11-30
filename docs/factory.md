@@ -17,7 +17,7 @@ issue opened
   v
 triage.md ........ category + state labels, agent brief or questions (triage skill)
   |
-  |-- small and clear -> maintainer adds ready-for-agent ----------------------.
+  |-- small and clear -> ready-for-agent (maintainer, or dispatch after 12 h) -.
   |                                                                            |
   |-- big or vague:                                                            |
   |   grill ........ cockpit "Grill here": live interview (grill-with-docs)    |
@@ -57,7 +57,7 @@ integration PR ... always waits for a human (one review per feature, not per tic
 
 | Gate | Who | How |
 |---|---|---|
-| Start work on a small ticket | write access | add `ready-for-agent` (the dispatcher ignores it from anyone else) |
+| Start work on a small ticket | write access | add `ready-for-agent` (the dispatcher ignores it from anyone else). On a `triage:agent` issue opened by someone with write access, the dispatcher adds it after `FACTORY_AUTO_READY_HOURS` (12) unless someone adds `hold` or removes `triage:agent`; issues from anyone else always wait for a maintainer |
 | Approve a spec | admin / maintain | add `spec:approved` to the issue carrying `## Spec` |
 | Risky pull request | write access | approve the current head, or add `human-approved` (it approves only the head it was added on) |
 | Feature integration | write access | approve the `factory/spec-N` pull request |
@@ -116,7 +116,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, acceptance reviews, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: the Standards axis (the acceptance review owns Spec on factory PRs); local reviews keep both axes |
-| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times, then `needs-human`; also `needs-human` when a round ends without a new commit. Advisory-only findings get one round and never escalate; the gate waits for that round before merging. CodeQL alerts the PR's base (a spec branch) already has are not the ticket's |
+| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times; a `test` or `tests-bite` check that failed in a step goes to `@copilot` at once, without waiting for the reviews (a job lost without a failed step is the risk gate's to re-run), then `needs-human`; also `needs-human` when a round ends without a new commit. Advisory-only findings get one round and never escalate; the gate waits for that round before merging. CodeQL alerts the PR's base (a spec branch) already has are not the ticket's |
 | CI | `.github/workflows/ci.yml` | `test` (app) and `factory` (policy tests) |
 | Tests bite | `.github/workflows/tests-bite.yml`, `.github/factory/tests-bite.cjs` | `tests-bite` check: the test files a PR adds or changes must fail on the base branch and pass on the PR. Source changes without a test fail (`.github/`, `scripts/`, `docs/`, `samples/` and Markdown are not source); `docs`/`refactor`/`test`/`ci`/`build` titles, PRs without source changes and integration PRs skip |
 | CodeQL | `.github/workflows/codeql.yml` | `analyze` check: CodeQL `security-extended` on the app (JavaScript/TypeScript) and on the factory's own workflows (`actions`), on every PR, on pushes to `main` and `factory/**`, and weekly. GitHub turns the results into a `CodeQL` check on the PR; the `code_scanning` ruleset rule blocks merging new high/critical security alerts or errors |
@@ -218,7 +218,8 @@ read/write works too.
 | `FACTORY_REQUIRE_COPILOT_REVIEW` | `true` | Wait for a Copilot review of the current head |
 | `FACTORY_AUTO_MERGE_DEFAULT_BRANCH` | `true` | Allow automatic merges into the default branch |
 | `FACTORY_AUTO_MERGE_INTEGRATION` | `false` | Treat integration PRs like any other PR (`scripts/setup-repo.sh --auto-merge-integration on` sets it) |
-| `FACTORY_MAX_AGENT_RETRIES` | 1 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
+| `FACTORY_MAX_AGENT_RETRIES` | 2 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
+| `FACTORY_AUTO_READY_HOURS` | 12 | Hours a `triage:agent` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent; `0` = always wait for a maintainer |
 | `FACTORY_AGENT_NO_PR_MINUTES` | 30 | Minutes after assignment without an agent PR before the session counts as stalled |
 | `FACTORY_AGENT_SESSION_MINUTES` | 90 | Minutes an agent session may run before it counts as stalled |
 
@@ -227,7 +228,8 @@ read/write works too.
 - **New idea:** type it in the cockpit's idea box. **Capture** files it for
   triage; **Grill me** files it and starts the grilling below right away.
 - **Small, clear request:** triage labels it `triage:agent`. In the cockpit,
-  press **Approve for agent** on it (or add `ready-for-agent` on GitHub). Within a minute the issue gets 🚀 and `status:in-progress`;
+  press **Approve for agent** on it (or add `ready-for-agent` on GitHub); if you
+  opened it, it starts on its own after 12 h unless you add `hold`. Within a minute the issue gets 🚀 and `status:in-progress`;
   Copilot opens a draft PR. If the change is low risk it merges itself once CI
   and the Copilot review are green.
 - **Big or vague request:** in the cockpit, press **Grill here** and answer
@@ -297,13 +299,13 @@ read/write works too.
 
 ## When things fail
 
-Runs fail, often for infrastructure reasons. The factory retries once, then
+Runs fail, often for infrastructure reasons. The factory retries, then
 hands the work to a human with a label; the cockpit gathers it all under
 **Needs attention**.
 
 | What fails | What happens |
 |---|---|
-| Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries once: `@copilot` comment on the open PR, or unassign and re-assign. A second failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
+| Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries `FACTORY_MAX_AGENT_RETRIES` times (2): `@copilot` comment on the open PR, or unassign and re-assign. The next failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
 | CI (`startup_failure`, `timed_out`, or a failed job with no failed step) | The risk gate re-runs the failed jobs once (first attempt only). Real test failures are left to the fix loop |
 | Plan (a ticket could not be published, or the run failed) | The spec does not get `tickets:ready`, so none of its tickets start. Fix or delete the tickets, then add `tickets:ready` yourself to release them |
 | Triage | An issue without a triage label after 1 h gets `triage` re-added (one retry), then `factory:failure` and a comment. **Re-triage** in the cockpit tries again |
@@ -432,9 +434,7 @@ off for team repositories.
   shows at runtime (layout, timing) is left to CI's evidence screenshots and
   the human gate.
 - `tests-bite` reruns whole test files, not single tests: a changed file
-  counts as biting when any of its tests fails on the base branch. A failing
-  `test` or `tests-bite` check is not sent back to the agent; the PR waits
-  for a human (the gate shows which check is missing).
+  counts as biting when any of its tests fails on the base branch.
 - CodeQL reports its `CodeQL` check a little after the `analyze` run ends,
   so the gate may merge on its next sweep (every 15 minutes) instead of
   right away. Without GitHub Code Security (private repositories) CodeQL and

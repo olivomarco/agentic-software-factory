@@ -70,7 +70,7 @@ create_label "ready-for-human"    1d76db "Needs human implementation"
 create_label "wontfix"            ffffff "Will not be actioned"
 create_label "possible-duplicate" cfd3d7 "Triage found a likely duplicate"
 create_label "triage"             5319e7 "Re-run triage on this issue"
-create_label "triage:agent"       0e8a8a "Triage: small and clear; a maintainer approves it for the agent"
+create_label "triage:agent"       0e8a8a "Triage: small and clear; starts on its own after the veto window unless held"
 create_label "triage:grill"       8250df "Triage: open decisions; settle them in a grilling session"
 create_label "triage:spec"        1f6feb "Triage: clear but needs a design; /spec it"
 create_label "architecture"       1d76db "Architecture scout report: deepening candidates to review in the cockpit"
@@ -271,7 +271,8 @@ seed_var FACTORY_TEST_CMD "node --test"
 seed_var FACTORY_REQUIRE_COPILOT_REVIEW true
 seed_var FACTORY_AUTO_MERGE_DEFAULT_BRANCH true
 seed_var FACTORY_AUTO_MERGE_INTEGRATION false
-seed_var FACTORY_MAX_AGENT_RETRIES 1
+seed_var FACTORY_MAX_AGENT_RETRIES 2
+seed_var FACTORY_AUTO_READY_HOURS 12
 seed_var FACTORY_AGENT_NO_PR_MINUTES 30
 seed_var FACTORY_AGENT_SESSION_MINUTES 90
 if [ -n "$auto_merge_integration" ]; then

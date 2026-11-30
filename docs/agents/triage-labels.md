@@ -22,11 +22,11 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `tickets:ready` | plan | Every ticket of the spec is published; until then dispatch starts none of them |
 | `status:in-progress` | dispatch | The cloud agent is working on this ticket |
 | `possible-duplicate` | triage | Triage found a likely duplicate |
-| `triage:agent` | triage | With `needs-triage`: small and clear, with a brief; a maintainer approves it (`ready-for-agent`) |
+| `triage:agent` | triage | With `needs-triage`: small and clear, with a brief; a maintainer approves it (`ready-for-agent`), or the dispatcher does after `FACTORY_AUTO_READY_HOURS` when a writer opened the issue and nobody added `hold` |
 | `triage:grill` | triage | With `needs-triage`: open decisions to settle in a grilling session |
 | `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it |
 | `risk:low` / `risk:high` | risk gate | Result of the merge risk policy on a PR |
-| `hold` | a maintainer | Force human review on a PR, whatever its risk |
+| `hold` | a maintainer | Force human review on a PR, whatever its risk; on a `triage:agent` issue, stop the automatic approval |
 | `human-approved` | a maintainer | Human sign-off on a high-risk PR (counts as approval) |
 | `needs-human` | dispatch | The review fix loop gave up on a PR; a human resolves and approves |
 | `architecture` | architecture scout | Weekly report of deepening candidates; pick one in the cockpit, triage skips it |

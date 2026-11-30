@@ -2,6 +2,8 @@
 // authenticated with the agent token). Every run is a full, idempotent sweep:
 //   1. close tickets whose PR was merged into a spec branch (closing keywords
 //      only fire on the default branch);
+//   1b. approve triage's `triage:agent` issues on their own after
+//      AUTO_READY_HOURS without a veto, when a writer opened them;
 //   2. assign the Copilot cloud agent to unblocked `ready-for-agent` issues,
 //      targeting factory/spec-<parent> when the parent is an approved spec,
 //      except tickets of a `lane:local` spec (built by implement-spec locally).
@@ -14,7 +16,8 @@
 //      run that left no verdict once, then label the PR `needs-human`;
 //   5. review fix loop: once Copilot code review and the acceptance review
 //      judged the head, ask @copilot to address the Copilot threads,
-//      [Acceptance] threads and new CodeQL alerts on its PRs, at most
+//      [Acceptance] threads and new CodeQL alerts on its PRs (a `test` or
+//      `tests-bite` check with a failed step right away), at most
 //      MAX_FIX_ROUNDS times, then label the PR `needs-human`.
 //      @copilot only answers users with write access, hence the agent token.
 // A ticket without an "Acceptance criteria" list (in its body, or in a brief
@@ -52,6 +55,7 @@ const {
   agentHealth,
   recoveryAction,
   triageRetry,
+  autoReady,
 } = require("./policy.cjs");
 
 const { AGENT_RUN_PATH, agentSessionsLastDay } = require("./sessions.cjs");
@@ -70,7 +74,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const maxActive = Number(process.env.MAX_ACTIVE || 3);
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
-  const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 1);
+  const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
+  const autoReadyHours = Number(process.env.AUTO_READY_HOURS ?? 12);
   const minutes = (name, fallback) => (process.env[name] ? Number(process.env[name]) * 60 * 1000 : fallback);
   const limits = {
     ...AGENT_LIMITS,
@@ -326,6 +331,27 @@ module.exports = async ({ github, bot = github, context, core }) => {
       await watch(issue, parent, timeline, prs);
     });
   }
+
+  // 1b. Triage's `triage:agent` advice becomes `ready-for-agent` once it stood
+  // AUTO_READY_HOURS without `hold`. Only for issues a writer opened, labelled
+  // by triage or a writer: an outsider's issue still needs a maintainer.
+  async function promote(issue) {
+    const n = issue.number;
+    const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: n, per_page: 100 });
+    const last = events.filter((e) => e.event === "labeled" && e.label?.name === "triage:agent").pop();
+    const labels = issue.labels.map((l) => l.name || l);
+    if (!autoReady({ labels, labelledAt: last?.created_at, now, hours: autoReadyHours })) return;
+    const by = last.actor?.login || "";
+    if (by !== "github-actions[bot]" && !(await isWriter(by))) return;
+    if (!(await isWriter(issue.user?.login || "")) || !(await hasCriteria(issue))) return;
+    await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["ready-for-agent"] });
+    for (const l of ["needs-triage", "triage:agent"]) await removeLabel(n, l);
+    await comment(n, `⏱️ Triage found this small and clear ${autoReadyHours} h ago and nobody added \`hold\`, so the factory approved it for the agent. [Dispatch run](${runUrl})`);
+    core.info(`#${n}: approved for the agent after the veto window`);
+  }
+  if (autoReadyHours > 0) {
+    for (const issue of open.filter((i) => has(i, "triage:agent"))) await attempt(`#${issue.number}`, () => promote(issue));
+  }
   open = await openIssues();
 
   // 2. Assign unblocked tickets, oldest first, up to MAX_ACTIVE at a time.
@@ -489,6 +515,20 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const latestCheck = async (sha, name) =>
     (await bot.rest.checks.listForRef({ owner, repo, ref: sha, check_name: name, filter: "latest" })).data.check_runs.find((c) => c.status === "completed");
 
+  // Test checks that failed in a step. A job that failed without one (a lost
+  // runner) is the risk gate's to re-run, not the agent's to fix.
+  async function failedChecks(sha) {
+    const failed = [];
+    for (const name of ["test", "tests-bite"]) {
+      const check = await latestCheck(sha, name);
+      if (check?.conclusion !== "failure") continue;
+      // An Actions check run's id is its job's id.
+      const { data: job } = await bot.rest.actions.getJobForWorkflowRun({ owner, repo, job_id: check.id });
+      if (job.steps?.some((s) => s.conclusion === "failure")) failed.push(check);
+    }
+    return failed;
+  }
+
   // CodeQL alerts on the PR that neither its base nor the default branch has
   // (a factory/spec-N base may already carry earlier tickets' alerts).
   async function newAlerts({ number, base }) {
@@ -526,8 +566,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
     };
 
     // 4. The acceptance review of this head.
+    const failing = agentPr ? await failedChecks(pr.head.sha) : [];
     const verdict = await latestCheck(pr.head.sha, "acceptance");
-    if (!verdict) {
+    if (!verdict && !failing.length) {
       if (paused) return;
       const tests = await latestCheck(pr.head.sha, "test");
       if (tests?.conclusion !== "success") return;
@@ -567,19 +608,21 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const copilotThreads = threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
     const acceptanceThreads = threads.filter((c) => /^github-actions(\[bot\])?$/.test(c.author?.login || "") && /^\[Acceptance\]/.test(c.body || "")).length;
     // A failed verdict blocks even when the review anchored no thread.
-    const acceptance = Math.max(acceptanceThreads, verdict.conclusion === "failure" ? 1 : 0);
+    const acceptance = Math.max(acceptanceThreads, verdict?.conclusion === "failure" ? 1 : 0);
+    const acceptanceLink = verdict ? `[acceptance review](${verdict.html_url})` : "acceptance review";
     const alerts = reviewedHead ? await newAlerts(pr) : [];
     const blocking = copilotThreads + acceptance + alerts.length;
     const requestedForHead = requests.some((r) => r.sha === pr.head.sha);
 
-    const action = fixLoopAction({ reviewedHead, acceptance: verdict.conclusion, blocking, busy, requestedForHead, rounds: requests.length, maxRounds: maxFixRounds });
+    const action = fixLoopAction({ reviewedHead, acceptance: verdict?.conclusion, blocking, failing: failing.length, busy, requestedForHead, rounds: requests.length, maxRounds: maxFixRounds });
     if (action === "request") {
       if (!mayStart(`PR #${pr.number} fix round`)) return;
       const round = requests.length + 1;
       const asks = [
+        ...failing.map((c) => `- the \`${c.name}\` check fails ([log](${c.html_url})): make it pass;`),
         copilotThreads && `- ${copilotThreads} unresolved Copilot code review comment(s);`,
-        acceptance && `- ${acceptance} blocking finding(s) of the [acceptance review](${verdict.html_url}): \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
-        verdict.conclusion === "neutral" && `- the "Possible" improvements in the [acceptance review](${verdict.html_url}) summary: take the ones a user would notice, skip the rest with a reason;`,
+        acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
+        verdict?.conclusion === "neutral" && `- the "Possible" improvements in the ${acceptanceLink} summary: take the ones a user would notice, skip the rest with a reason;`,
         ...alerts.map((a) => `- CodeQL \`${a.rule?.id}\` (${a.rule?.security_severity_level || a.rule?.severity}) at \`${a.most_recent_instance?.location?.path}:${a.most_recent_instance?.location?.start_line}\`: ${a.most_recent_instance?.message?.text || a.rule?.description} ([alert](${a.html_url}))`),
       ].filter(Boolean);
       await comment(
@@ -594,10 +637,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
           `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`,
         ].join("\n"),
       );
-      core.info(`#${pr.number}: fix round ${round}: ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
+      core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s), ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
     } else if (action === "escalate") {
       await escalate(
-        `${blocking} blocking finding(s) remain (${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`,
+        `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s), ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`,
       );
     }
   }
