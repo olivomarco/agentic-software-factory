@@ -123,12 +123,22 @@ li span {
 #filters button {
   background: #fff;
   color: #291d40;
+  border-color: #8170a6;
+}
+
+#filters button[aria-pressed="false"]:hover {
+  background: #eee5ff;
 }
 
 #filters button[aria-pressed="true"] {
   background: #1d4ed8;
   color: #fff;
+  border-color: #1d4ed8;
   font-weight: bold;
+}
+
+#filters button[aria-pressed="true"]:hover {
+  background: #173da8;
 }
 
 header {
