@@ -48,6 +48,14 @@ async function refresh() {
   summaryEl.textContent = summaryText(todos);
 }
 
+document.addEventListener("keydown", (event) => {
+  const tag = event.target && event.target.tagName;
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  event.preventDefault();
+  input.focus();
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const title = input.value.trim();
