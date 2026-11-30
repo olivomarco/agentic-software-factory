@@ -3,7 +3,8 @@
 //   1. close tickets whose PR was merged into a spec branch (closing keywords
 //      only fire on the default branch);
 //   1b. approve triage's `triage:agent` issues on their own after
-//      AUTO_READY_HOURS without a veto, when a writer opened them;
+//      AUTO_READY_HOURS without a veto, when a writer opened them, and
+//      start the spec of unblocked `triage:spec` issues the same way;
 //   2. assign the Copilot cloud agent to unblocked `ready-for-agent` issues,
 //      targeting factory/spec-<parent> when the parent is an approved spec,
 //      except tickets of a `lane:local` spec (built by implement-spec locally).
@@ -77,7 +78,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
   const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
-  const autoReadyHours = Number(process.env.AUTO_READY_HOURS ?? 12);
+  const autoReadyHours = Number(process.env.AUTO_READY_HOURS ?? 3);
   const minutes = (name, fallback) => (process.env[name] ? Number(process.env[name]) * 60 * 1000 : fallback);
   const limits = {
     ...AGENT_LIMITS,
@@ -334,25 +335,40 @@ module.exports = async ({ github, bot = github, context, core }) => {
     });
   }
 
-  // 1b. Triage's `triage:agent` advice becomes `ready-for-agent` once it stood
-  // AUTO_READY_HOURS without `hold`. Only for issues a writer opened, labelled
-  // by triage or a writer: an outsider's issue still needs a maintainer.
-  async function promote(issue) {
+  // 1b. Triage's advice goes ahead once it stood AUTO_READY_HOURS without
+  // `hold`: `triage:agent` becomes `ready-for-agent`, and an unblocked
+  // `triage:spec` gets a `/spec` comment (posted with the agent token, so
+  // spec.md runs as if a maintainer asked; once per issue). Only for issues a
+  // writer opened, labelled by triage or a writer: an outsider's issue still
+  // needs a maintainer. Approving the spec stays a human gate.
+  const AUTO_SPEC_MARKER = "<!-- factory:auto-spec -->";
+  async function promote(issue, label) {
     const n = issue.number;
     const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: n, per_page: 100 });
-    const last = events.filter((e) => e.event === "labeled" && e.label?.name === "triage:agent").pop();
+    const last = events.filter((e) => e.event === "labeled" && e.label?.name === label).pop();
     const labels = issue.labels.map((l) => l.name || l);
-    if (!autoReady({ labels, labelledAt: last?.created_at, now, hours: autoReadyHours })) return;
+    if (!autoReady({ labels, labelledAt: last?.created_at, now, hours: autoReadyHours, label })) return;
     const by = last.actor?.login || "";
     if (by !== "github-actions[bot]" && !(await isWriter(by))) return;
-    if (!(await isWriter(issue.user?.login || "")) || !(await hasCriteria(issue))) return;
+    if (!(await isWriter(issue.user?.login || ""))) return;
+    if (label === "triage:spec") {
+      if ((issue.issue_dependencies_summary?.blocked_by ?? 0) > 0) return;
+      const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: n, per_page: 100 });
+      if (comments.some((c) => (c.body || "").includes(AUTO_SPEC_MARKER))) return;
+      await comment(n, `/spec\n\n${AUTO_SPEC_MARKER}\n⏱️ Triage asked for a spec ${autoReadyHours} h ago, nothing blocks this issue any more and nobody added \`hold\`, so the factory started the spec. Approving it (\`spec:approved\`) is still yours. [Dispatch run](${runUrl})`);
+      core.info(`#${n}: spec started after the veto window`);
+      return;
+    }
+    if (!(await hasCriteria(issue))) return;
     await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["ready-for-agent"] });
     for (const l of ["needs-triage", "triage:agent"]) await removeLabel(n, l);
     await comment(n, `⏱️ Triage found this small and clear ${autoReadyHours} h ago and nobody added \`hold\`, so the factory approved it for the agent. [Dispatch run](${runUrl})`);
     core.info(`#${n}: approved for the agent after the veto window`);
   }
   if (autoReadyHours > 0) {
-    for (const issue of open.filter((i) => has(i, "triage:agent"))) await attempt(`#${issue.number}`, () => promote(issue));
+    for (const issue of open.filter((i) => has(i, "triage:agent"))) await attempt(`#${issue.number}`, () => promote(issue, "triage:agent"));
+    // shortcut: the kill switch stops model runs, so no automatic specs while paused.
+    if (!paused) for (const issue of open.filter((i) => has(i, "triage:spec"))) await attempt(`#${issue.number}`, () => promote(issue, "triage:spec"));
   }
   open = await openIssues();
 
