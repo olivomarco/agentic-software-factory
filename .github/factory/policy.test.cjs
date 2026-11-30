@@ -40,6 +40,7 @@ const {
   autoReady,
   blockingThreads,
   isAcceptanceThread,
+  skippedSafeOutputs,
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
@@ -527,4 +528,15 @@ test("alerts announce each attention label once per time it is added", () => {
   assert.deepStrictEqual(alertDue({ labels: ["bug"], labeledAt: {} }), []);
   assert.strictEqual(mentions("olivomarco, @org/team"), "@olivomarco @org/team");
   assert.strictEqual(mentions(""), "");
+});
+
+test("a safe output gh-aw skipped is reported, other warnings are not", () => {
+  const skip = "Skipping resolve_pull_request_review_thread for PRRT_x: configuration mismatch (Resource not accessible by integration)";
+  const annotations = [
+    { annotation_level: "warning", message: skip },
+    { annotation_level: "warning", message: "Node.js 20 actions are deprecated" },
+    { annotation_level: "notice", message: "Skipping add_labels for #1" },
+  ];
+  assert.deepStrictEqual(skippedSafeOutputs(annotations), [skip]);
+  assert.deepStrictEqual(skippedSafeOutputs([]), []);
 });
