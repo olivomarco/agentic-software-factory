@@ -474,11 +474,11 @@ function ask(title, text, ok) {
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "yes"), { once: true }));
 }
 
-async function act(action, number, button, text) {
+async function act(action, number, button, text, extra = {}) {
   if (CONFIRM[action] && !(await ask(...CONFIRM[action](number)))) return false;
   if (button) button.disabled = true;
   try {
-    const r = await fetch(`${base}/api/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, number, text }) });
+    const r = await fetch(`${base}/api/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, number, text, ...extra }) });
     const body = await r.json().catch(() => ({}));
     toast(body.message || (r.ok ? "Done" : "Failed"), r.ok);
     if (r.ok) setTimeout(load, 1500);
@@ -1106,7 +1106,7 @@ function render() {
   ({ queue: renderQueue, specs: renderSpecs, pulls: renderPulls, foundations: renderFoundations })[tab](main);
 }
 
-// Each item with its state and missing files. Pickers list what the repo offers; Apply and Redo come later.
+// Each item with its state and missing files. Pickers list what the repo offers; Apply and Redo send a prompt to this session.
 function renderFoundations(main) {
   const f = state.foundations;
   if (!f) return main.append(el("div", { class: "empty", textContent: "Foundations could not be read." }));
@@ -1121,6 +1121,12 @@ function renderFoundations(main) {
     if (i.pr) card.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `Open PR #${i.pr.number}` }));
     const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
     if (picks) card.append(el("div", { class: "hint", textContent: `${picks[0]}: ${picks[1].length ? picks[1].join(", ") : "No presets in this repo"}` }));
+    const choices = picks ? picks[1] : [];
+    const choose = choices.length ? el("select", { "aria-label": picks[0] }, ...choices.map((c) => el("option", { value: c, textContent: c }))) : null;
+    if (choose) card.append(choose);
+    const go = el("button", { class: "btn", textContent: i.done ? "Redo" : "Apply" });
+    go.onclick = () => act("foundations", 0, go, "", { item: i.name, choice: choose?.value || "", mode: i.done ? "redo" : "apply" });
+    card.append(go);
     list.append(card);
   }
   main.append(list);

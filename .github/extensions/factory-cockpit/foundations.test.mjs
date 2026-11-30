@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import { createRequire } from "node:module";
-import { foundationsOf, landingTab, lockReason, LOCKED_ACTIONS } from "./foundations.mjs";
+import { foundationsPrompt, foundationsOf, landingTab, lockReason, LOCKED_ACTIONS } from "./foundations.mjs";
 
 const { FOUNDATIONS, missingFoundations } = createRequire(import.meta.url)("../../factory/policy.cjs");
 const ALL = FOUNDATIONS.flatMap((f) => f.files);
@@ -96,4 +96,37 @@ test("product & design applies only with frontend/; stack is optional", () => {
   assert.equal(items(false).find((i) => i.name === "product & design").applies, false);
   assert.equal(items(true).find((i) => i.name === "product & design").applies, true);
   assert.equal(items(true).find((i) => i.name === "stack").required, false);
+});
+
+const manifest = { files: ["package.json", "tsconfig.json"], architecture: "ARCHITECTURE.node.md", invariantsTest: "invariants.test.js" };
+
+test("Apply on a stack preset names the folder and every manifest file", () => {
+  const p = foundationsPrompt("o/r", "stack", "node", "apply", manifest);
+  for (const s of [".github/factory/presets/node/", "package.json", "tsconfig.json", "ARCHITECTURE.node.md", "invariants.test.js", "stack.json"]) assert.ok(p.includes(s), s);
+  assert.match(p, /\*\*Door:\*\* one-way/);
+});
+
+test("Redo says to update the existing files in place", () => {
+  assert.match(foundationsPrompt("o/r", "architecture", "", "redo"), /update them in place/);
+  assert.doesNotMatch(foundationsPrompt("o/r", "architecture", "", "apply"), /in place/);
+});
+
+test("an item with no options gets an interview prompt, with the app skills for app files", () => {
+  const p = foundationsPrompt("o/r", "product & design", "", "apply");
+  assert.match(p, /interview me/);
+  assert.match(p, /PRODUCT\.md, DESIGN\.md/);
+  assert.match(p, /to-spec, grilling and domain-modeling/);
+  assert.match(p, /\*\*Door:\*\* two-way/);
+});
+
+test("every prompt asks for one PR on foundations/<item> and asks before every push", () => {
+  for (const [item, choice, mode] of [["stack", "", "apply"], ["constitution", "strict", "redo"], ["coding standards", "", "apply"]]) {
+    const p = foundationsPrompt("o/r", item, choice, mode);
+    assert.ok(p.includes(`foundations/${item}`));
+    assert.match(p, /Ask me before every push/);
+  }
+});
+
+test("a stack with no presets still builds a prompt", () => {
+  assert.match(foundationsPrompt("o/r", "stack", "", "apply"), /no presets in this repo/);
 });

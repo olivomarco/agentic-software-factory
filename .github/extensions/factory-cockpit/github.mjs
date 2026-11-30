@@ -228,6 +228,15 @@ function factoryOf(vars, issues, sessions) {
 // ref is given). A missing path reads as nothing.
 const contents = (repo, path) => ghJson(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
 
+export async function presetManifest(repo, choice) {
+  const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}.json`);
+  try {
+    return JSON.parse(Buffer.from(f.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
 async function foundationFacts(repo, vars, prs) {
   const [root, stackFile, presetFiles] = await Promise.all([
     contents(repo, ""),
