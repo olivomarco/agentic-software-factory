@@ -27,7 +27,7 @@ triage.md ........ category + state labels, agent brief or questions (triage ski
   |                  (to-tickets skill), then tickets:ready on the spec        |
   |                  no ticket starts before the whole breakdown exists        |
   v                                                                            v
-dispatch.yml ..... assigns unblocked tickets to the cloud agent (max 3 at a time)
+dispatch.yml ..... assigns unblocked tickets to the cloud agent (max 10 at a time)
                    base = factory/spec-N for spec tickets, else the default branch
   v
 cloud agent ...... draft PR: factory-implementer agent, implement + tdd skills
