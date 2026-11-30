@@ -13,8 +13,8 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
-import { landingTab, lockReason } from "./foundations.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState, presetManifest } from "./github.mjs";
+import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
 import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -111,9 +111,18 @@ function push(entry, msg) {
   for (const res of entry.clients) res.write(`data: ${JSON.stringify(msg)}\n\n`);
 }
 
-async function perform(entry, action, number, text) {
+async function perform(entry, action, number, text, extra = {}) {
   const reason = lockReason((await stateFor(entry)).foundations, action);
   if (reason) throw new CanvasError("locked", reason);
+  if (action === "foundations") {
+    const { item, choice = "", mode } = extra;
+    const state = await stateFor(entry);
+    if (!state.foundations?.items.some((i) => i.name === item && i.applies)) throw new CanvasError("bad_input", `Unknown foundations item ${item}`);
+    if (!["apply", "redo"].includes(mode)) throw new CanvasError("bad_input", "Mode is apply or redo");
+    const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
+    await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest) });
+    return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
+  }
   if (action === "capture" || action === "grill-new") {
     const n = await createIssue(entry.repo, text);
     entry.cache = null;
@@ -193,8 +202,8 @@ async function startServer(entry) {
       }
       if (req.method === "POST" && path === "/api/action") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
-        const { action, number, text } = JSON.parse(await readBody(req));
-        return send(200, { message: await perform(entry, action, Number(number), text) });
+        const { action, number, text, item, choice, mode } = JSON.parse(await readBody(req));
+        return send(200, { message: await perform(entry, action, Number(number), text, { item, choice, mode }) });
       }
       send(404, { message: "not found" });
     } catch (e) {

@@ -57,3 +57,44 @@ export function landingTab(foundations, explicit) {
   if (explicit) return explicit;
   return foundations?.missing?.length ? "foundations" : "queue";
 }
+
+const APP_FILES = ["ARCHITECTURE.md", "PRODUCT.md", "DESIGN.md"];
+const ONE_WAY = ["constitution", "stack"];
+const PRESETS_DIR = ".github/factory/presets";
+
+// The prompt the Apply and Redo buttons send to the Copilot CLI session. choice
+// is a preset or profile id ("" when the item has none); manifest is the
+// preset's parsed JSON ({ files, architecture, invariantsTest }) when the repo
+// has one. Nothing here runs anything: the agent does the work, and asks first.
+export function foundationsPrompt(repo, item, choice, mode, manifest = null) {
+  const found = FOUNDATIONS.find((f) => f.name === item);
+  const files = found ? found.files : item === "stack" ? ["stack.json"] : [item];
+  const redo = mode === "redo";
+  const lines = [`${redo ? "Redo" : "Set up"} the "${item}" foundation of ${repo}: ${files.join(", ")}.`];
+  if (choice && item === "stack") {
+    const list = manifest ? [...(manifest.files || []), manifest.architecture, manifest.invariantsTest].filter(Boolean) : [];
+    lines.push(
+      `Chosen preset: ${choice}, in the folder ${PRESETS_DIR}/${choice}/ with its manifest ${PRESETS_DIR}/${choice}.json.`,
+      list.length ? `The manifest names these files: ${list.join(", ")}. Cover every one.` : "Read the manifest for its files, architecture and invariantsTest, and cover every one.",
+    );
+  } else if (choice) {
+    lines.push(`Chosen profile: ${choice}, the file ${PRESETS_DIR}/${choice}.`);
+  } else {
+    lines.push(`There is nothing to pick from${item === "stack" ? " (no presets in this repo)" : ""}: interview me, one question at a time with the ask_user tool, and write ${files.join(", ")} from my answers.`);
+  }
+  if (files.some((f) => APP_FILES.includes(f))) {
+    lines.push("For these files, use the to-spec, grilling and domain-modeling skills in .github/skills/ (read them first).");
+  }
+  if (item === "deployment") lines.push("Run the deployment interview (olivomarco/agentic-software-factory#93).");
+  lines.push(
+    redo
+      ? "Read the current files and update them in place, keeping this repo's own decisions. Do not re-render them from the preset."
+      : "Render and adjust the files for this repo.",
+  );
+  if (item === "stack") lines.push("Write stack.json from the manifest.");
+  lines.push(
+    `Work on branch foundations/${item}. Open one pull request into the default branch, with a body written with the pr skill and \`**Door:** ${ONE_WAY.includes(item) ? "one-way" : "two-way"}\`.`,
+    "Ask me before every push.",
+  );
+  return lines.join("\n");
+}
