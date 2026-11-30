@@ -52,7 +52,7 @@ outcome:
 | Outcome | Label | Next step |
 |---|---|---|
 | Small and clear | `triage:agent` | It writes an agent brief with acceptance criteria. A maintainer adds `ready-for-agent`; when a maintainer opened the issue, the dispatcher adds it after 3 hours unless someone adds `hold`. |
-| Clear, but needs a design | `triage:spec` | Comment `/spec`. When a maintainer opened the issue, the dispatcher comments it after 3 hours, once nothing blocks the issue, unless someone adds `hold`. |
+| Clear, but needs a design | `triage:spec` | Comment `/spec`. When a maintainer opened the issue, the dispatcher comments it at its next sweep, once nothing blocks the issue, unless someone adds `hold`. You still approve the spec. |
 | Open decisions | `triage:grill` | Grill it in the cockpit. |
 | Missing facts only the reporter has | `needs-info` | The reporter answers on the issue. |
 | Duplicate | `possible-duplicate` | A maintainer closes one. |
@@ -148,13 +148,22 @@ Each check answers a different question.
 The acceptance review reads the diff as data and never runs it, so code in a
 pull request cannot steer its own review.
 
+A ticket pull request into a spec branch gets the automated checks only. The
+two reviews run once, on the spec's integration pull request, against the
+whole spec: one review per feature instead of one per ticket.
+
 ## The fix loop
 
 Once both reviews have judged the latest commit, the dispatcher collects
 their findings and any new CodeQL alerts, and asks the agent to address them
 in one comment. The new commit goes through every check again. Failed tests
 and merge conflicts go back to the agent at once, without waiting for the
-reviews.
+reviews. Advisory findings never start a round.
+
+A ticket pull request into a spec branch gets one round, for failed checks,
+conflicts and new CodeQL alerts. On an integration pull request the agent
+opens a fix pull request into the spec branch; once it merges, the
+integration pull request is reviewed again.
 
 After two rounds (`FACTORY_MAX_FIX_ROUNDS`), or a round that produces no new
 commit, the pull request gets `needs-human`. The cap exists because each round
@@ -181,6 +190,13 @@ A low-risk pull request merges when the required checks pass, both reviews
 are clean and no review thread is open. A high-risk one gets a comment with an
 **Open in Codespace** button: a codespace on the branch, with the app running
 and the review threads next to the code. You approve there or on GitHub.
+
+Inside a feature, a ticket that is high risk only for its size, a one-way
+door or text agents read (skills, agent prompts, rule files) merges into
+`factory/spec-N` without waiting: you judge it once, on the integration pull
+request, which lists every such ticket. A ticket changing code that runs
+(workflows, factory scripts, `scripts/`, manifests) or the constitution still
+waits for you. Add `hold` to stop any ticket.
 
 The gate posts its verdict as a required status check, and the branch rulesets
 require that check. Branch protection does the blocking; the gate only

@@ -75,7 +75,7 @@ function gateOf(rollup) {
 // steps 4-5): the verdict on this head, or "reviewing" once the dispatcher
 // started it, and how many fix rounds it asked for.
 export function acceptanceOf(p, check) {
-  const mode = acceptanceMode(p.headRefName);
+  const mode = acceptanceMode(p.headRefName, p.baseRefName);
   if (!mode) return null;
   const bodies = (p.comments || []).map((c) => c.body || "");
   const started = bodies.some((b) => ACCEPTANCE_MARKER_RE.exec(b)?.[1] === p.headRefOid);
@@ -84,7 +84,7 @@ export function acceptanceOf(p, check) {
     mode,
     verdict: concluded ? check.state : check || started ? "reviewing" : null,
     url: check?.url || null,
-    rounds: mode === "ticket" ? bodies.filter((b) => parseFixRequest(b)).length : 0,
+    rounds: bodies.filter((b) => parseFixRequest(b)).length,
   };
 }
 
@@ -282,7 +282,7 @@ export async function loadState(repo) {
   const specs = await Promise.all(openIssues.filter(isSpec).map((s) => withTickets(repo, s)));
   // Comments only where the acceptance review runs, over REST: it keeps the
   // GraphQL PR list light.
-  const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName)
+  const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName, p.baseRefName)
     ? { ...p, comments: await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues/${p.number}/comments?per_page=100`]).then((x) => x.flat()).catch(() => []) }
     : p)));
 

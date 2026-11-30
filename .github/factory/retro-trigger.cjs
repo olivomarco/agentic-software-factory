@@ -27,6 +27,7 @@ const {
   isCopilotReviewerLogin,
   AGENT_RETRY_MARKER,
   parseFixRequest,
+  isSpecBranch,
 } = require("./policy.cjs");
 
 const BRANCH = "factory-retro";
@@ -75,9 +76,10 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
     : [];
   const prComments = await list(github.rest.issues.listComments, { issue_number: pr.number });
 
-  // Gate calibration. A hold label means a human was asked for, whatever the rules.
+  // Gate calibration. A hold label means a human was asked for, whatever the
+  // rules; a ticket PR into a spec branch merged without one (riskDeferred).
   let gate = null;
-  if (labels.includes("risk:high") && !labels.some((l) => ["hold", "needs-human"].includes(l))) {
+  if (labels.includes("risk:high") && !labels.some((l) => ["hold", "needs-human"].includes(l)) && !isSpecBranch(pr.base.ref)) {
     const keys = riskKeys.map(gateKey);
     const events = await list(github.rest.issues.listEvents, { issue_number: pr.number });
     const heldAt = events.find((e) => e.event === "labeled" && e.label?.name === "risk:high")?.created_at;
