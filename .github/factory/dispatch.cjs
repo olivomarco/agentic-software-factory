@@ -73,7 +73,7 @@ const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
 module.exports = async ({ github, bot = github, context, core }) => {
   const { owner, repo } = context.repo;
   const fullName = `${owner}/${repo}`;
-  const maxActive = Number(process.env.MAX_ACTIVE || 5);
+  const maxActive = Number(process.env.MAX_ACTIVE || 10);
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
   const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);

@@ -51,14 +51,14 @@ jobs:
           sparse-checkout: .github/factory
       - uses: actions/github-script@v9
         env:
-          MAX_ACTIVE: ${{ vars.FACTORY_MAX_ACTIVE || '5' }}
+          MAX_ACTIVE: ${{ vars.FACTORY_MAX_ACTIVE || '10' }}
           MAX_FIX_ROUNDS: ${{ vars.FACTORY_MAX_FIX_ROUNDS || '2' }}
           MAX_AGENT_RETRIES: ${{ vars.FACTORY_MAX_AGENT_RETRIES || '2' }}
           AUTO_READY_HOURS: ${{ vars.FACTORY_AUTO_READY_HOURS || '12' }}
           AGENT_NO_PR_MINUTES: ${{ vars.FACTORY_AGENT_NO_PR_MINUTES || '30' }}
           AGENT_SESSION_MINUTES: ${{ vars.FACTORY_AGENT_SESSION_MINUTES || '90' }}
           PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}
-          MAX_SESSIONS_PER_DAY: ${{ vars.FACTORY_MAX_SESSIONS_PER_DAY || '60' }}
+          MAX_SESSIONS_PER_DAY: ${{ vars.FACTORY_MAX_SESSIONS_PER_DAY || '120' }}
           BOT_TOKEN: ${{ github.token }}
         with:
           github-token: ${{ secrets.GH_AW_AGENT_TOKEN }}
