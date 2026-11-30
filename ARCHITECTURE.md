@@ -2,8 +2,7 @@
 
 How the todo app is shaped and where new code goes. `CODING_STANDARDS.md`
 covers how a line is written; this file covers which module it belongs in
-and which boundaries it must keep. Reviews cite these headings the same way:
-`[Standards] Layers: …`.
+and which boundaries it must keep.
 
 The rules apply to new and changed code. Existing code that does not match is
 known drift: it moves only through its own ticket.
@@ -14,34 +13,33 @@ known drift: it moves only through its own ticket.
 Dependencies point one way, left to right:
 
 - Backend: `server.js` → `app.js` (HTTP, routing, validation) → store.
-- Frontend: `app.js` → `logic.js`. The frontend talks to the backend only
-  through the HTTP API.
+- Frontend: `app.js` → `logic.js`.
 
 Rules:
 
-- `frontend/` never imports or references `backend/`, and `backend/` loads
-  frontend files only as static assets.
+- The frontend reaches the backend only through the HTTP API; the backend
+  serves frontend files only as static assets.
 - `frontend/logic.js` is pure: no `document`, `window`, `fetch` or other
   browser globals, so Node tests can load it.
 - `createApp()` returns a server without listening, and each call has its
   own state, so tests can run isolated instances.
 
-Drift: the store lives inside `createApp()` as an array. New storage code
-goes in `backend/store.js` (see Where new things go).
+Drift: the store lives inside `createApp()` as an array.
 
 ## HTTP API contract
 
-The only boundary between frontend and backend. The routes themselves are
-defined in `backend/app.js` and pinned by `backend/app.test.js`.
+The routes are defined in `backend/app.js` and pinned by
+`backend/app.test.js`.
 
 - A todo is `{ id, title, done }`; `id` is a positive integer the server
   assigns.
 - Changes are additive: new fields, routes or optional inputs. Renaming or
-  removing a field, route or status code is a one-way door and needs an ADR.
+  removing a field, route or status code is a one-way door.
 
 ## Invariants
 
-- Backend code requires only `node:` modules and relative paths.
+- Zero dependencies: backend code requires only `node:` modules and relative
+  paths.
 - The browser runs the files in `frontend/` as written, as classic scripts:
   no bundler and no ES module imports between them.
 - The server serves a fixed allow-list of static files (`STATIC_FILES`),
@@ -59,14 +57,13 @@ Codespace and in CI, so code assumes no cloud, container or host.
   `backend/server.js` (`PORT` today); `createApp()` takes what it needs as
   arguments. A new setting gets a working default so `npm start` needs no
   setup.
-- Choosing a deployment target (container image, Azure, AWS, …) or running
-  more than one instance needs an ADR; this section then records the result.
+- Once an ADR picks a deployment target (container image, Azure, AWS, …),
+  this section records it.
 
 ## Cross-cutting concerns
 
-- Errors: route handlers return `{ error }` with a fixed message the client
-  can show. Unexpected errors map to a generic message; the detail goes to
-  the server log. Drift: the catch-all in `createApp()` echoes `err.message`.
+- Errors: the detail of an unexpected error goes to the server log (stderr).
+  Drift: the catch-all in `createApp()` echoes `err.message`.
 - Logging: plain lines on stdout (events) and stderr (errors), so any host
   can collect them. Today only `server.js` logs, at startup.
 
@@ -78,14 +75,15 @@ Codespace and in CI, so code assumes no cloud, container or host.
   function the route calls; frontend display rules go in `frontend/logic.js`.
 - Persistence (issue #8): `backend/store.js` exporting `list`, `create`,
   `update` and `remove`, passed into `createApp()`; the in-memory store stays
-  the default for tests. The storage choice needs an ADR.
+  the default for tests.
 - New page behaviour: DOM wiring in `frontend/app.js`, the logic behind it in
   `frontend/logic.js` with a test.
 - New static file: add it to `STATIC_FILES` and load it from `index.html`.
 
 ## When to write an ADR
 
-Write one in `docs/adr/` when a change:
+Every one-way door gets an ADR in `docs/adr/`, written before the code. A
+change is one when it:
 
 - adds a dependency, a build step or a new runtime;
 - changes the HTTP API contract in a non-additive way;
