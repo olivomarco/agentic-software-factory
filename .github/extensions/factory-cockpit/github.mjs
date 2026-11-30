@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
+import { detectPreset, repoHasCode } from "./codebase.mjs";
 import { foundationsOf } from "./foundations.mjs";
 
 // Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
@@ -237,6 +238,21 @@ export async function presetManifest(repo, choice) {
   }
 }
 
+// Whether the repo has code, and the preset and shape detected from the
+// default branch's tracked files (manifests read through the contents API).
+async function codeFacts(repo) {
+  const tree = await ghJson(["api", `repos/${repo}/git/trees/HEAD?recursive=1`]).catch(() => null);
+  if (!tree?.tree) return null;
+  const paths = tree.tree.filter((t) => t.type === "blob").map((t) => t.path);
+  const manifests = paths.filter((p) => /(?:^|\/)(package\.json|pom\.xml|build\.gradle.*)$/.test(p) && !/^(\.github|\.devcontainer|scripts|docs)\//.test(p));
+  const text = {};
+  await Promise.all(manifests.map(async (p) => {
+    const f = await contents(repo, p);
+    text[p] = f?.content ? Buffer.from(f.content, "base64").toString("utf8") : "";
+  }));
+  return { hasCode: repoHasCode(paths), ...detectPreset(paths, (p) => text[p] || "") };
+}
+
 async function foundationFacts(repo, vars, prs) {
   const [root, stackFile, presetFiles] = await Promise.all([
     contents(repo, ""),
@@ -252,6 +268,7 @@ async function foundationFacts(repo, vars, prs) {
   const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
   return {
     files: names,
+    code: await codeFacts(repo),
     frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
     vars,
     stack,

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { detectPreset, repoHasCode, SHAPES } from "./codebase.mjs";
+import { detectPreset, mapCodebasePrompt, repoHasCode, RULE_FILES, SHAPES } from "./codebase.mjs";
 
 const files = (...f) => f;
 const spring = { "pom.xml": "<parent>spring-boot-starter-parent</parent>" };
@@ -104,4 +104,21 @@ const presets = ".github/factory/presets";
 test("every detectable preset is a catalogue folder", { skip: !existsSync(presets) }, () => {
   const folders = readdirSync(presets);
   for (const name of Object.keys(SHAPES)) assert.ok(folders.includes(name), name);
+});
+
+test("the prompt names the skill, the detection, ask_user and asking before push", () => {
+  const p = mapCodebasePrompt("o/r", { preset: "node", shape: "api-static-frontend" }, []);
+  for (const part of ["map-codebase", "node", "api-static-frontend", "ask_user", "Ask me before every push"]) assert.match(p, new RegExp(part));
+  assert.doesNotMatch(p, /in place|Do not rewrite/);
+});
+
+test("with no match the prompt says none, ask me", () => {
+  assert.match(mapCodebasePrompt("o/r", { preset: null, shape: null }, []), /none, ask me/);
+});
+
+test("when the rule files exist the prompt says to update in place", () => {
+  const p = mapCodebasePrompt("o/r", { preset: "node", shape: "api-static-frontend" }, RULE_FILES);
+  assert.match(p, /^Redo/);
+  assert.match(p, /update them in place/);
+  assert.match(p, /Do not rewrite/);
 });

@@ -46,3 +46,21 @@ export function detectPreset(files, read = () => "") {
   })();
   return { preset, shape: preset ? SHAPES[preset] : null };
 }
+
+export const RULE_FILES = ["ARCHITECTURE.md", "CODING_STANDARDS.md", "GLOSSARY.md"];
+
+// The Map codebase prompt. detected is { preset, shape } from detectPreset;
+// existing is the file names the repo already has. Nothing here runs anything:
+// the agent does the work, and asks first.
+export function mapCodebasePrompt(repo, { preset, shape } = {}, existing = []) {
+  const redo = RULE_FILES.every((f) => existing.includes(f));
+  return [
+    `${redo ? "Redo" : "Run"} Map codebase for ${repo} with the map-codebase skill at .github/skills/map-codebase/SKILL.md (read it first).`,
+    preset ? `Detected preset: ${preset}. Detected shape: ${shape}. Confirm both with me.` : "Detected preset and shape: none, ask me.",
+    redo
+      ? `${RULE_FILES.join(", ")} already exist: update them in place, keeping this repo's own decisions. Do not rewrite them.`
+      : `${RULE_FILES.join(", ")} do not all exist yet: draft the missing ones.`,
+    "Use the ask_user tool for every open item, one question at a time.",
+    "Open one pull request with the files, with a body written with the pr skill. Ask me before every push.",
+  ].join("\n");
+}

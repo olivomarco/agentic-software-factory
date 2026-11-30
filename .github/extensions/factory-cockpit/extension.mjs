@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState, presetManifest } from "./github.mjs";
+import { mapCodebasePrompt } from "./codebase.mjs";
 import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
 import { startSession } from "./sessions.mjs";
 
@@ -119,6 +120,10 @@ async function perform(entry, action, number, text, extra = {}) {
     const state = await stateFor(entry);
     if (!state.foundations?.items.some((i) => i.name === item && i.applies)) throw new CanvasError("bad_input", `Unknown foundations item ${item}`);
     if (!["apply", "redo"].includes(mode)) throw new CanvasError("bad_input", "Mode is apply or redo");
+    if (item === "map-codebase") {
+      const found = state.foundations.items.find((i) => i.name === item);
+      return `Map codebase ${await startSession(session, "Map codebase", mapCodebasePrompt(entry.repo, found, found.existing))}`;
+    }
     const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
     await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest) });
     return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
