@@ -1,0 +1,6 @@
+{
+  "testFile": "(^|/)(tests?|__tests__|src/test)/|\\.(test|spec)\\.[cm]?[jt]sx?$|Tests?\\.(java|kt|cs)$",
+  "test": "npm test",
+  "testOne": "node --test {file}",
+  "sensitive": ["^package(-lock)?\\.json$"]
+}
