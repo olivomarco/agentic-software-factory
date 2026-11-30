@@ -2,7 +2,6 @@
 
 ## 1. More skills
 
-- `humanize-content`: customize it for this repo's voice.
 - App rebuild skills for Azure.
 - Skills for Azure AI agents and apps.
 - Cloud architecture diagram skill.

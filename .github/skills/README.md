@@ -23,6 +23,12 @@ hook. Its launcher downloads a checksum-verified engine binary on first run,
 which a locked-down cloud agent may not reach; the skill then falls back to
 reading `PRODUCT.md` and `DESIGN.md` directly.
 
+`humanize-content` comes from
+[olivomarco/ai-dev-skills](https://github.com/olivomarco/ai-dev-skills) at commit
+`945164c21d37d672e796022135c916f9373398e1`, without its `evals/`. It writes in
+a fixed professional, direct voice instead of asking for one and saving it to
+`TONE-OF-VOICE.md`.
+
 | Skill | Used by |
 | --- | --- |
 | `ponytail` | coding agents, including `factory-implementer`, before implementation and review fixes; no manual activation |
@@ -37,6 +43,7 @@ reading `PRODUCT.md` and `DESIGN.md` directly.
 | `improve-codebase-architecture` | the weekly `architecture-scout` workflow (report only) and the cockpit's Architecture review (report and grilling) |
 | `codebase-design` | `tdd` and `improve-codebase-architecture`: deep modules, seams, the deletion test |
 | `retro` | the `retro` workflow on friction that repeats across merged agent PRs, and the weekly `retro-prune` workflow (both open `retro` PRs); `/retro` in a local session after a hard run |
+| `humanize-content` | any agent writing prose (docs, PR bodies, issue comments, UI copy), loaded through its description |
 | `impeccable` | UI work in `frontend/`: named explicitly (`/impeccable shape`, `audit`, `polish`, ...); not loaded automatically |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
