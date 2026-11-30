@@ -8,7 +8,9 @@ const files = (...f) => f;
 const spring = { "pom.xml": "<parent>spring-boot-starter-parent</parent>" };
 const read = (map) => (p) => map[p] ?? "";
 
-test("this repo is node with the API and static frontend shape", () => {
+const inOwnRepo = existsSync("package.json") && JSON.parse(readFileSync("package.json", "utf8")).name === "sdlc-factory-demo";
+
+test("this repo is node with the API and static frontend shape", { skip: !inOwnRepo }, () => {
   const repo = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter(Boolean);
   const got = detectPreset(repo, (p) => readFileSync(p, "utf8"));
   assert.deepEqual(got, { preset: "node", shape: "api-static-frontend" });
