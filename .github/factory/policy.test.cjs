@@ -612,8 +612,17 @@ test("a superseding ADR with the moved link wins", () => {
   assert.deepEqual(deploymentStatus(arch("docs/adr/0002-deploy.md"), reader(files)), { state: "target", name: "AWS" });
 });
 
-test("this repo's own deployment decision is done, deferred", () => {
-  const root = path.join(__dirname, "..", "..");
+const ownRoot = path.join(__dirname, "..", "..");
+const inOwnRepo = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ownRoot, "package.json"), "utf8")).name === "sdlc-factory-demo";
+  } catch {
+    return false;
+  }
+})();
+
+test("this repo's own deployment decision is done, deferred", { skip: !inOwnRepo }, () => {
+  const root = ownRoot;
   const read = (p) => {
     try {
       return fs.readFileSync(path.join(root, p), "utf8");
