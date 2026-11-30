@@ -63,3 +63,20 @@ test("constitution profiles: strict is the root file, prototype keeps its articl
   assert.match(text(prototype, "Evidence over assertion"), /screenshots are optional/);
   assert.doesNotMatch(text(strict, "Evidence over assertion"), /screenshots are optional/);
 });
+
+test("preset python: stackRules treat tests as tests and manifests as sensitive", () => {
+  const { stackRules } = require("./policy.cjs");
+  const manifest = JSON.parse(read(path.join(presets, "python", "manifest.json")));
+  const { testFile, sensitive } = stackRules(manifest);
+  const isSensitive = (f) => sensitive.some((r) => r.test(f));
+  assert.ok(testFile.test("test_x.py"));
+  assert.ok(testFile.test("app/x_test.py"));
+  assert.ok(testFile.test("tests/conftest.py"));
+  assert.ok(!testFile.test("app/x.py"));
+  assert.ok(isSensitive("pyproject.toml"));
+  assert.ok(isSensitive("requirements-dev.txt"));
+  assert.ok(isSensitive("uv.lock"));
+  assert.ok(isSensitive("setup.py"));
+  assert.ok(!isSensitive("app/x.py"));
+  assert.ok(manifest.codeqlLanguages.includes("python"));
+});
