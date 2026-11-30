@@ -1,53 +1,29 @@
 # Contributor instructions
 
-Demo todo app used to exercise the SDLC factory workflow. Zero dependencies; Node 22+.
+Demo todo app that exercises the SDLC factory. Node 22, zero dependencies.
 
-`CONSTITUTION.md` holds the principles behind every rule here; read it first, and decide by it when no rule covers a case.
+## Read first
 
-- `backend/` - plain Node HTTP server and REST API (`/api/todos`). In-memory storage.
-- `frontend/` - static HTML/CSS/JS served by the backend. Pure logic lives in `frontend/logic.js` so it can be unit tested.
-
-Before adding a module, route, file or dependency, read `ARCHITECTURE.md`: layers, the HTTP API contract and where new code goes.
+- `CONSTITUTION.md`: the principles behind every rule; decide by it when no rule covers a case.
+- `CODING_STANDARDS.md`: before writing or reviewing code.
+- `ARCHITECTURE.md`: before adding a module, route, file or dependency.
+- `GLOSSARY.md` and `docs/adr/`: before naming a concept or making a lasting decision (see `docs/agents/domain.md`).
 
 ## Commands
 
-- `npm start` - run on http://localhost:3000 (`PORT` overrides)
-- `npm test` - run all backend and frontend tests (`node --test`)
+- `npm start`: http://localhost:3000 (`PORT` overrides)
+- `npm test`: every test
 
-## Conventions
+## Boundaries
 
-- Add or update tests alongside every behavior change (`*.test.js` next to the code).
-- Keep the project dependency-free unless a ticket requires otherwise.
-- Do not modify `.github/`, `.devcontainer/` or `scripts/` in a feature or review change; workflow, agent, environment and instruction changes need a separate human-reviewed PR (enforced by `CODEOWNERS`).
-- Environment setup lives in `scripts/bootstrap.sh`, shared by the dev container (Codespaces), the cloud agent and CI.
+- Feature and review changes stay in app code and docs. Changes to `.github/`, `.devcontainer/`, `scripts/` and the rule files above go in their own pull request; the risk gate and `CODEOWNERS` hold them for a human.
+- Environment setup: `scripts/bootstrap.sh` (dev container, cloud agent, CI).
 
-## Agent skills
+## Skills
 
-Skills in `.github/skills/` come from [mattpocock/skills](https://github.com/mattpocock/skills)
-and [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT).
+Before implementing code or addressing review feedback, load `.github/skills/ponytail/SKILL.md` in `full` mode, without announcing it. The constitution wins over it.
 
-Before implementing code or addressing review feedback, load
-`.github/skills/ponytail/SKILL.md` in default `full` mode without a manual
-command or mode announcement. Use the smallest complete solution; repository
-testing, security, accessibility and PR evidence requirements still apply.
-
-### Issue tracker
-
-GitHub issues, with native sub-issues and blocked-by dependencies. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) plus the factory's own labels. See `docs/agents/triage-labels.md`.
-
-### Implementing and reviewing
-
-The cloud agent builds one ticket with `implement` and `tdd` and writes the PR
-with `pr` (Summary, Evidence, Merge Danger with `**Door:** one-way|two-way`).
-`code-review` (adapted for Copilot code review) reviews every PR on
-`[Standards]`; the Opus acceptance review (`acceptance.md`) checks it against
-the ticket's acceptance criteria and posts `[Acceptance]` findings. `implement-spec` builds a whole approved spec from
-one local session. See `.github/skills/README.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when the first term or decision is settled. See `docs/agents/domain.md`.
+- Tickets: GitHub issues with sub-issues and blocked-by edges, see `docs/agents/issue-tracker.md`.
+- Labels: `docs/agents/triage-labels.md`.
+- PR bodies: the `pr` skill, with `**Door:** one-way|two-way`.
+- Which skill does what in the factory: `.github/skills/README.md`.
