@@ -116,7 +116,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, acceptance reviews, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: the Standards axis (the acceptance review owns Spec on factory PRs); local reviews keep both axes |
-| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times; a `test` or `tests-bite` check that failed in a step goes to `@copilot` at once, without waiting for the reviews (a job lost without a failed step is the risk gate's to re-run), then `needs-human`; also `needs-human` when a round ends without a new commit. Advisory-only findings get one round and never escalate; the gate waits for that round before merging. CodeQL alerts the PR's base (a spec branch) already has are not the ticket's |
+| Review fix loop | `.github/factory/dispatch.cjs` (step 5) | Once both Copilot code review and the acceptance review have judged the head, `@copilot` addresses Copilot's comments, `[Acceptance]` findings and new CodeQL alerts, `FACTORY_MAX_FIX_ROUNDS` times; a `test` or `tests-bite` check that failed in a step, or a conflict with the base, goes to `@copilot` at once, without waiting for the reviews (a job lost without a failed step is the risk gate's to re-run), then `needs-human`; also `needs-human` when a round ends without a new commit. Advisory-only findings get one round and never escalate; the gate waits for that round before merging. CodeQL alerts the PR's base (a spec branch) already has are not the ticket's |
 | CI | `.github/workflows/ci.yml` | `test` (app) and `factory` (policy tests) |
 | Tests bite | `.github/workflows/tests-bite.yml`, `.github/factory/tests-bite.cjs` | `tests-bite` check: the test files a PR adds or changes must fail on the base branch and pass on the PR. Source changes without a test fail (`.github/`, `scripts/`, `docs/`, `samples/` and Markdown are not source); `docs`/`refactor`/`test`/`ci`/`build` titles, PRs without source changes and integration PRs skip |
 | CodeQL | `.github/workflows/codeql.yml` | `analyze` check: CodeQL `security-extended` on the app (JavaScript/TypeScript) and on the factory's own workflows (`actions`), on every PR, on pushes to `main` and `factory/**`, and weekly. GitHub turns the results into a `CodeQL` check on the PR; the `code_scanning` ruleset rule blocks merging new high/critical security alerts or errors |
@@ -160,12 +160,6 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 6. Settings > Codespaces: add a **prebuild** for the default branch with
    `.devcontainer/devcontainer.json`, so review codespaces open in seconds, and
    set an idle timeout and a machine-type limit in your codespaces policies.
-7. Settings (your profile) > Copilot > Cloud: select **Enable Agent Merge
-   automatically for pull requests I create**, as the owner of
-   `GH_AW_AGENT_TOKEN` (agent PRs show that user as author). Turn on
-   **Resolve merge conflicts** only: the dispatcher's fix loop already handles
-   failed checks, within its round cap, the session cap and the kill switch.
-   On a PR it did not cover, **Watch and fix** in the merge box does the same.
 
 ### The agent token
 
@@ -312,7 +306,7 @@ hands the work to a human with a label; the cockpit gathers it all under
 | What fails | What happens |
 |---|---|
 | Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries `FACTORY_MAX_AGENT_RETRIES` times (2): `@copilot` comment on the open PR, or unassign and re-assign. The next failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
-| Merge conflict with the base (a sibling ticket merged first) | Agent Merge (setup step 7) resolves it on the PR branch; the new head goes through the reviews and the gate again. Without it the PR waits for a human |
+| Merge conflict with the base (a sibling ticket merged first) | The dispatcher asks `@copilot` to merge the base and resolve it, as a fix round; the new head goes through the reviews and the gate again. Out of rounds: `needs-human` |
 | CI (`startup_failure`, `timed_out`, or a failed job with no failed step) | The risk gate re-runs the failed jobs once (first attempt only). Real test failures are left to the fix loop |
 | Plan (a ticket could not be published, or the run failed) | The spec does not get `tickets:ready`, so none of its tickets start. Fix or delete the tickets, then add `tickets:ready` yourself to release them |
 | Triage | An issue without a triage label after 1 h gets `triage` re-added (one retry), then `factory:failure` and a comment. **Re-triage** in the cockpit tries again |
@@ -475,10 +469,10 @@ off for team repositories.
   CI only when the `GH_AW_CI_TRIGGER_TOKEN` secret is set (see "Security");
   without it, push a commit or close and reopen them.
 - Merge queues need an organization-owned repository.
-- Agent Merge is enabled per user or per PR in the UI (no API), bills the
-  user who enabled it, ignores `FACTORY_PAUSED` and the session cap, and is
-  not counted as a fix round. Click **Unassign Copilot** in the merge box to stop
-  it on a PR.
+- The factory does not use Copilot's Agent Merge (**Watch and fix**): it is
+  enabled per user in the UI, bills that user and ignores `FACTORY_PAUSED`,
+  the session cap and the round cap. The fix loop covers failed checks and
+  conflicts instead. On your own pull requests it is fine to use.
 
 After changing any `.github/workflows/*.md`, run `gh aw compile --actionlint`
 and commit the `.lock.yml` files with it.

@@ -5,13 +5,15 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
     "users.getAuthenticated": { login: "factory" },
     "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
+    "pulls.get": { mergeable_state: mergeable },
+    "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
   };
   const lists = {
     "pulls.list": [pr],
@@ -59,6 +61,19 @@ test("one fix round covers acceptance findings and new CodeQL alerts", async () 
   assert.match(ask.body, /^@copilot/);
   assert.match(ask.body, /1 blocking finding\(s\) of the \[acceptance review\]/);
   assert.match(ask.body, /CodeQL `js\/xss`/);
+});
+
+test("a test that fails in a step goes back to the agent without waiting for reviews", async () => {
+  const [ask] = await sweep({ checks: { test: "failure" }, failedStep: true });
+  assert.match(ask.body, /^@copilot/);
+  assert.match(ask.body, /the `test` check fails/);
+  assert.deepStrictEqual(await sweep({ checks: { test: "failure" } }), [], "a lost runner is the risk gate's to re-run");
+});
+
+test("a conflict with the base goes back to the agent without waiting for reviews", async () => {
+  const [ask] = await sweep({ mergeable: "dirty" });
+  assert.match(ask.body, /^@copilot/);
+  assert.match(ask.body, /conflicts with `main`: merge `main` into it/);
 });
 
 test("the fix loop waits for Copilot code review of the head", async () => {

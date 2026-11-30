@@ -17,7 +17,8 @@
 //   5. review fix loop: once Copilot code review and the acceptance review
 //      judged the head, ask @copilot to address the Copilot threads,
 //      [Acceptance] threads and new CodeQL alerts on its PRs (a `test` or
-//      `tests-bite` check with a failed step right away), at most
+//      `tests-bite` check with a failed step, or a conflict with the base,
+//      right away), at most
 //      MAX_FIX_ROUNDS times, then label the PR `needs-human`.
 //      @copilot only answers users with write access, hence the agent token.
 // A ticket without an "Acceptance criteria" list (in its body, or in a brief
@@ -515,18 +516,24 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const latestCheck = async (sha, name) =>
     (await bot.rest.checks.listForRef({ owner, repo, ref: sha, check_name: name, filter: "latest" })).data.check_runs.find((c) => c.status === "completed");
 
-  // Test checks that failed in a step. A job that failed without one (a lost
-  // runner) is the risk gate's to re-run, not the agent's to fix.
-  async function failedChecks(sha) {
-    const failed = [];
+  // What keeps an agent PR from merging whatever the reviews say, as fix-round
+  // asks: test checks that failed in a step (a job lost without one is the
+  // risk gate's to re-run) and a conflict with the base.
+  async function brokenHead(pr) {
+    const asks = [];
     for (const name of ["test", "tests-bite"]) {
-      const check = await latestCheck(sha, name);
+      const check = await latestCheck(pr.head.sha, name);
       if (check?.conclusion !== "failure") continue;
       // An Actions check run's id is its job's id.
       const { data: job } = await bot.rest.actions.getJobForWorkflowRun({ owner, repo, job_id: check.id });
-      if (job.steps?.some((s) => s.conclusion === "failure")) failed.push(check);
+      if (job.steps?.some((s) => s.conclusion === "failure")) asks.push(`- the \`${name}\` check fails ([log](${check.html_url})): make it pass;`);
     }
-    return failed;
+    // pulls.list leaves mergeable_state out.
+    const { data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+    if (full.mergeable_state === "dirty") {
+      asks.push(`- the branch conflicts with \`${pr.base.ref}\`: merge \`${pr.base.ref}\` into it and resolve the conflicts, keeping what both sides meant;`);
+    }
+    return asks;
   }
 
   // CodeQL alerts on the PR that neither its base nor the default branch has
@@ -566,7 +573,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
     };
 
     // 4. The acceptance review of this head.
-    const failing = agentPr ? await failedChecks(pr.head.sha) : [];
+    const failing = agentPr ? await brokenHead(pr) : [];
     const verdict = await latestCheck(pr.head.sha, "acceptance");
     if (!verdict && !failing.length) {
       if (paused) return;
@@ -619,7 +626,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       if (!mayStart(`PR #${pr.number} fix round`)) return;
       const round = requests.length + 1;
       const asks = [
-        ...failing.map((c) => `- the \`${c.name}\` check fails ([log](${c.html_url})): make it pass;`),
+        ...failing,
         copilotThreads && `- ${copilotThreads} unresolved Copilot code review comment(s);`,
         acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
         verdict?.conclusion === "neutral" && `- the "Possible" improvements in the ${acceptanceLink} summary: take the ones a user would notice, skip the rest with a reason;`,
@@ -637,10 +644,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
           `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`,
         ].join("\n"),
       );
-      core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s), ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
+      core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
     } else if (action === "escalate") {
       await escalate(
-        `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s), ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`,
+        `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`,
       );
     }
   }

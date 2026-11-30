@@ -291,8 +291,8 @@ function parseFixRequest(body) {
 // Copilot declined or failed: a human takes over. Advisory acceptance findings
 // (verdict `neutral`) get the first round only and never escalate.
 // acceptance: the `acceptance` check's conclusion on the head, or null.
-// failing: test checks that really failed; they need no review to be fixed
-// (and a failing `test` never gets an acceptance review).
+// failing: test checks that really failed, or a conflict with the base; they
+// need no review to be fixed (and a failing `test` never gets an acceptance review).
 function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
   if (busy) return "none";
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
