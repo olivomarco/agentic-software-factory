@@ -13,18 +13,14 @@
 
 Build it through more skills, as needed.
 
-## 3. Architectural standards
-
-Add architectural standards docs. Agents must follow them.
-
-## 4. Scaffolding tool
+## 3. Scaffolding tool
 
 Turn the factory into a scaffolder. A custom issue creates the target repo with the chosen language, tech stack and architectural standards.
 
-## 5. Demo project
+## 4. Demo project
 
 Build a demo project, like the current todo app.
 
-## 6. Evaluate constitution
+## 5. Evaluate constitution
 
 Evaluate adding a constitution that is the formal curriculum/rules that any software engineer must have and respect, so that we orient the job being done (maybe just AGENTS.md?)
