@@ -1,0 +1,30 @@
+{
+  "testFile": "_test\\.go$",
+  "test": "go test ./...",
+  "testOne": "go test {file}",
+  "sensitive": [
+    "^go\\.(mod|sum)$"
+  ],
+  "start": "go run ./cmd/...",
+  "setupAction": "actions/setup-go@v5",
+  "install": "go mod download",
+  "codeqlLanguages": [
+    "go",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/go:1.23",
+  "architecture": {
+    "name": "Go app: cmd/ entry points, internal/ packages",
+    "layers": "cmd/ → internal/handler → internal/service; services never import handlers"
+  },
+  "invariantsTest": "internal/architecture_test.go",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/internal.instructions.md",
+    "CODING_STANDARDS.md",
+    "internal/architecture_test.go"
+  ]
+}

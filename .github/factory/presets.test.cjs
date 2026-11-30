@@ -63,3 +63,15 @@ test("constitution profiles: strict is the root file, prototype keeps its articl
   assert.match(text(prototype, "Evidence over assertion"), /screenshots are optional/);
   assert.doesNotMatch(text(strict, "Evidence over assertion"), /screenshots are optional/);
 });
+
+test("preset go: stackRules treat _test.go as tests and go.mod/go.sum as sensitive", () => {
+  const manifest = JSON.parse(read(path.join(presets, "go", "manifest.json")));
+  const { stackRules } = require("./policy.cjs");
+  const rules = stackRules(manifest);
+  const sensitive = (f) => rules.sensitive.some((r) => r.test(f));
+  assert.ok(rules.testFile.test("x_test.go"));
+  assert.ok(!rules.testFile.test("internal/x.go"));
+  assert.ok(sensitive("go.mod") && sensitive("go.sum"));
+  assert.ok(!sensitive("internal/x.go"));
+  assert.ok(manifest.codeqlLanguages.includes("go"));
+});
