@@ -551,6 +551,7 @@ function isTestFile(path) {
 // changed, no test changed) or "run" the changed tests against base and head.
 function biteMode({ title, files = [], headRef = "" }) {
   if (isSpecBranch(headRef)) return { mode: "skip", reason: "integration pull request (each ticket was checked)", tests: [] };
+  if (/^chore: sync factory\/spec-\d+ with /.test(title || "")) return { mode: "skip", reason: "spec branch sync (each commit was checked on the default branch)", tests: [] };
   const type = titleType(title).label;
   if (BITE_SKIP_TYPES.includes(type)) return { mode: "skip", reason: `${type} change`, tests: [] };
   const tests = files.filter(isTestFile);
