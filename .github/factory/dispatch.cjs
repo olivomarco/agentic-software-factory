@@ -27,6 +27,8 @@
 //      most MAX_FIX_ROUNDS times, then label the PR `needs-human`. On an
 //      integration PR @copilot opens a fix PR into the spec branch. A ticket
 //      PR into a spec branch gets one round, for failing checks and CodeQL.
+//      A thread @copilot answered instead of fixing is not asked again: the
+//      human approving a high-risk PR judges the reply, else it escalates.
 //      @copilot only answers users with write access, hence the agent token.
 // A ticket without an "Acceptance criteria" list (in its body, or in a brief
 // commented by triage or a maintainer) is never assigned: it goes back to
@@ -715,10 +717,14 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
     const analyzed = deferred && (await latestCheck(pr.head.sha, "analyze"));
     const reviewedHead = deferred ? !!analyzed : reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === pr.head.sha);
-    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{body author{login}}}}}}}}`;
-    const threads = (await github.graphql(q, { owner, repo, number: pr.number })).repository.pullRequest.reviewThreads.nodes
-      .filter((t) => !t.isResolved && !t.isOutdated)
-      .map((t) => t.comments.nodes[0] || {});
+    const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{body author{login}}} last:comments(last:1){nodes{author{login}}}}}}}}`;
+    const unresolved = (await github.graphql(q, { owner, repo, number: pr.number })).repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved && !t.isOutdated);
+    // The agent's reply is the last word on a thread it declined.
+    const answered = (t) => isCopilot(t.last?.nodes?.[0]?.author) && !isCopilotReviewerLogin(t.last.nodes[0].author.login);
+    const first = (list) => list.map((t) => t.comments.nodes[0] || {});
+    const isFinding = (c) => isCopilotReviewerLogin(c.author?.login) || isAcceptanceThread({ author: c.author?.login, body: c.body });
+    const threads = first(unresolved.filter((t) => !answered(t)));
+    const declined = first(unresolved.filter(answered)).filter(isFinding).length;
     const copilotThreads = threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
     const acceptanceThreads = threads.filter((c) => isAcceptanceThread({ author: c.author?.login, body: c.body })).length;
     // A failed verdict blocks even when the review anchored no thread.
@@ -730,7 +736,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
 
     const maxRounds = deferred ? Math.min(1, maxFixRounds) : maxFixRounds;
     const acceptanceVerdict = deferred ? "success" : verdict?.conclusion;
-    const action = fixLoopAction({ reviewedHead, acceptance: acceptanceVerdict, blocking, failing: failing.length, busy, requestedForHead, rounds: requests.length, maxRounds });
+    const action = fixLoopAction({ reviewedHead, acceptance: acceptanceVerdict, blocking, declined, humanGate: waitsOnHuman(labels), failing: failing.length, busy, requestedForHead, rounds: requests.length, maxRounds });
     if (action === "request") {
       if (!mayStart(`PR #${pr.number} fix round`)) return;
       const round = requests.length + 1;
@@ -757,7 +763,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
       core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
     } else if (action === "escalate") {
       await escalate(
-        `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`,
+        failing.length + blocking
+          ? `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`
+          : `Copilot declined ${declined} finding(s) and replied why: resolve the threads whose reasons hold, or answer the rest`,
       );
     }
   }

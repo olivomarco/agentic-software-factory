@@ -122,6 +122,7 @@ test("agent health: stuck, failed and closed work is noticed, slow work is not",
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done) }), "ok");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { draft: true, title: "[WIP] Wrap titles" }) }), "stalled", "gave up as WIP");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[WIP] Wrap titles" }) }), "stalled", "marked ready, wrap-up never ran");
+  assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[Blocked] Wrap titles" }) }), "blocked", "the ticket conflicts with a rule");
 });
 
 test("recovery retries once, but never overrides a human", () => {
@@ -130,6 +131,7 @@ test("recovery retries once, but never overrides a human", () => {
   assert.strictEqual(recoveryAction({ status: "stalled" }, { retries: 1 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "closed" }, { retries: 0 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "unassigned" }, { retries: 0 }), "handoff");
+  assert.strictEqual(recoveryAction({ status: "blocked" }, { retries: 0 }), "handoff", "a retry would hit the same conflict");
 });
 
 test("CI failures without a failing step count as infrastructure", () => {
@@ -187,6 +189,13 @@ test("the fix loop asks Copilot at most maxRounds times, then escalates", () => 
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true, busy: true }), "none", "attempt still running");
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
+});
+
+test("findings the agent declined with a reason are not asked again; a human judges them", () => {
+  const base = { reviewedHead: true, acceptance: "success", blocking: 0, declined: 2, busy: false, requestedForHead: true, rounds: 1 };
+  assert.strictEqual(fixLoopAction(base), "escalate", "nobody else would see the replies");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true }), "none", "the approver judges them");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true, blocking: 1, requestedForHead: false }), "request", "other findings still get a round");
 });
 
 test("a really failing test goes back to the agent without waiting for reviews", () => {

@@ -54,6 +54,11 @@ factory specifics:
    The exception is a ticket that is itself about those paths (factory work):
    its implementation and review fixes may change them, and the risk gate
    still holds the pull request for a human (`AGENTS.md` Boundaries).
+   If the ticket asks for something a rule file forbids (`CONSTITUTION.md`,
+   `AGENTS.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`), do not build
+   around it and do not guess: explain the conflict and the rule in the
+   description and start the title with `[Blocked]`. The factory hands the
+   ticket straight to a human, without a retry.
 5. Self-review with the `code-review` skill against the pull request's base
    branch, and fix what it finds before finishing.
 6. Check every item of the ticket's acceptance criteria (in the body, or in

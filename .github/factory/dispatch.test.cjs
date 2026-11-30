@@ -5,8 +5,8 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [] }) {
-  const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [] }) {
+  const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
@@ -80,6 +80,16 @@ test("one fix round covers acceptance findings and new CodeQL alerts", async () 
   assert.match(ask.body, /^@copilot/);
   assert.match(ask.body, /1 blocking finding\(s\) of the \[acceptance review\]/);
   assert.match(ask.body, /CodeQL `js\/xss`/);
+});
+
+test("a finding the agent declined is not asked again, and a human judges the reply", async () => {
+  const declined = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Standards] x", author: { login: "copilot-pull-request-reviewer" } }] }, last: { nodes: [{ author: { login: "Copilot" } }] } };
+  const run = (labels) => sweep({ checks: { test: "success", acceptance: "success" }, reviews: copilotReviewed, threads: [declined], labels, baseAlerts: [{ number: 9 }] });
+  const low = await run([]);
+  assert.ok(!low.some((w) => /^@copilot/.test(w.body || "")), "no second fix round");
+  assert.match(low.find((w) => w.key === "issues.createComment").body, /Copilot declined 1 finding/);
+  const high = await run(["risk:high"]);
+  assert.ok(!high.some((w) => w.key === "issues.addLabels"), "its approver sees the reply; no needs-human");
 });
 
 test("a test that fails in a step goes back to the agent without waiting for reviews", async () => {

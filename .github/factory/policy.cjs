@@ -259,6 +259,7 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
       : ok;
   }
   if (s.failed) return { status: "failed", reason: "the agent's session ended with an error" };
+  if (/^\s*\[Blocked\]/i.test(pr.title || "")) return { status: "blocked", reason: "the agent stopped: the ticket conflicts with a rule (its pull request says which)" };
   // Draft or not: a session can die after marking the PR ready but before
   // its wrap-up (title and description).
   if (/^\s*\[WIP\]/i.test(pr.title || "") && s.finished && now - s.finished > limits.wipMs) {
@@ -268,10 +269,11 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
 }
 
 // What the dispatcher does about an unhealthy ticket: retry up to maxRetries
-// times, except when a human closed the PR or unassigned the agent.
+// times, except when a human closed the PR or unassigned the agent, or the
+// agent itself asked for one (a retry would hit the same conflict).
 function recoveryAction({ status }, { retries, maxRetries = 1 }) {
   if (status === "ok") return "none";
-  if (status === "closed" || status === "unassigned") return "handoff";
+  if (["closed", "unassigned", "blocked"].includes(status)) return "handoff";
   return retries < maxRetries ? "retry" : "handoff";
 }
 
@@ -344,12 +346,16 @@ function parseFixRequest(body) {
 // PR into a spec branch passes true / "success": its only review is CodeQL).
 // failing: test checks that really failed, or a conflict with the base; they
 // need no review to be fixed (and a failing `test` never gets an acceptance review).
-function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
+// declined: threads the agent answered instead of fixing; they are not asked
+// again. A human judges the replies: the one who must approve the PR anyway
+// (humanGate), otherwise the PR goes to one.
+function fixLoopAction({ reviewedHead, acceptance, blocking, declined = 0, humanGate = false, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
   if (busy) return "none";
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
   if (failing > 0) return stuck;
   if (!reviewedHead || !acceptance) return "none";
-  return blocking > 0 ? stuck : "none";
+  if (blocking > 0) return stuck;
+  return declined > 0 && !humanGate ? "escalate" : "none";
 }
 
 // Whether the acceptance check lets the gate merge: advisory findings (neutral) do not block.
