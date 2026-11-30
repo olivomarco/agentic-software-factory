@@ -412,6 +412,9 @@ const STAGE_STATUS = {
   wontfix: "Won't fix",
 };
 
+// A pull request no agent works on until a human acts.
+const waitsOnHuman = (labels) => labels.includes("needs-human") || labels.includes("hold") || (labels.includes("risk:high") && !labels.includes("human-approved"));
+
 // Project field values for an issue or pull request, as returned by the
 // REST issues API (pull requests carry `pull_request` there). null clears.
 function projectValues(item) {
@@ -422,7 +425,7 @@ function projectValues(item) {
     if (item.pull_request.merged_at) status = "Done";
     else if (item.state === "closed") status = "Won't fix";
     else if (item.draft || /^\[WIP\]/i.test(item.title || "")) status = "In progress";
-    else if (has("needs-human") || has("hold") || (has("risk:high") && !has("human-approved"))) status = "Needs human";
+    else if (waitsOnHuman(labels)) status = "Needs human";
     else status = "In review";
     return { Status: status, Kind: "Pull request", Risk: has("risk:high") ? "High" : has("risk:low") ? "Low" : null };
   }
@@ -730,6 +733,7 @@ const mentions = (owners) =>
     .join(" ");
 
 module.exports = {
+  waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,
   projectValues,

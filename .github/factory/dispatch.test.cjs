@@ -5,19 +5,21 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
     "users.getAuthenticated": { login: "factory" },
     "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
+    "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
   };
   const lists = {
-    "pulls.list": tickets.length ? [] : [pr],
+    "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
     "issues.listForRepo": tickets,
+    "issues.listEvents": [{ event: "labeled", label: { name: "ready-for-agent" }, actor: { login: "github-actions[bot]" } }],
     "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
     "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
@@ -39,7 +41,11 @@ async function sweep({ checks = {}, reviews = [], threads = [], base = "main", b
   const github = {
     rest,
     paginate: async (f, a) => (typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
-    request: async () => Promise.reject(Object.assign(new Error("no parent"), { status: 404 })),
+    request: async (route, a) => {
+      if (!route.startsWith("POST")) throw Object.assign(new Error("no parent"), { status: 404 });
+      writes.push({ key: route, ...a });
+      return { data: {} };
+    },
     graphql: async () => ({ repository: { pullRequest: { reviewThreads: { nodes: threads } } }, search: { nodes: [] } }),
   };
   const failed = [];
@@ -98,6 +104,20 @@ test("a ticket whose agent pull request the gate merged into main closes instead
   ];
   const ticket = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline };
   const writes = await sweep({ tickets: [ticket], ticketPrs: [merged] });
-  assert.ok(!writes.some((w) => w.key === "issues.addAssignees"), "no second agent session");
+  assert.ok(!writes.some((w) => w.key.endsWith("/assignees")), "no second agent session");
   assert.ok(writes.some((w) => w.key === "issues.update" && w.issue_number === 1 && w.state === "closed"), "the ticket closes");
+});
+
+test("a ticket whose pull request waits on a human frees its agent slot", async () => {
+  const waiting = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline: [{ event: "assigned", assignee: { login: "Copilot" }, created_at: new Date().toISOString() }] };
+  const next = { number: 2, labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const pr = (labels) => ({ number: 7, body: "Fixes #1", labels: labels.map((name) => ({ name })), head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } });
+  process.env.MAX_ACTIVE = "1";
+  try {
+    const assigned = async (labels) => (await sweep({ tickets: [waiting, next], openPrs: [pr(labels)] })).some((w) => w.key.endsWith("/assignees") && w.issue_number === 2);
+    assert.ok(await assigned(["risk:high"]), "a high-risk PR waits on a human");
+    assert.ok(!(await assigned([])), "a PR in automated review still holds the slot");
+  } finally {
+    delete process.env.MAX_ACTIVE;
+  }
 });

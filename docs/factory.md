@@ -207,7 +207,7 @@ read/write works too.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `FACTORY_MAX_ACTIVE` | 3 | Tickets the cloud agent works on at once |
+| `FACTORY_MAX_ACTIVE` | 5 | Tickets the cloud agent works on at once; a ticket whose PR waits on a human (`risk:high`, `needs-human`, `hold`) does not count |
 | `FACTORY_PAUSED` | unset | `true` pauses the factory (see Kill switch); set it with `scripts/factory-pause.sh` |
 | `FACTORY_MAX_SESSIONS_PER_DAY` | 60 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap. A ticket takes about 3 (start, fix rounds), so 60 is about 20 tickets a day |
 | `FACTORY_OWNERS` | the repository owner (personal repos) | Users or `@org/team` the alerts @-mention, comma-separated |
