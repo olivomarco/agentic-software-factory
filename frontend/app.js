@@ -59,4 +59,20 @@ form.addEventListener("submit", async (event) => {
   refresh();
 });
 
+const themeButton = document.getElementById("theme-toggle");
+let theme = document.documentElement.dataset.theme;
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  themeButton.textContent = themeButtonText(theme);
+  themeButton.setAttribute("aria-pressed", String(theme === "dark"));
+}
+
+themeButton.addEventListener("click", () => {
+  theme = toggleTheme(theme);
+  saveTheme(themeStorage, theme);
+  applyTheme();
+});
+
+applyTheme();
 refresh();
