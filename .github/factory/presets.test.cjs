@@ -3,6 +3,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { stackRules } = require("./policy.cjs");
 const root = path.join(__dirname, "..", "..");
 const presets = path.join(__dirname, "presets");
 const read = (file) => fs.readFileSync(file);
@@ -50,6 +51,17 @@ test("preset node: files match the repo and the manifest matches stack.json", ()
   assert.strictEqual(manifest.test, "npm test");
   assert.strictEqual(manifest.start, "npm start");
   assert.deepStrictEqual(manifest.codeqlLanguages, ["javascript-typescript", "actions"]);
+});
+
+test("preset rust: stackRules treat tests/ as tests and Cargo files as sensitive", () => {
+  const manifest = JSON.parse(read(path.join(presets, "rust", "manifest.json")));
+  const rules = stackRules(manifest);
+  assert.ok(rules.testFile.test("tests/x.rs"));
+  assert.ok(!rules.testFile.test("src/lib.rs"));
+  assert.ok(rules.sensitive.some((r) => r.test("Cargo.toml")));
+  assert.ok(rules.sensitive.some((r) => r.test("Cargo.lock")));
+  assert.ok(rules.sensitive.some((r) => r.test("rust-toolchain.toml")));
+  assert.ok(!rules.sensitive.some((r) => r.test("src/lib.rs")));
 });
 
 test("constitution profiles: strict is the root file, prototype keeps its articles", () => {

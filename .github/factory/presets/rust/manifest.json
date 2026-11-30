@@ -1,0 +1,31 @@
+{
+  "testFile": "(^|/)tests/.+\\.rs$",
+  "test": "cargo test",
+  "testOne": "cargo test --test {file}",
+  "sensitive": [
+    "^Cargo\\.(toml|lock)$",
+    "^rust-toolchain(\\.toml)?$"
+  ],
+  "start": "cargo run",
+  "setupAction": "dtolnay/rust-toolchain@stable",
+  "install": "cargo fetch",
+  "codeqlLanguages": [
+    "rust",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/rust:1",
+  "architecture": {
+    "name": "Binary crate over a library crate",
+    "layers": "src/main.rs (binary) → src/lib.rs (library); the library never depends on the binary; tests live in tests/"
+  },
+  "invariantsTest": "tests/architecture.rs",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/rust.instructions.md",
+    "CODING_STANDARDS.md",
+    "tests/architecture.rs"
+  ]
+}
