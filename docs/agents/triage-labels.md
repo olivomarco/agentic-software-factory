@@ -24,7 +24,7 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `possible-duplicate` | triage | Triage found a likely duplicate |
 | `triage:agent` | triage | With `needs-triage`: small and clear, with a brief; a maintainer approves it (`ready-for-agent`), or the dispatcher does after `FACTORY_AUTO_READY_HOURS` when a writer opened the issue and nobody added `hold` |
 | `triage:grill` | triage | With `needs-triage`: open decisions to settle in a grilling session |
-| `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it, or the dispatcher does after `FACTORY_AUTO_READY_HOURS` once nothing blocks it, when a writer opened the issue and nobody added `hold` |
+| `triage:spec` | triage | With `needs-triage`: clear what and why, needs a design; `/spec` it, or the dispatcher does at its next sweep once nothing blocks it, when a writer opened the issue and nobody added `hold` |
 | `risk:low` / `risk:high` | risk gate | Result of the merge risk policy on a PR |
 | `hold` | a maintainer | Force human review on a PR, whatever its risk; on a `triage:agent` issue, stop the automatic approval |
 | `human-approved` | a maintainer | Human sign-off on a high-risk PR (counts as approval) |
@@ -32,6 +32,7 @@ Factory labels (set by workflows or maintainers, never by the triage skill):
 | `architecture` | architecture scout | Weekly report of deepening candidates; pick one in the cockpit, triage skips it |
 | `retro` | retro, retro prune | PR changing the agent's environment after repeated friction, or pruning it. Test files and `docs/agents/` only: the risk gate may merge it; otherwise merge or close it (closed = rejected) |
 | `lane:local` | the cockpit's Build here | The spec is built locally with `implement-spec`; dispatch skips its tickets |
+| `lane:session` | dispatch | One cloud agent session builds all the spec's tickets in one PR into its spec branch; dispatch skips the others until it merges or fails |
 | `epic` | a cockpit grilling session | Parent of several feature issues (sub-issues), each grilled or `/spec`'d on its own; the epic itself is never `/spec`'d, the queue hides it and a maintainer closes it |
 
 Only a maintainer adds `ready-for-agent` to a standalone issue; the plan
