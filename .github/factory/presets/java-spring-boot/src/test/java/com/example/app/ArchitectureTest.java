@@ -8,9 +8,8 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-// Checks the scriptable rules in ARCHITECTURE.md. Replace com.example.app with
-// your base package. Needs com.tngtech.archunit:archunit-junit5 (test scope).
-@AnalyzeClasses(packages = "com.example.app", importOptions = ImportOption.DoNotIncludeTests.class)
+// Checks the scriptable rules in ARCHITECTURE.md. Needs com.tngtech.archunit:archunit-junit5 (test scope).
+@AnalyzeClasses(packagesOf = ArchitectureTest.class, importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
   @ArchTest

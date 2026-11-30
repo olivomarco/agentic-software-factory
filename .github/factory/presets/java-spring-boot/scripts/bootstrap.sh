@@ -5,9 +5,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-java_major=$(java -version 2>&1 | sed -n '1s/.*"\([0-9]*\).*/\1/p')
-if [ "$java_major" -lt 21 ]; then
-  echo "Java 21+ is required (found $(java -version 2>&1 | head -1))" >&2
+if ! java_version=$(java -version 2>&1); then
+  echo "Java 21+ is required (could not run java -version)" >&2
+  exit 1
+fi
+
+java_major=$(sed -nE '1s/^[^"]*"([0-9]+)[^"]*".*/\1/p' <<<"$java_version")
+first_line=${java_version%%$'\n'*}
+if [[ ! "$java_major" =~ ^[0-9]+$ ]]; then
+  echo "Could not parse Java version (found $first_line)" >&2
+  exit 1
+fi
+
+if (( java_major < 21 )); then
+  echo "Java 21+ is required (found $first_line)" >&2
   exit 1
 fi
 

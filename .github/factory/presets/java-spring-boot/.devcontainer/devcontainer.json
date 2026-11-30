@@ -2,7 +2,11 @@
   "name": "Software factory",
   "image": "mcr.microsoft.com/devcontainers/java:21",
   "features": {
-    "ghcr.io/devcontainers/features/github-cli:1": {}
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "none",
+      "installMaven": "true"
+    }
   },
   // Same setup as the cloud agent (copilot-setup-steps.yml) and CI.
   "postCreateCommand": "bash scripts/bootstrap.sh",

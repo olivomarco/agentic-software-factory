@@ -1,7 +1,7 @@
 {
-  "testFile": "(^|/)src/test/|Tests?\\.(java|kt)$",
+  "testFile": "(^|/)src/test/.*\\.(java|kt)$|Tests?\\.(java|kt)$",
   "test": "mvn -B test",
-  "testOne": "mvn -B test -Dtest={file}",
+  "testOne": "bash scripts/test-one.sh {file}",
   "sensitive": [
     "^pom\\.xml$",
     "^build\\.gradle(\\.kts)?$",
@@ -29,6 +29,7 @@
     ".github/workflows/copilot-setup-steps.yml",
     ".github/workflows/ci.yml",
     "scripts/bootstrap.sh",
+    "scripts/test-one.sh",
     ".devcontainer/devcontainer.json",
     ".github/instructions/main.instructions.md",
     ".github/instructions/test.instructions.md",
