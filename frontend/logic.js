@@ -3,6 +3,7 @@ function remainingCount(todos) {
 }
 
 function summaryText(todos) {
+  if (todos.length === 0) return "No todos yet. Type one above and press Add.";
   const n = remainingCount(todos);
   return n === 1 ? "1 item left" : `${n} items left`;
 }

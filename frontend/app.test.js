@@ -44,7 +44,7 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   await new Promise(setImmediate);
   assert.equal(document.documentElement.dataset.theme, "light");
   assert.equal(elements["theme-toggle"].textContent, "Dark mode: off");
-  assert.equal(elements.summary.textContent, "0 items left");
+  assert.equal(elements.summary.textContent, "No todos yet. Type one above and press Add.");
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
