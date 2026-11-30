@@ -11,6 +11,12 @@ function isOverdue(todo, today) {
   return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
 }
 
+// Index of the row to focus after deleting row `deleted` from `count` rows:
+// the row that takes its place, else the new last row, else -1 (list empty).
+function focusIndexAfterDelete(deleted, count) {
+  return Math.min(deleted, count - 2);
+}
+
 const THEME_KEY = "theme";
 
 function loadTheme(storage) {
@@ -37,6 +43,7 @@ function themeButtonText(theme) {
 
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
+    focusIndexAfterDelete,
     remainingCount,
     summaryText,
     loadTheme,

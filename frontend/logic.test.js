@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   isOverdue,
+  focusIndexAfterDelete,
   remainingCount,
   summaryText,
   loadTheme,
@@ -69,4 +70,10 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("focusIndexAfterDelete picks the next row, then the previous, then none", () => {
+  assert.equal(focusIndexAfterDelete(0, 2), 0);
+  assert.equal(focusIndexAfterDelete(1, 2), 0);
+  assert.equal(focusIndexAfterDelete(0, 1), -1);
 });
