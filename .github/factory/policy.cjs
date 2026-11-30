@@ -259,12 +259,13 @@ function triageRetry({ labels, createdAt, triageLabelledAt = null, retries, now 
   return retries < maxRetries ? "retry" : "giveup";
 }
 
-// Should triage's `triage:agent` advice start the agent without a maintainer?
-// Yes once it stood `hours` unvetoed (`hold`, or the label removed). The
-// caller checks who opened the issue and who added the label.
-function autoReady({ labels, labelledAt, now = Date.now(), hours = 12 }) {
-  if (!hours || !labelledAt || !labels.includes("triage:agent")) return false;
-  if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress"].includes(l))) return false;
+// Should triage's advice (`triage:agent`: start the agent; `triage:spec`: write
+// the spec) go ahead without a maintainer? Yes once it stood `hours` unvetoed
+// (`hold`, or the label removed). The caller checks who opened the issue, who
+// added the label and, for a spec, that nothing blocks it.
+function autoReady({ labels, labelledAt, now = Date.now(), hours = 3, label = "triage:agent" }) {
+  if (!hours || !labelledAt || !labels.includes(label)) return false;
+  if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress", "spec", "spec:approved", "lane:local"].includes(l))) return false;
   return now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
 }
 

@@ -17,7 +17,7 @@ issue opened
   v
 triage.md ........ category + state labels, agent brief or questions (triage skill)
   |
-  |-- small and clear -> ready-for-agent (maintainer, or dispatch after 12 h) -.
+  |-- small and clear -> ready-for-agent (maintainer, or dispatch after 3 h) -.
   |                                                                            |
   |-- big or vague:                                                            |
   |   grill ........ cockpit "Grill here": live interview (grill-with-docs)    |
@@ -57,7 +57,7 @@ integration PR ... always waits for a human (one review per feature, not per tic
 
 | Gate | Who | How |
 |---|---|---|
-| Start work on a small ticket | write access | add `ready-for-agent` (the dispatcher ignores it from anyone else). On a `triage:agent` issue opened by someone with write access, the dispatcher adds it after `FACTORY_AUTO_READY_HOURS` (12) unless someone adds `hold` or removes `triage:agent`; issues from anyone else always wait for a maintainer |
+| Start work on a small ticket | write access | add `ready-for-agent` (the dispatcher ignores it from anyone else). On a `triage:agent` issue opened by someone with write access, the dispatcher adds it after `FACTORY_AUTO_READY_HOURS` (3) unless someone adds `hold` or removes `triage:agent`; issues from anyone else always wait for a maintainer |
 | Approve a spec | admin / maintain | add `spec:approved` to the issue carrying `## Spec` |
 | Risky pull request | write access | approve the current head, or add `human-approved` (it approves only the head it was added on) |
 | Feature integration | write access | approve the `factory/spec-N` pull request |
@@ -220,7 +220,7 @@ read/write works too.
 | `FACTORY_AUTO_MERGE_DEFAULT_BRANCH` | `true` | Allow automatic merges into the default branch |
 | `FACTORY_AUTO_MERGE_INTEGRATION` | `false` | Treat integration PRs like any other PR (`scripts/setup-repo.sh --auto-merge-integration on` sets it) |
 | `FACTORY_MAX_AGENT_RETRIES` | 2 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
-| `FACTORY_AUTO_READY_HOURS` | 12 | Hours a `triage:agent` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent; `0` = always wait for a maintainer |
+| `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` or `triage:spec` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent, or comments `/spec` once nothing blocks it (once per issue; not while paused); `0` = always wait for a maintainer |
 | `FACTORY_AGENT_NO_PR_MINUTES` | 30 | Minutes after assignment without an agent PR before the session counts as stalled |
 | `FACTORY_AGENT_SESSION_MINUTES` | 90 | Minutes an agent session may run before it counts as stalled |
 
@@ -230,7 +230,7 @@ read/write works too.
   triage; **Grill me** files it and starts the grilling below right away.
 - **Small, clear request:** triage labels it `triage:agent`. In the cockpit,
   press **Approve for agent** on it (or add `ready-for-agent` on GitHub); if you
-  opened it, it starts on its own after 12 h unless you add `hold`. Within a minute the issue gets 🚀 and `status:in-progress`;
+  opened it, it starts on its own after 3 h unless you add `hold`. Within a minute the issue gets 🚀 and `status:in-progress`;
   Copilot opens a draft PR. If the change is low risk it merges itself once CI
   and the Copilot review are green.
 - **Big or vague request:** in the cockpit, press **Grill here** and answer

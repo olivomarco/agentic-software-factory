@@ -51,15 +51,16 @@ outcome:
 
 | Outcome | Label | Next step |
 |---|---|---|
-| Small and clear | `triage:agent` | It writes an agent brief with acceptance criteria. A maintainer adds `ready-for-agent`; when a maintainer opened the issue, the dispatcher adds it after 12 hours unless someone adds `hold`. |
-| Clear, but needs a design | `triage:spec` | Comment `/spec`. |
+| Small and clear | `triage:agent` | It writes an agent brief with acceptance criteria. A maintainer adds `ready-for-agent`; when a maintainer opened the issue, the dispatcher adds it after 3 hours unless someone adds `hold`. |
+| Clear, but needs a design | `triage:spec` | Comment `/spec`. When a maintainer opened the issue, the dispatcher comments it after 3 hours, once nothing blocks the issue, unless someone adds `hold`. |
 | Open decisions | `triage:grill` | Grill it in the cockpit. |
 | Missing facts only the reporter has | `needs-info` | The reporter answers on the issue. |
 | Duplicate | `possible-duplicate` | A maintainer closes one. |
 
-Triage recommends; it never starts work. The 12-hour veto window lets a
-trusted author's small request move without a click, while giving anyone a
-chance to stop it.
+Triage recommends; it never starts work. The 3-hour veto window lets a
+trusted author's small request, or the spec of an unblocked feature, move
+without a click, while giving anyone a chance to stop it. A spec written this
+way still waits for your approval.
 
 ## Grilling, specs and epics
 

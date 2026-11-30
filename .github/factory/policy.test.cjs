@@ -183,6 +183,15 @@ test("triage:agent starts on its own once it stood unvetoed for the window", () 
   assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
 });
 
+test("triage:spec gets its spec written once it stood unvetoed, but only once", () => {
+  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T03:00:00Z"), hours: 3, label: "triage:spec" };
+  assert.strictEqual(autoReady(base), true);
+  assert.strictEqual(autoReady({ ...base, now: Date.parse("2026-01-01T02:59:00Z") }), false, "veto window still open");
+  assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "hold"] }), false, "vetoed");
+  assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "spec"] }), false, "spec already written");
+  assert.strictEqual(autoReady({ ...base, label: "triage:agent" }), false, "a spec issue is not a task");
+});
+
 test("the fix loop waits for both reviews and gives advisory findings one round", () => {
   const base = { reviewedHead: true, acceptance: "success", blocking: 1, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
