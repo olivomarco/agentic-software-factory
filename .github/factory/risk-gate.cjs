@@ -13,7 +13,9 @@
 //   - asks Copilot to review the current head when it has not, and merges
 //     when the gate, the required checks and that review all pass, the cloud
 //     agent is not working on the PR and no review thread blocks, then wakes
-//     the dispatcher (which also runs the review fix loop).
+//     the dispatcher (which also runs the review fix loop). A sync PR (the
+//     default branch into a spec branch, opened by the dispatcher) is low risk
+//     and merges without that review, as a merge commit.
 const {
   classifyRisk,
   isCopilotDone,
@@ -23,6 +25,7 @@ const {
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
+  isMainSync,
   mergeDangerDoor,
   closingRefs,
   TYPE_LABELS,
@@ -274,6 +277,9 @@ module.exports = async ({ github, context, core }) => {
       risk = "high";
       reasons = ["opened from a fork", ...reasons];
     }
+    // Its commits passed this gate on the default branch already; a hold still holds.
+    const sync = isMainSync(pr, repoInfo.default_branch);
+    if (sync && !labels.some((l) => ["hold", "needs-human"].includes(l))) risk = "low";
     await setLabels(pr, risk);
 
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
@@ -333,7 +339,7 @@ module.exports = async ({ github, context, core }) => {
     const missing = await checksPassed(pr, comments);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
-    if (requireCopilotReview && !copilotReviewed) {
+    if (requireCopilotReview && !sync && !copilotReviewed) {
       const requested = (pr.requested_reviewers || []).some((u) => /copilot/i.test(u.login));
       if (!requested) {
         await github.rest.pulls
@@ -355,7 +361,8 @@ module.exports = async ({ github, context, core }) => {
     }
 
     try {
-      await github.rest.pulls.merge({ owner, repo, pull_number: number, sha: pr.head.sha, merge_method: "squash" });
+      // A sync keeps the default branch's commits, so the spec's integration PR shows only its own.
+      await github.rest.pulls.merge({ owner, repo, pull_number: number, sha: pr.head.sha, merge_method: sync ? "merge" : "squash" });
     } catch (e) {
       return log(`merge refused: ${e.message}`);
     }

@@ -242,6 +242,7 @@
       <button class="tab active" data-tab="queue" role="tab">Queue <span class="count" id="c-queue">·</span></button>
       <button class="tab" data-tab="specs" role="tab">Specs <span class="count" id="c-specs">·</span></button>
       <button class="tab" data-tab="pulls" role="tab">PRs <span class="count" id="c-pulls">·</span></button>
+      <button class="tab" data-tab="foundations" role="tab">Foundations <span class="count" id="c-foundations">·</span></button>
     </nav>
     <label class="search"><span id="search-icon"></span><input id="q" placeholder="Filter: text, is:blocked, label:bug, risk:high…" autocomplete="off" spellcheck="false" aria-autocomplete="list" /><button id="q-clear" class="clear" type="button" title="Clear filters (Esc)" hidden></button><kbd>/</kbd><div id="suggest" class="suggest" role="listbox" hidden></div></label>
     <div class="seg" role="radiogroup" aria-label="State">
@@ -275,7 +276,7 @@ let state = null;
 let tab = "queue";
 let query = "";
 let filters = [];
-const queries = { queue: "", specs: "", pulls: "" }; // each tab keeps its own filter
+const queries = { queue: "", specs: "", pulls: "", foundations: "" }; // each tab keeps its own filter
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 // open | closed | all: which items the tabs show. Closed items are the most recently closed ones.
 let view = ["open", "closed", "all"].includes(store.get("cockpit.view")) ? store.get("cockpit.view") : "open";
@@ -618,6 +619,7 @@ function scope(kind) {
   return { open, closed, all: [...open, ...closed] };
 }
 const TAB_KIND = { queue: "issues", specs: "specs", pulls: "pulls" };
+let landed = false; // the first state picks the landing tab once
 
 function setQuery(text, { focus = false } = {}) {
   const q = $("#q");
@@ -659,6 +661,7 @@ function renderFacets() {
   const box = $("#facets");
   box.replaceChildren();
   if (!state || state.error) return;
+  if (!FACETS[tab]) return;
   const items = scope(TAB_KIND[tab]).all;
   const list = el("div", { class: "facet-list" });
   box.append(list);
@@ -1045,8 +1048,13 @@ function renderHeader() {
   cp.classList.toggle("alert", human > 0);
   cp.title = human ? `${human} need a human` : "";
   const kind = TAB_KIND[tab];
+  const cf = $("#c-foundations");
+  const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
+  cf.textContent = state.foundations ? gone : "·";
+  cf.classList.toggle("alert", gone > 0);
+  cf.title = gone ? `${gone} required to set up` : "";
   $("#v-open").textContent = state[kind]?.length ?? "";
-  $("#v-closed").textContent = state.closed ? `${state.closed[kind].length}${state.closed[kind].length >= state.closed.limit ? "+" : ""}` : "–";
+  $("#v-closed").textContent = state.closed && kind ? `${state.closed[kind].length}${state.closed[kind].length >= state.closed.limit ? "+" : ""}` : "–";
   renderFactory();
   tick();
 }
@@ -1095,7 +1103,27 @@ function render() {
   renderHeader();
   renderFacets();
   document.documentElement.style.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
-  ({ queue: renderQueue, specs: renderSpecs, pulls: renderPulls })[tab](main);
+  ({ queue: renderQueue, specs: renderSpecs, pulls: renderPulls, foundations: renderFoundations })[tab](main);
+}
+
+// Each item with its state and missing files. Pickers list what the repo offers; Apply and Redo come later.
+function renderFoundations(main) {
+  const f = state.foundations;
+  if (!f) return main.append(el("div", { class: "empty", textContent: "Foundations could not be read." }));
+  const stack = f.items.find((i) => i.name === "stack");
+  const list = el("div", { class: "grid" });
+  for (const i of f.items.filter((x) => x.applies)) {
+    const st = i.done ? "done" : i.required ? "missing" : "optional";
+    const color = { done: "var(--ok)", missing: "var(--bad)", optional: "var(--gray)" }[st];
+    const card = el("article", { class: "card", style: `--c:${color}` },
+      el("div", { class: "top" }, el("span", { class: "title", textContent: i.name }), el("span", { class: "hint", textContent: st })));
+    if (i.missing?.length) card.append(el("div", { class: "hint", textContent: `Missing: ${i.missing.join(", ")}` }));
+    if (i.pr) card.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `Open PR #${i.pr.number}` }));
+    const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
+    if (picks) card.append(el("div", { class: "hint", textContent: `${picks[0]}: ${picks[1].length ? picks[1].join(", ") : "No presets in this repo"}` }));
+    list.append(card);
+  }
+  main.append(list);
 }
 
 async function load() {
@@ -1103,6 +1131,7 @@ async function load() {
   r.classList.add("spin");
   try { state = await (await fetch(`${base}/api/state`)).json(); } catch (e) { state = { error: String(e) }; }
   r.classList.remove("spin");
+  if (!landed && state.landing) { landed = true; if (state.landing !== tab) setTab(state.landing); }
   render();
 }
 
@@ -1165,6 +1194,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "1") setTab("queue");
   if (e.key === "2") setTab("specs");
   if (e.key === "3") setTab("pulls");
+  if (e.key === "4") setTab("foundations");
   if (e.key === "o") setView("open");
   if (e.key === "c") setView("closed");
   if (e.key === "a") setView("all");

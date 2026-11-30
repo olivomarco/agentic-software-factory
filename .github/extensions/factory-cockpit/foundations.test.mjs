@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import { createRequire } from "node:module";
-import { foundationsOf, lockReason, LOCKED_ACTIONS } from "./foundations.mjs";
+import { foundationsOf, landingTab, lockReason, LOCKED_ACTIONS } from "./foundations.mjs";
 
 const { FOUNDATIONS, missingFoundations } = createRequire(import.meta.url)("../../factory/policy.cjs");
 const ALL = FOUNDATIONS.flatMap((f) => f.files);
@@ -72,4 +72,28 @@ test("no presets: options are empty and nothing errors", () => {
   const item = foundationsOf({}).items.find((i) => i.name === "stack");
   assert.deepEqual(item.options, []);
   assert.equal(item.pr, null);
+});
+
+test("landing: Foundations when a required item is missing, even with the flag off", () => {
+  assert.equal(landingTab(foundationsOf(facts({ files: without("CONSTITUTION.md") }))), "foundations");
+  const off = foundationsOf(facts({ files: without("CONSTITUTION.md"), vars: [{ name: "FACTORY_FOUNDATIONS", value: "off" }] }));
+  assert.equal(landingTab(off), "foundations");
+});
+
+test("landing: the Queue when every required item is done, or the state is unknown", () => {
+  assert.equal(landingTab(foundationsOf(facts())), "queue");
+  assert.equal(landingTab(foundationsOf(facts({ files: without("PRODUCT.md"), frontend: false }))), "queue");
+  assert.equal(landingTab(undefined), "queue");
+});
+
+test("landing: an explicit tab wins", () => {
+  assert.equal(landingTab(foundationsOf(facts({ files: without("CONSTITUTION.md") })), "specs"), "specs");
+  assert.equal(landingTab(foundationsOf(facts()), "foundations"), "foundations");
+});
+
+test("product & design applies only with frontend/; stack is optional", () => {
+  const items = (frontend) => foundationsOf(facts({ frontend })).items;
+  assert.equal(items(false).find((i) => i.name === "product & design").applies, false);
+  assert.equal(items(true).find((i) => i.name === "product & design").applies, true);
+  assert.equal(items(true).find((i) => i.name === "stack").required, false);
 });

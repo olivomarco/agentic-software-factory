@@ -57,6 +57,15 @@ test("small change outside sensitive paths is low risk", () => {
   assert.deepStrictEqual([r.risk, r.lines], ["low", 75]);
 });
 
+test("design system files are sensitive and high risk", () => {
+  for (const f of ["DESIGN.md", "PRODUCT.md", ".impeccable/design.json"]) {
+    const v = classifyRisk({ files: [file(f, 1)] });
+    assert.strictEqual(v.risk, "high", f);
+    assert.match(v.reasons[0], new RegExp(`sensitive paths: ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  }
+  assert.strictEqual(classifyRisk({ files: [file("frontend/styles.css", 1)] }).risk, "low");
+});
+
 test("size, file count, sensitive paths, renames and hold make it high risk", () => {
   assert.match(classifyRisk({ files: [file("backend/app.js", 301)] }).reasons[0], /301 changed lines/);
   assert.match(classifyRisk({ files: Array.from({ length: 13 }, (_, i) => file(`f${i}.js`, 1)) }).reasons[0], /13 files/);
@@ -287,6 +296,23 @@ test("spec branches are recognised by prefix", () => {
   assert.strictEqual(isSpecBranch("main"), false);
 });
 
+test("a sync PR brings this repository's default branch into a spec branch", () => {
+  const { isMainSync } = require("./policy.cjs");
+  const pr = (head, base, from = "o/r") => ({ head: { ref: head, repo: { full_name: from } }, base: { ref: base, repo: { full_name: "o/r" } } });
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12"), "main"), true);
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12", "fork/r"), "main"), false, "a fork's main");
+  assert.strictEqual(isMainSync(pr("main", "main"), "main"), false);
+  assert.strictEqual(isMainSync(pr("copilot/x", "factory/spec-12"), "main"), false);
+});
+
+test("agent rule files are the ones agents read from their checkout", () => {
+  const { touchesAgentRules } = require("./policy.cjs");
+  assert.strictEqual(touchesAgentRules(["src/a.js", "AGENTS.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/agents/factory-implementer.agent.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/skills/tdd/SKILL.md"]), true);
+  assert.strictEqual(touchesAgentRules(["docs/AGENTS.md", ".github/factory/dispatch.cjs", "frontend/app.js"]), false);
+});
+
 test("describeLabels combines ticket type, conventional title and door", () => {
   const r = describeLabels({ title: "[WIP] fix(cart): round totals", body: "**Door:** two-way", issueLabels: ["enhancement", "ready-for-agent"] });
   assert.deepStrictEqual([r.add.sort(), r.oneWay], [["bug", "enhancement"], false]);
@@ -348,9 +374,9 @@ test("tickets of a spec wait until plan has published them all", () => {
 });
 
 test("tests-bite asks for a test that fails on base and passes on head", () => {
-  const files = ["backend/app.js", "backend/app.test.js"];
+  const files = ["backend/app.js", "tests/app.test.js"];
   assert.strictEqual(biteMode({ title: "fix: empty title", files }).mode, "run");
-  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["backend/app.test.js"]);
+  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["tests/app.test.js"]);
   // Source without a test fails; untyped titles are held to the same rule.
   assert.strictEqual(biteMode({ title: "feat: x", files: ["backend/app.js"] }).mode, "fail");
   assert.strictEqual(biteMode({ title: "Initial plan", files: ["frontend/app.js"] }).mode, "fail");
@@ -358,7 +384,7 @@ test("tests-bite asks for a test that fails on base and passes on head", () => {
   assert.strictEqual(biteMode({ title: "refactor: x", files: ["backend/app.js"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "feat: x", files: ["docs/a.md", ".github/factory/policy.cjs", "scripts/setup-repo.sh"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "factory/spec-3" }).mode, "skip");
-  assert.strictEqual(biteMode({ title: "feat: x", files: ["src/test/java/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
+  assert.strictEqual(biteMode({ title: "feat: x", files: ["tests/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
 
   assert.strictEqual(biteVerdict([{ file: "a.test.js", base: 1, head: 0 }]).ok, true);
   // A test that already passes on base does not check the change.
@@ -509,7 +535,7 @@ test("a held PR counts as approved unchanged only without human changes", () => 
 
 test("a retro PR stays low risk only for checks and docs/agents pointers", () => {
   const retro = (paths) => classifyRisk({ files: paths.map((p) => file(p, 5)), labels: ["retro"] });
-  assert.strictEqual(retro(["backend/standards.test.js", "docs/agents/domain.md"]).risk, "low");
+  assert.strictEqual(retro(["tests/standards.test.js", "docs/agents/domain.md"]).risk, "low");
   assert.match(retro(["backend/app.js"]).reasons[0], /retro change outside checks and docs\/agents: backend\/app\.js/);
   assert.strictEqual(retro(["docs/factory.md"]).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("docs/factory.md", 5)] }).risk, "low", "only retro PRs are limited");

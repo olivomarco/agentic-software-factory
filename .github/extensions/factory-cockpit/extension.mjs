@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
-import { lockReason } from "./foundations.mjs";
+import { landingTab, lockReason } from "./foundations.mjs";
 import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -180,7 +180,10 @@ async function startServer(entry) {
     const path = req.url.slice(prefix.length) || "/";
     try {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
-      if (req.method === "GET" && path === "/api/state") return send(200, await stateFor(entry));
+      if (req.method === "GET" && path === "/api/state") {
+        const data = await stateFor(entry);
+        return send(200, { ...data, landing: landingTab(data.foundations, entry.tab) });
+      }
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         res.write(": ok\n\n");
@@ -248,7 +251,7 @@ const session = await joinSession({
           type: "object",
           properties: {
             repo: { type: "string", description: "OWNER/REPO; defaults to the repository this extension lives in" },
-            tab: { type: "string", enum: ["queue", "specs", "pulls"] },
+            tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
           },
         },
         actions: [
@@ -265,7 +268,7 @@ const session = await joinSession({
             inputSchema: {
               type: "object",
               properties: {
-                tab: { type: "string", enum: ["queue", "specs", "pulls"] },
+                tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
                 state: { type: "string", enum: ["open", "closed", "all"] },
                 filter: { type: "string" },
               },
@@ -304,7 +307,10 @@ const session = await joinSession({
             Object.assign(entry, await startServer(entry));
             instances.set(ctx.instanceId, entry);
           }
-          if (ctx.input?.tab) push(entry, { tab: ctx.input.tab });
+          if (ctx.input?.tab) {
+            entry.tab = ctx.input.tab;
+            push(entry, { tab: ctx.input.tab });
+          }
           return { title: `Factory cockpit: ${entry.repo}`, url: entry.url };
         },
         onClose: async (ctx) => {

@@ -61,6 +61,19 @@ factory specifics:
    change, as the acceptance review will: name the code that does it and the
    test that would fail without it. Finish anything partial or missing.
 
+## Frontend tickets
+
+Applies only when the ticket touches `frontend/`; backend-only tickets skip it.
+
+- Load the `impeccable` skill (`.github/skills/impeccable/SKILL.md`) and read
+  its craft floor (`.github/skills/impeccable/reference/craft-floor.md`)
+  before any UI edit.
+- Use only the refine and fix commands: `polish`, `harden`, `clarify`,
+  `adapt`, `onboard`. Never run `bolder`, `overdrive`, `delight`, `redesign`
+  or `shape` on your own.
+- If the impeccable engine is unavailable, read `PRODUCT.md` and `DESIGN.md`
+  directly and complete the ticket. A missing engine never stops a ticket.
+
 ## Show the work
 
 For a change visible in the UI, check it in the Playwright browser tool
