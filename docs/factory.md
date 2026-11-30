@@ -160,6 +160,12 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 6. Settings > Codespaces: add a **prebuild** for the default branch with
    `.devcontainer/devcontainer.json`, so review codespaces open in seconds, and
    set an idle timeout and a machine-type limit in your codespaces policies.
+7. Settings (your profile) > Copilot > Cloud: select **Enable Agent Merge
+   automatically for pull requests I create**, as the owner of
+   `GH_AW_AGENT_TOKEN` (agent PRs show that user as author). Turn on
+   **Resolve merge conflicts** only: the dispatcher's fix loop already handles
+   failed checks, within its round cap, the session cap and the kill switch.
+   On a PR it did not cover, **Watch and fix** in the merge box does the same.
 
 ### The agent token
 
@@ -306,6 +312,7 @@ hands the work to a human with a label; the cockpit gathers it all under
 | What fails | What happens |
 |---|---|
 | Cloud agent session (no PR after 30 min, runs over 90 min, finishes with an error or leaves its PR titled `[WIP]`, PR closed unmerged) | The gate never merges a Copilot PR still titled `[WIP]`. The dispatcher cancels the agent's stuck run, if any (a hung session blocks new `@copilot` requests), then retries `FACTORY_MAX_AGENT_RETRIES` times (2): `@copilot` comment on the open PR, or unassign and re-assign. The next failure unassigns Copilot, swaps `status:in-progress` for `agent:failed` + `ready-for-human` and labels the PR `needs-human`. The slot and the tickets blocked by it are freed for a person. **Retry agent** in the cockpit re-adds `ready-for-agent`, which resets the retry budget |
+| Merge conflict with the base (a sibling ticket merged first) | Agent Merge (setup step 7) resolves it on the PR branch; the new head goes through the reviews and the gate again. Without it the PR waits for a human |
 | CI (`startup_failure`, `timed_out`, or a failed job with no failed step) | The risk gate re-runs the failed jobs once (first attempt only). Real test failures are left to the fix loop |
 | Plan (a ticket could not be published, or the run failed) | The spec does not get `tickets:ready`, so none of its tickets start. Fix or delete the tickets, then add `tickets:ready` yourself to release them |
 | Triage | An issue without a triage label after 1 h gets `triage` re-added (one retry), then `factory:failure` and a comment. **Re-triage** in the cockpit tries again |
@@ -468,6 +475,10 @@ off for team repositories.
   CI only when the `GH_AW_CI_TRIGGER_TOKEN` secret is set (see "Security");
   without it, push a commit or close and reopen them.
 - Merge queues need an organization-owned repository.
+- Agent Merge is enabled per user or per PR in the UI (no API), bills the
+  user who enabled it, ignores `FACTORY_PAUSED` and the session cap, and is
+  not counted as a fix round. Click **Unassign Copilot** in the merge box to stop
+  it on a PR.
 
 After changing any `.github/workflows/*.md`, run `gh aw compile --actionlint`
 and commit the `.lock.yml` files with it.
