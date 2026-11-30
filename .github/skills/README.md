@@ -46,6 +46,7 @@ a fixed professional, direct voice instead of asking for one and saving it to
 | `humanize-content` | any agent writing prose (docs, PR bodies, issue comments, UI copy), loaded through its description |
 | `impeccable` | UI work in `frontend/`: named explicitly (`/impeccable shape`, `audit`, `polish`, ...); not loaded automatically |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
+| `deployment-decision` | the Copilot CLI (a maintainer runs it) and the cockpit's Apply/Redo on the optional deployment Foundations item |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
 
 `implement`, `implement-spec`, `pr` and `improve-codebase-architecture` only
