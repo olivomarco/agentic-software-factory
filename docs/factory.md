@@ -209,7 +209,7 @@ read/write works too.
 |---|---|---|
 | `FACTORY_MAX_ACTIVE` | 5 | Tickets the cloud agent works on at once; a ticket whose PR waits on a human (`risk:high`, `needs-human`, `hold`) does not count |
 | `FACTORY_PAUSED` | unset | `true` pauses the factory (see Kill switch); set it with `scripts/factory-pause.sh` |
-| `FACTORY_MAX_SESSIONS_PER_DAY` | 20 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap |
+| `FACTORY_MAX_SESSIONS_PER_DAY` | 60 | Cloud agent sessions (assignments, retries, fix rounds, any other) that may start in 24 hours; `0` = no cap. A ticket takes about 3 (start, fix rounds), so 60 is about 20 tickets a day |
 | `FACTORY_OWNERS` | the repository owner (personal repos) | Users or `@org/team` the alerts @-mention, comma-separated |
 | `FACTORY_MAX_FIX_ROUNDS` | 2 | Times the dispatcher asks `@copilot` to address a review before `needs-human` |
 | `FACTORY_REQUIRED_CHECKS` | `test,tests-bite,analyze,dependency-review,CodeQL` | Checks that must pass before an automatic merge. Agent, integration and local-lane PRs also need `acceptance` (success, or neutral once an agent PR's advisory fix round was asked for) |
