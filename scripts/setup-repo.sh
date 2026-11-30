@@ -2,11 +2,12 @@
 # Prepares a GitHub repository for the factory: labels, the copilot-agent
 # environment (holds the agent token, usable from the default branch only),
 # the branch rulesets for the default branch and factory/**, a push ruleset
-# keeping workflow files admin-only (organization repositories) and, optionally,
+# keeping workflow files admin-only (organization repositories), a tag ruleset
+# keeping release tags v* immutable and, optionally,
 # the agent token, CODEOWNERS owner and a Project board.
 # Safe to re-run (labels, rulesets and settings are updated in place).
 #
-# Usage: scripts/setup-repo.sh [--repo OWNER/REPO] [--owner @team] [--no-ruleset] [--admin-bypass] [--project TITLE]
+# Usage: scripts/setup-repo.sh [--repo OWNER/REPO] [--owner @team] [--no-ruleset] [--admin-bypass] [--auto-merge-integration on|off] [--project TITLE]
 #   --repo        target repository (default: the current directory's remote)
 #   --owner       replace the placeholder owner in .github/CODEOWNERS (local edit, commit it yourself)
 #   --no-ruleset  skip the rulesets
@@ -14,6 +15,11 @@
 #                 branch past its ruleset (pull requests only, never direct
 #                 pushes). For solo repositories, where the only code owner
 #                 cannot approve their own pull request. Re-run without it to remove.
+#   --auto-merge-integration on|off
+#                 set FACTORY_AUTO_MERGE_INTEGRATION: with on, a spec's integration pull
+#                 request is risk-rated like any other and can merge without a human
+#                 (default off: a human approves every integration PR). When omitted, the variable keeps
+#                 its value, or is created as false.
 #   --project     create (or reuse) a user/org Project with this title, link it, give
 #                 it the factory's Status stages, Kind and Risk fields and views, and
 #                 backfill it (needs the 'project' scope: gh auth refresh -s project)
@@ -22,6 +28,8 @@
 #                      (a token allowed to assign the Copilot cloud agent)
 #   FACTORY_PROJECT_TOKEN  if set, stored as a secret of the copilot-agent environment
 #                      (classic token with the project scope; project-sync.yml writes the board)
+#   GH_AW_CI_TRIGGER_TOKEN  if set, stored as a repository secret (fine-grained, this repository,
+#                      Contents read and write): starts CI on PRs opened by gh-aw workflows
 # Needs: gh (logged in, admin on the repository), python3, node (for --project).
 set -euo pipefail
 
@@ -30,14 +38,18 @@ owner=""
 ruleset=true
 admin_bypass=false
 project=""
+auto_merge_integration=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) repo="$2"; shift 2 ;;
     --owner) owner="$2"; shift 2 ;;
     --no-ruleset) ruleset=false; shift ;;
     --admin-bypass) admin_bypass=true; shift ;;
+    --auto-merge-integration)
+      case "${2:-}" in on|off) auto_merge_integration="$2" ;; *) echo "--auto-merge-integration takes on or off" >&2; exit 2 ;; esac
+      shift 2 ;;
     --project) project="$2"; shift 2 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,9 +71,14 @@ create_label "ready-for-human"    1d76db "Needs human implementation"
 create_label "wontfix"            ffffff "Will not be actioned"
 create_label "possible-duplicate" cfd3d7 "Triage found a likely duplicate"
 create_label "triage"             5319e7 "Re-run triage on this issue"
+create_label "triage:agent"       0e8a8a "Triage: small and clear; starts on its own after the veto window unless held"
+create_label "triage:grill"       8250df "Triage: open decisions; settle them in a grilling session"
+create_label "triage:spec"        1f6feb "Triage: clear but needs a design; /spec it"
 create_label "architecture"       1d76db "Architecture scout report: deepening candidates to review in the cockpit"
+create_label "retro"              fbca04 "Retro proposal: a change to the agent's environment (retro.md, retro-prune.md)"
 # Spec and delivery
 create_label "spec"               c5def5 "The issue carries a spec (## Spec) waiting for approval"
+create_label "epic"               5319e7 "Parent of several feature issues (sub-issues), set by a grilling session; never /spec'd itself"
 create_label "spec:approved"      0e8a16 "Human gate: break the spec into tickets"
 create_label "tickets:ready"      0e8a16 "plan published every ticket of this spec: the dispatcher may start them"
 create_label "status:in-progress" fbca04 "The cloud agent is working on this"
@@ -84,6 +101,7 @@ create_label "hold"               b60205 "Never merge automatically"
 create_label "human-approved"     0e8a16 "A human approved the current head (cleared on push)"
 create_label "needs-human"        b60205 "The review fix loop gave up: a human resolves and approves"
 create_label "lane:local"         5319e7 "Spec built locally with implement-spec; the dispatcher skips its tickets"
+create_label "lane:session"       5319e7 "Spec built in one cloud agent session; the dispatcher skips its other tickets"
 
 echo "== Repository settings"
 gh repo edit "$repo" --enable-squash-merge --delete-branch-on-merge >/dev/null
@@ -136,6 +154,19 @@ if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_AG
   echo "    Delete it once the environment secret is set: gh secret delete GH_AW_AGENT_TOKEN --repo $repo"
 fi
 
+# gh-aw's safe-outputs job runs without an environment, so this one is a repository secret.
+if [ -n "${GH_AW_CI_TRIGGER_TOKEN:-}" ]; then
+  gh secret set GH_AW_CI_TRIGGER_TOKEN --repo "$repo" --body "$GH_AW_CI_TRIGGER_TOKEN" >/dev/null
+  echo "  GH_AW_CI_TRIGGER_TOKEN stored as a repository secret"
+elif ! gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_CI_TRIGGER_TOKEN; then
+  echo "  GH_AW_CI_TRIGGER_TOKEN missing: PRs opened by gh-aw (retro, /spec docs) start no CI until you run"
+  echo "    gh secret set GH_AW_CI_TRIGGER_TOKEN --repo $repo"
+fi
+
+# CodeQL and dependency review need GitHub Code Security on private repositories;
+# without it their checks can never pass, so nothing may require them.
+code_security="$(gh api "repos/$repo" --jq '.visibility == "public" or .security_and_analysis.code_security.status == "enabled" or .security_and_analysis.advanced_security.status == "enabled"')"
+
 if $ruleset; then
   echo "== Branch rulesets"
   err="$(mktemp)"
@@ -161,7 +192,7 @@ if $ruleset; then
     }
     # Admins (role id 5) may bypass the default branch's ruleset through a pull
     # request only; every other ruleset, and every run without the flag, has none.
-    python3 - "$file" "$prepared" "$admin_bypass" <<'PY'
+    python3 - "$file" "$prepared" "$admin_bypass" "$code_security" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 main = "~DEFAULT_BRANCH" in d["conditions"]["ref_name"]["include"]
@@ -170,6 +201,12 @@ d["bypass_actors"] = (
     if sys.argv[3] == "true" and main
     else []
 )
+if sys.argv[4] != "true":
+    d["rules"] = [r for r in d["rules"] if r["type"] != "code_scanning"]
+    for r in d["rules"]:
+        if r["type"] == "required_status_checks":
+            p = r["parameters"]
+            p["required_status_checks"] = [c for c in p["required_status_checks"] if c["context"] not in ("analyze", "dependency-review")]
 json.dump(d, open(sys.argv[2], "w"))
 PY
     if apply "$prepared" 2>"$err"; then
@@ -177,17 +214,17 @@ PY
       echo "  '$name' applied$bypass_note"
       continue
     fi
+    $code_security || echo "  no Code Security here: '$name' leaves out code_scanning, analyze and dependency-review"
     # The copilot_code_review rule is not available on every plan.
     python3 - "$prepared" "$fallback" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-d["rules"] = [r for r in d["rules"] if r["type"] not in ("copilot_code_review", "code_scanning")]
+d["rules"] = [r for r in d["rules"] if r["type"] != "copilot_code_review"]
 json.dump(d, open(sys.argv[2], "w"))
 PY
     if apply "$fallback" 2>>"$err"; then
-      echo "  '$name' applied WITHOUT copilot_code_review and code_scanning (not accepted here)."
-      echo "  Enable automatic Copilot code review in the repository settings; CodeQL"
-      echo "  still runs and the risk gate still waits for its check."
+      echo "  '$name' applied WITHOUT copilot_code_review (not accepted here)."
+      echo "  Enable automatic Copilot code review in the repository settings."
     else
       cat "$err" >&2
       echo "  Could not apply '$name'. You need admin rights on $repo." >&2
@@ -213,6 +250,50 @@ PY
     sed 's/^/    /' "$err"
     echo "  Keep Copilot's 'Require approval for workflow runs' ON (see docs/factory.md, Security)."
   fi
+
+  # Release tags (release.yml) cannot be moved or deleted; admins can fix a bad one.
+  file="$root/docs/ruleset-tags.json"
+  name="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["name"])' "$file")"
+  existing="$(printf '%s\n' "$all" | while read -r id n; do [ "$n" = "$name" ] && echo "$id"; done || true)"
+  if [ -n "$existing" ]; then
+    gh api -X PUT "repos/$repo/rulesets/$existing" --input "$file" >/dev/null
+  else
+    gh api -X POST "repos/$repo/rulesets" --input "$file" >/dev/null
+  fi
+  echo "  '$name' applied"
+fi
+
+echo "== Variables"
+# Every tunable gets a visible value; one that already exists is never overwritten.
+existing="$(gh variable list --repo "$repo" --json name --jq '.[].name')"
+seed_var() {
+  if printf '%s\n' "$existing" | grep -qx "$1"; then echo "  $1 (kept)"; return; fi
+  gh variable set "$1" --repo "$repo" --body "$2" >/dev/null && echo "  $1=$2"
+}
+seed_var FACTORY_MAX_ACTIVE 10
+seed_var FACTORY_MAX_SESSIONS_PER_DAY 120
+seed_var FACTORY_MAX_FIX_ROUNDS 2
+if $code_security; then
+  seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite,analyze,dependency-review,CodeQL"
+else
+  seed_var FACTORY_REQUIRED_CHECKS "test,tests-bite"
+fi
+seed_var FACTORY_START_CMD "npm start"
+seed_var FACTORY_EVIDENCE_PATHS "/"
+seed_var FACTORY_TEST_CMD "node --test"
+seed_var FACTORY_REQUIRE_COPILOT_REVIEW true
+seed_var FACTORY_AUTO_MERGE_DEFAULT_BRANCH true
+seed_var FACTORY_AUTO_MERGE_INTEGRATION false
+seed_var FACTORY_MAX_AGENT_RETRIES 2
+seed_var FACTORY_AUTO_READY_HOURS 3
+seed_var FACTORY_SPEC_SESSION_TICKETS 4
+seed_var FACTORY_FOUNDATIONS on
+seed_var FACTORY_AGENT_NO_PR_MINUTES 30
+seed_var FACTORY_AGENT_SESSION_MINUTES 90
+if [ -n "$auto_merge_integration" ]; then
+  [ "$auto_merge_integration" = on ] && value=true || value=false
+  gh variable set FACTORY_AUTO_MERGE_INTEGRATION --repo "$repo" --body "$value" >/dev/null
+  echo "  FACTORY_AUTO_MERGE_INTEGRATION=$value (set by --auto-merge-integration)"
 fi
 
 if [ -n "$project" ]; then
@@ -268,8 +349,7 @@ ${project_url:+  - Project default repository (no API for it): $project_url/sett
     configuration for $default_branch with .devcontainer/devcontainer.json, and
     set an idle timeout and a 2-core machine limit in your codespaces policies.
   - Replace the placeholder owner in .github/CODEOWNERS if you did not pass --owner.
-  - Optional repository variables (Settings > Secrets and variables > Actions > Variables):
-    FACTORY_MAX_ACTIVE (3), FACTORY_MAX_FIX_ROUNDS (2), FACTORY_REQUIRE_COPILOT_REVIEW (true),
-    FACTORY_AUTO_MERGE_DEFAULT_BRANCH (true), FACTORY_AUTO_MERGE_INTEGRATION (false),
-    FACTORY_MAX_AGENT_RETRIES (1), FACTORY_AGENT_NO_PR_MINUTES (30), FACTORY_AGENT_SESSION_MINUTES (90).
+  - Repository variables (Settings > Secrets and variables > Actions > Variables):
+    the tunables in docs/factory.md were created with their defaults (an existing value is
+    kept): edit them there. FACTORY_OWNERS and FACTORY_PAUSED stay unset on purpose.
 EOF

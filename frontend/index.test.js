@@ -1,0 +1,9 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+test("date input has a visible label", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<label for="new-due">Due date \(optional\)\s*<input id="new-due" type="date" \/>/);
+});

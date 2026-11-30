@@ -5,7 +5,27 @@ import { promisify } from "node:util";
 import { createRequire } from "node:module";
 
 // Shared with the dispatcher and the project sync, so the queue and the board agree.
-const { issueStage: stage } = createRequire(import.meta.url)("../../factory/policy.cjs");
+const require = createRequire(import.meta.url);
+const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
+const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
+import { foundationsOf } from "./foundations.mjs";
+
+// Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
+// so the cockpit can lead with the matching action.
+const TRIAGE_ADVICE = ["triage:agent", "triage:grill", "triage:spec"];
+function stage(labels) {
+  const s = issueStage(labels);
+  return s === "triage" ? TRIAGE_ADVICE.find((l) => labels.includes(l)) || s : s;
+}
+
+// The criteria the dispatcher would accept: the body, or the latest brief by
+// triage or a maintainer (the dispatcher re-checks write access).
+const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"];
+async function withCriteria(repo, issue) {
+  const d = await ghJson(["issue", "view", String(issue.number), "--repo", repo, "--json", "body,comments"]);
+  const trusted = (c) => c.author?.login === "github-actions" || TRUSTED.includes(c.authorAssociation);
+  return { ...issue, criteria: ticketCriteria({ body: d.body, comments: d.comments, trusted }) };
+}
 
 const run = promisify(execFile);
 
@@ -35,12 +55,15 @@ export async function detectRepo(cwd) {
 const names = (labels) => labels.map((l) => l.name);
 
 // "Risk gate" commit status and check runs of a PR, from statusCheckRollup.
+// The acceptance review's check is kept apart: the cockpit shows it as a verdict.
 function gateOf(rollup) {
-  const out = { gate: null, gateText: "", checks: [] };
+  const out = { gate: null, gateText: "", checks: [], acceptanceCheck: null };
   for (const c of rollup || []) {
     if (c.__typename === "StatusContext" && c.context === "factory/risk-gate") {
       out.gate = (c.state || "").toLowerCase();
       out.gateText = c.description || "";
+    } else if (c.__typename === "CheckRun" && c.name === "acceptance") {
+      out.acceptanceCheck = { state: (c.conclusion || c.status || "").toLowerCase(), url: c.detailsUrl };
     } else if (c.__typename === "CheckRun") {
       out.checks.push({ name: c.name, state: (c.conclusion || c.status || "").toLowerCase() });
     }
@@ -48,15 +71,40 @@ function gateOf(rollup) {
   return out;
 }
 
+// Where the acceptance review and the fix loop stand on an open PR (dispatch.cjs
+// steps 4-5): the verdict on this head, or "reviewing" once the dispatcher
+// started it, and how many fix rounds it asked for.
+export function acceptanceOf(p, check) {
+  const mode = acceptanceMode(p.headRefName, p.baseRefName);
+  if (!mode) return null;
+  const bodies = (p.comments || []).map((c) => c.body || "");
+  const started = bodies.some((b) => ACCEPTANCE_MARKER_RE.exec(b)?.[1] === p.headRefOid);
+  const concluded = check && !["queued", "in_progress", "pending", "waiting", "requested"].includes(check.state);
+  return {
+    mode,
+    verdict: concluded ? check.state : check || started ? "reviewing" : null,
+    url: check?.url || null,
+    rounds: bodies.filter((b) => parseFixRequest(b)).length,
+  };
+}
+
 const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
+
+const dayAgo = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 19);
+
+// Cloud agent sessions started in the last 24 hours, counted as the dispatcher
+// does (sessions.cjs). Agent runs are "dynamic" events, so this skips the rest.
+async function agentSessions(repo) {
+  const pages = await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/actions/runs?per_page=100&event=dynamic&created=>=${dayAgo()}`]);
+  return pages.flatMap((p) => p.workflow_runs || []).filter((r) => r.path?.startsWith(AGENT_RUN_PATH)).length;
+}
 
 // Failed workflow runs of the last day that nothing has fixed since: only the
 // latest run per workflow and title counts (a later success or a successful
 // re-run clears it). Dynamic runs (the cloud agent, Copilot code review)
 // cannot be re-run from here.
 async function failedRuns(repo) {
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 19);
-  const { workflow_runs: runs = [] } = await ghJson(["api", `repos/${repo}/actions/runs?per_page=100&created=>=${since}`]);
+  const { workflow_runs: runs = [] } = await ghJson(["api", `repos/${repo}/actions/runs?per_page=100&created=>=${dayAgo()}`]);
   const latest = new Map();
   for (const r of runs) {
     if (r.status !== "completed") continue;
@@ -92,7 +140,9 @@ function issueOf(i) {
     reason: i.state_reason || null,
     closedAt: i.closed_at || null,
     labels: names(i.labels),
-    stage: stage(names(i.labels)),
+    // Weekly scorecards are reports, not work: they never enter the triage flow.
+    // Epics are containers: their child specs are the work, shown in the Specs tab.
+    stage: names(i.labels).includes("factory:scorecard") ? "scorecard" : names(i.labels).includes("epic") ? "epic" : stage(names(i.labels)),
     assignees: i.assignees.map((a) => a.login),
     blockedBy: i.issue_dependencies_summary?.blocked_by ?? 0,
     subIssues: i.sub_issues_summary?.total ?? 0,
@@ -120,6 +170,7 @@ async function withTickets(repo, spec) {
 }
 
 function pullOf(p) {
+  const gate = gateOf(p.statusCheckRollup);
   return {
     number: p.number,
     title: p.title,
@@ -134,7 +185,12 @@ function pullOf(p) {
     review: p.reviewDecision,
     size: { additions: p.additions, deletions: p.deletions, files: p.changedFiles },
     risk: names(p.labels).find((l) => l.startsWith("risk:"))?.slice(5) ?? null,
-    ...gateOf(p.statusCheckRollup),
+    updated: p.updatedAt || null,
+    closes: (p.closingIssuesReferences || []).map((i) => i.number),
+    gate: gate.gate,
+    gateText: gate.gateText,
+    checks: gate.checks,
+    acceptance: p.state === "OPEN" ? acceptanceOf(p, gate.acceptanceCheck) : null,
   };
 }
 
@@ -145,7 +201,7 @@ async function loadClosed(repo) {
     ghJson(["api", `repos/${repo}/issues?state=closed&sort=updated&per_page=${CLOSED_LIMIT}`]),
     ghJson([
       "pr", "list", "--repo", repo, "--state", "closed", "--limit", String(CLOSED_LIMIT), "--json",
-      "number,title,url,labels,baseRefName,headRefName,isDraft,author,state,mergedAt,closedAt,additions,deletions,changedFiles",
+      "number,title,url,labels,baseRefName,headRefName,isDraft,author,state,mergedAt,closedAt,additions,deletions,changedFiles,closingIssuesReferences",
     ]),
   ]);
   const closedIssues = issues.filter((i) => !i.pull_request).map(issueOf);
@@ -153,33 +209,107 @@ async function loadClosed(repo) {
   return { issues: closedIssues, specs, pulls: prs.map(pullOf), limit: CLOSED_LIMIT };
 }
 
+// The dispatcher's throttles (docs/factory.md, "Settings"), with its defaults.
+// Reading variables needs write access; without it the cockpit shows defaults.
+function factoryOf(vars, issues, sessions) {
+  const v = Object.fromEntries((vars || []).map((x) => [x.name, x.value]));
+  return {
+    paused: v.FACTORY_PAUSED === "true",
+    active: issues.filter((i) => i.labels.includes("status:in-progress")).length,
+    maxActive: Number(v.FACTORY_MAX_ACTIVE || 10),
+    sessions,
+    maxSessions: Number(v.FACTORY_MAX_SESSIONS_PER_DAY || 120),
+    maxFixRounds: Number(v.FACTORY_MAX_FIX_ROUNDS || 2),
+    known: Boolean(vars),
+  };
+}
+
+// Foundations facts from the default branch (the contents API reads it when no
+// ref is given). A missing path reads as nothing.
+const contents = (repo, path) => ghJson(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
+
+export async function presetManifest(repo, choice) {
+  const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}.json`);
+  try {
+    return JSON.parse(Buffer.from(f.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function foundationFacts(repo, vars, prs) {
+  const [root, stackFile, presetFiles] = await Promise.all([
+    contents(repo, ""),
+    contents(repo, ".github/factory/stack.json"),
+    contents(repo, ".github/factory/presets"),
+  ]);
+  if (!Array.isArray(root)) throw new Error("repository root unreadable");
+  const names = root.map((f) => f.name);
+  let stack = null;
+  try {
+    stack = JSON.parse(Buffer.from(stackFile.content, "base64").toString("utf8"));
+  } catch {}
+  const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
+  return {
+    files: names,
+    frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
+    vars,
+    stack,
+    presets: preset.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)),
+    profiles: preset.filter((n) => !n.endsWith(".json")),
+    pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
+  };
+}
+
 export async function loadState(repo) {
-  const [issues, prs, projectUrl, runs, closed] = await Promise.all([
+  const [issues, prs, vars, runs, sessions, closed] = await Promise.all([
     ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues?state=open&per_page=100`]),
     ghJson([
       "pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json",
-      "number,title,url,labels,baseRefName,headRefName,isDraft,author,reviewDecision,statusCheckRollup,additions,deletions,changedFiles",
+      "number,title,url,labels,baseRefName,headRefName,headRefOid,isDraft,author,state,reviewDecision,statusCheckRollup,additions,deletions,changedFiles,updatedAt,closingIssuesReferences",
     ]),
-    gh(["variable", "get", "FACTORY_PROJECT_URL", "--repo", repo]).then((s) => s.trim()).catch(() => ""),
+    ghJson(["variable", "list", "--repo", repo, "--json", "name,value"]).catch(() => null),
     failedRuns(repo).catch(() => []),
+    agentSessions(repo).catch(() => null),
     loadClosed(repo).catch(() => null),
   ]);
+  const foundations = await foundationFacts(repo, vars, prs).then(foundationsOf).catch(() => null);
+  const projectUrl = vars?.find((x) => x.name === "FACTORY_PROJECT_URL")?.value || "";
 
-  const openIssues = issues.flat().filter((i) => !i.pull_request).map(issueOf);
+  const openIssues = await Promise.all(
+    issues.flat().filter((i) => !i.pull_request).map(issueOf).map((i) => (i.stage === "triage:agent" ? withCriteria(repo, i) : i)),
+  );
   const specs = await Promise.all(openIssues.filter(isSpec).map((s) => withTickets(repo, s)));
-  const pulls = prs.map(pullOf);
+  // Comments only where the acceptance review runs, over REST: it keeps the
+  // GraphQL PR list light.
+  const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName, p.baseRefName)
+    ? { ...p, comments: await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues/${p.number}/comments?per_page=100`]).then((x) => x.flat()).catch(() => []) }
+    : p)));
 
-  return { repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, failedRuns: runs, closed };
+  return {
+    repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
+    failedRuns: runs,
+    foundations: foundations || undefined,
+    factory: factoryOf(vars, openIssues, sessions),
+  };
 }
+
+const LEAVE_TRIAGE = ["needs-triage", ...TRIAGE_ADVICE].join(",");
 
 // The only changes the cockpit makes: each one maps to a factory primitive.
 export const ACTIONS = {
   "ready-for-agent": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "ready-for-agent"]),
+  // Leaving triage clears its state and recommendation labels.
+  "approve-agent": (repo, n) =>
+    gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "ready-for-agent"]),
   "approve-spec": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "spec:approved"]),
   "lane-local": (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "lane:local"]),
   retriage: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "triage"]),
-  spec: (repo, n) => gh(["issue", "comment", String(n), "--repo", repo, "--body", "/spec"]),
-  wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--add-label", "wontfix"]),
+  spec: async (repo, n) => {
+    await gh(["issue", "comment", String(n), "--repo", repo, "--body", "/spec"]);
+    await gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE]);
+  },
+  wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "wontfix"]),
   "human-approve": (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "human-approved"]),
   hold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "hold"]),
   unhold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--remove-label", "hold"]),

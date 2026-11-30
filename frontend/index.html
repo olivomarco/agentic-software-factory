@@ -4,19 +4,32 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Todo</title>
+    <script src="/logic.js"></script>
+    <script>
+      let themeStorage;
+      try {
+        themeStorage = window.localStorage;
+      } catch {}
+      document.documentElement.dataset.theme = loadTheme(themeStorage);
+    </script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <main>
-      <h1>Todo</h1>
+      <header>
+        <h1>Todo</h1>
+        <button type="button" id="theme-toggle"></button>
+      </header>
       <form id="add-form">
         <input id="new-title" placeholder="What needs doing?" autocomplete="off" />
+        <label for="new-due">Due date (optional)
+          <input id="new-due" type="date" />
+        </label>
         <button type="submit">Add</button>
       </form>
       <ul id="todo-list"></ul>
       <p id="summary"></p>
     </main>
-    <script src="/logic.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

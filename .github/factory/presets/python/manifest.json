@@ -1,0 +1,36 @@
+{
+  "testFile": "(^|/)test_[^/]*\\.py$|_test\\.py$|(^|/)tests/",
+  "test": "python -m pytest",
+  "testOne": "python -m pytest {file}",
+  "sensitive": [
+    "^pyproject\\.toml$",
+    "^requirements[^/]*\\.txt$",
+    "^poetry\\.lock$",
+    "^uv\\.lock$",
+    "^setup\\.(py|cfg)$"
+  ],
+  "start": "python -m app",
+  "setupAction": "actions/setup-python@v5",
+  "install": "pip install -r requirements.txt",
+  "codeqlLanguages": [
+    "python",
+    "actions"
+  ],
+  "devcontainerImage": "mcr.microsoft.com/devcontainers/python:3.12",
+  "architecture": {
+    "name": "Layered Python app",
+    "layers": "api → services → domain; adapters at the edge (database, HTTP clients, queues); domain imports nothing from the app"
+  },
+  "invariantsTest": "tests/test_architecture.py",
+  "files": [
+    ".github/workflows/copilot-setup-steps.yml",
+    ".github/workflows/ci.yml",
+    "scripts/bootstrap.sh",
+    ".devcontainer/devcontainer.json",
+    ".github/instructions/api.instructions.md",
+    ".github/instructions/services.instructions.md",
+    "CODING_STANDARDS.md",
+    "tests/test_architecture.py",
+    "tests/test_architecture_test.py"
+  ]
+}

@@ -3,15 +3,19 @@
 // their ticket trees and blockers, and pull requests with their risk gate.
 // Buttons map to the factory's own primitives (labels, /spec comments,
 // workflow runs) through the signed-in `gh` user. "Grill here" is the only
-// place grilling happens: it runs the grill-with-docs skill in this CLI session
-// and posts the outcome to the issue, where /spec picks it up.
+// place grilling happens: it runs the grill-with-docs skill (in a new session
+// where the host can create one, see sessions.mjs) and posts the outcome to
+// the issue, then sizes it as a task, a feature (/spec) or an epic (child
+// issues). The idea box files new issues.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, loadState } from "./github.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState, presetManifest } from "./github.mjs";
+import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
+import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -36,8 +40,30 @@ function grillPrompt(repo, number) {
     prototypeLine(repo, number),
     `When we are done, post one comment on the issue with \`gh issue comment ${number} --repo ${repo} --body-file -\` titled "## Grilling summary (local session)": the decisions with their reasons, the resolved terms, and anything still open.`,
     "If a term or decision belongs in GLOSSARY.md or docs/adr/, list it in the comment; do not commit files.",
-    "Finally, ask me whether to comment /spec on the issue to have the factory write the spec.",
+    sizePrompt(repo, number),
   ].join("\n");
+}
+
+const LEAVE_TRIAGE = "needs-triage,triage:agent,triage:grill,triage:spec";
+
+// The grilling decides how big the work is; the human only confirms it.
+function sizePrompt(repo, number) {
+  return [
+    "Finally, propose the size of the work with your reason, and ask me to confirm it with the ask_user tool:",
+    `- Task (small and clear): put an agent brief on the issue (what to change, a "## Acceptance criteria" section of "- [ ]" items a user can observe, how to verify; the factory refuses a ticket without that section) with \`gh issue comment ${number} --repo ${repo} --body-file -\`, then ask me whether to approve it for the agent (\`gh issue edit ${number} --repo ${repo} --add-label ready-for-agent --remove-label ${LEAVE_TRIAGE}\`).`,
+    `- Feature (one coherent change): ask me whether to comment /spec on the issue (\`gh issue comment ${number} --repo ${repo} --body /spec && gh issue edit ${number} --repo ${repo} --remove-label ${LEAVE_TRIAGE}\`) to have the factory write the spec.`,
+    `- Epic (several features): propose the list of features and let me edit it. For each one, create a child issue with \`gh issue create --repo ${repo} --title "<feature title>" --label needs-triage --body-file -\` holding that feature's slice of the grilling summary and "Part of #${number}", then link it as a sub-issue: \`gh api -X POST repos/${repo}/issues/${number}/sub_issues -F sub_issue_id=$(gh api repos/${repo}/issues/<child> --jq .id)\`. Then \`gh issue edit ${number} --repo ${repo} --add-label epic --remove-label needs-triage\`. Never comment /spec on the epic itself; each child gets grilled or /spec'd later.`,
+  ].join("\n");
+}
+
+// The idea box: the first line is the title, the whole text the body.
+async function createIssue(repo, text) {
+  const idea = String(text ?? "").trim();
+  if (!idea) throw new CanvasError("bad_input", "Write the idea first");
+  const first = idea.split("\n")[0].trim();
+  const title = first.length > 80 ? `${first.slice(0, 79).trimEnd()}…` : first;
+  const url = (await gh(["issue", "create", "--repo", repo, "--title", title, "--body", idea, "--label", "needs-triage"])).trim();
+  return Number(url.split("/").pop());
 }
 
 // Architecture review: the improve-codebase-architecture skill, in this
@@ -52,7 +78,7 @@ function architecturePrompt(repo, number) {
       : "Write the HTML report and open it in the browser.",
     "Then ask me which candidate to explore, with the ask_user tool, and grill me through it one question at a time.",
     prototypeLine(repo, number),
-    `When we settle on a deepening, file it as an issue with \`gh issue create --repo ${repo} --label refactor --body-file -\`: the problem, the deepened module and its seam, what tests change, and a "## Grilling summary (local session)" with the decisions and their reasons${number > 0 ? `, linking back to #${number}` : ""}. Then ask me whether to comment /spec on it so the factory writes the spec.`,
+    `When we settle on a deepening, file it as an issue with \`gh issue create --repo ${repo} --title "<refactor title>" --label refactor --body-file -\`: the problem, the deepened module and its seam, what tests change, and a "## Grilling summary (local session)" with the decisions and their reasons${number > 0 ? `, linking back to #${number}` : ""}. Then ask me whether to comment /spec on it so the factory writes the spec.`,
     "GLOSSARY.md and ADR changes the skill makes stay uncommitted: show me the diff and ask before committing or pushing anything.",
   ].join("\n");
 }
@@ -85,14 +111,31 @@ function push(entry, msg) {
   for (const res of entry.clients) res.write(`data: ${JSON.stringify(msg)}\n\n`);
 }
 
-async function perform(entry, action, number) {
+async function perform(entry, action, number, text, extra = {}) {
+  const reason = lockReason((await stateFor(entry)).foundations, action);
+  if (reason) throw new CanvasError("locked", reason);
+  if (action === "foundations") {
+    const { item, choice = "", mode } = extra;
+    const state = await stateFor(entry);
+    if (!state.foundations?.items.some((i) => i.name === item && i.applies)) throw new CanvasError("bad_input", `Unknown foundations item ${item}`);
+    if (!["apply", "redo"].includes(mode)) throw new CanvasError("bad_input", "Mode is apply or redo");
+    const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
+    await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest) });
+    return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
+  }
+  if (action === "capture" || action === "grill-new") {
+    const n = await createIssue(entry.repo, text);
+    entry.cache = null;
+    if (action === "capture") return `Filed #${n}; triage picks it up`;
+    return `Filed #${n}; grilling it ${await startSession(session, `Grill #${n}`, grillPrompt(entry.repo, n))}`;
+  }
   if (action === "grill-local") {
-    await session.send({ prompt: grillPrompt(entry.repo, number) });
-    return `Grilling #${number} in the Copilot CLI chat`;
+    return `Grilling #${number} ${await startSession(session, `Grill #${number}`, grillPrompt(entry.repo, number))}`;
   }
   if (action === "architecture-local") {
-    await session.send({ prompt: architecturePrompt(entry.repo, number > 0 ? number : 0) });
-    return number > 0 ? `Architecture review of #${number} in the Copilot CLI chat` : "Architecture review in the Copilot CLI chat";
+    const n = number > 0 ? number : 0;
+    const where = await startSession(session, n ? `Architecture #${n}` : "Architecture review", architecturePrompt(entry.repo, n));
+    return n ? `Architecture review of #${n} ${where}` : `Architecture review ${where}`;
   }
   if (action === "build-local") {
     if (!(Number.isInteger(number) && number > 0)) throw new CanvasError("bad_input", "A spec number is required");
@@ -115,18 +158,20 @@ async function perform(entry, action, number) {
   entry.cache = null;
   if (action === "dispatch") return "Dispatcher started";
   if (action === "rerun-run") return `Re-running workflow run ${number}`;
+  if (action === "approve-agent") return `#${number} is approved for the agent; the dispatcher picks it up`;
   if (action === "retry-agent") return `#${number} is ready for the agent again; the dispatcher picks it up`;
   return `${action} done on #${number}`;
 }
 
+// Well above the idea box's 8,000 characters once JSON-escaped; an oversized
+// body is drained and answered, not cut off, so the panel can show why.
 function readBody(req) {
   return new Promise((ok, fail) => {
     let s = "";
     req.on("data", (c) => {
-      s += c;
-      if (s.length > 10_000) req.destroy();
+      if (s.length <= 64_000) s += c;
     });
-    req.on("end", () => ok(s));
+    req.on("end", () => (s.length > 64_000 ? fail(new CanvasError("too_large", "The request is too large")) : ok(s)));
     req.on("error", fail);
   });
 }
@@ -144,7 +189,10 @@ async function startServer(entry) {
     const path = req.url.slice(prefix.length) || "/";
     try {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
-      if (req.method === "GET" && path === "/api/state") return send(200, await stateFor(entry));
+      if (req.method === "GET" && path === "/api/state") {
+        const data = await stateFor(entry);
+        return send(200, { ...data, landing: landingTab(data.foundations, entry.tab) });
+      }
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         res.write(": ok\n\n");
@@ -154,8 +202,8 @@ async function startServer(entry) {
       }
       if (req.method === "POST" && path === "/api/action") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
-        const { action, number } = JSON.parse(await readBody(req));
-        return send(200, { message: await perform(entry, action, Number(number)) });
+        const { action, number, text, item, choice, mode } = JSON.parse(await readBody(req));
+        return send(200, { message: await perform(entry, action, Number(number), text, { item, choice, mode }) });
       }
       send(404, { message: "not found" });
     } catch (e) {
@@ -179,6 +227,13 @@ function summary(state) {
   return {
     repo: state.repo,
     issuesByStage: byStage,
+    foundations: state.foundations && {
+      on: state.foundations.on,
+      locked: state.foundations.locked,
+      reason: lockReason(state.foundations, "spec"),
+      missing: state.foundations.missing,
+      items: state.foundations.items,
+    },
     failedRuns: (state.failedRuns || []).map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, conclusion: r.conclusion, url: r.url })),
     specs: state.specs.map((s) => ({
       number: s.number,
@@ -205,7 +260,7 @@ const session = await joinSession({
           type: "object",
           properties: {
             repo: { type: "string", description: "OWNER/REPO; defaults to the repository this extension lives in" },
-            tab: { type: "string", enum: ["queue", "specs", "pulls"] },
+            tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
           },
         },
         actions: [
@@ -218,11 +273,11 @@ const session = await joinSession({
           {
             name: "show",
             description:
-              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN; prefix with - to negate. An empty filter clears it.",
+              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN, epic:#N, stage:KEY (a queue stage, e.g. attention, triage:agent, spec, in-progress); prefix with - to negate. An empty filter clears it.",
             inputSchema: {
               type: "object",
               properties: {
-                tab: { type: "string", enum: ["queue", "specs", "pulls"] },
+                tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
                 state: { type: "string", enum: ["open", "closed", "all"] },
                 filter: { type: "string" },
               },
@@ -261,7 +316,10 @@ const session = await joinSession({
             Object.assign(entry, await startServer(entry));
             instances.set(ctx.instanceId, entry);
           }
-          if (ctx.input?.tab) push(entry, { tab: ctx.input.tab });
+          if (ctx.input?.tab) {
+            entry.tab = ctx.input.tab;
+            push(entry, { tab: ctx.input.tab });
+          }
           return { title: `Factory cockpit: ${entry.repo}`, url: entry.url };
         },
         onClose: async (ctx) => {
