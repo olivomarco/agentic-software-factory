@@ -1,6 +1,6 @@
 // Extension: factory-cockpit
-// A Copilot CLI canvas over the software factory: the triage queue, specs with
-// their ticket trees and blockers, and pull requests with their risk gate.
+// A Copilot CLI canvas over the software factory: the decisions waiting for you,
+// and each piece of work as one thread from idea to merge (threads.mjs).
 // Buttons map to the factory's own primitives (labels, /spec comments,
 // workflow runs) through the signed-in `gh` user. "Grill here" is the only
 // place grilling happens: it runs the grill-with-docs skill (in a new session
@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState, presetManifest } from "./github.mjs";
 import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
+import { threadsOf } from "./threads.mjs";
 import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -191,7 +192,7 @@ async function startServer(entry) {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
       if (req.method === "GET" && path === "/api/state") {
         const data = await stateFor(entry);
-        return send(200, { ...data, landing: landingTab(data.foundations, entry.tab) });
+        return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab) });
       }
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -222,11 +223,18 @@ const instanceOf = (ctx) => {
 
 function summary(state) {
   if (state.error) return state;
-  const byStage = {};
-  for (const i of state.issues) (byStage[i.stage] ??= []).push(`#${i.number} ${i.title}`);
+  const { threads, move, epics } = threadsOf(state);
+  const line = (t) => ({ number: t.number, title: t.title, kind: t.kind, step: t.step, stage: t.stage, owner: t.owner, epic: t.epic });
   return {
     repo: state.repo,
-    issuesByStage: byStage,
+    yourMove: move,
+    inFlight: threads.filter((t) => t.step !== "done").map((t) => ({
+      ...line(t),
+      tickets: t.tickets.map((x) => `#${x.number} ${x.state === "open" ? x.stage : "closed"}${x.blockedBy ? ` blocked by ${x.blockedBy}` : ""}${x.pulls.map((p) => ` PR #${p.number} ${p.state}`).join("")}`),
+      pulls: t.pulls.map((p) => ({ number: p.number, state: p.state, base: p.base, risk: p.risk, gate: p.gate, gateText: p.gateText, draft: p.draft })),
+    })),
+    shipped: threads.filter((t) => t.step === "done").map((t) => `#${t.number} ${t.title} (${t.reason || "closed"})`),
+    epics,
     foundations: state.foundations && {
       on: state.foundations.on,
       locked: state.foundations.locked,
@@ -235,19 +243,10 @@ function summary(state) {
       items: state.foundations.items,
     },
     failedRuns: (state.failedRuns || []).map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, conclusion: r.conclusion, url: r.url })),
-    specs: state.specs.map((s) => ({
-      number: s.number,
-      title: s.title,
-      stage: s.stage,
-      tickets: s.tickets.map((t) => `#${t.number} ${t.state}${t.blockedBy ? ` blocked by ${t.blockedBy}` : ""}`),
-    })),
-    pulls: state.pulls.map((p) => ({ number: p.number, title: p.title, base: p.base, risk: p.risk, gate: p.gate, gateText: p.gateText, draft: p.draft })),
-    recentlyClosed: state.closed && {
-      issues: state.closed.issues.map((i) => `#${i.number} ${i.title} (${i.reason || "closed"})`),
-      pulls: state.closed.pulls.map((p) => `#${p.number} ${p.title} (${p.state} into ${p.base})`),
-    },
   };
 }
+
+const LENSES = ["move", "flight", "shipped", "foundations"];
 
 const session = await joinSession({
   canvases: {
@@ -255,38 +254,37 @@ const session = await joinSession({
       createCanvas({
         id: "factory-cockpit",
         displayName: "Factory cockpit",
-        description: "Software factory dashboard: triage queue, grilling, spec approval, ticket trees with blockers and PR risk for a GitHub repository.",
+        description: "Software factory dashboard: the decisions waiting for you, and each task or feature followed as one thread from idea to merge, with tickets, blockers, pull requests and their risk for a GitHub repository.",
         inputSchema: {
           type: "object",
           properties: {
             repo: { type: "string", description: "OWNER/REPO; defaults to the repository this extension lives in" },
-            tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
+            tab: { type: "string", enum: LENSES },
           },
         },
         actions: [
           {
             name: "get_state",
             description:
-              "Return the factory state shown in the cockpit: open issues by stage (attention = agent:failed or factory:failure), failed workflow runs, specs with ticket trees, PRs with risk and gate status, and the most recently closed issues and pull requests.",
+              "Return the factory state as the cockpit shows it: yourMove (decisions waiting for a person, oldest first: an issue stage, a PR gate or a failed run, each with its thread), inFlight threads (one per task or feature, with its step idea|shape|build|ship, owner, tickets and pull requests), recently shipped threads, epics, foundations and failed runs.",
             handler: async (ctx) => summary(await stateFor(instanceOf(ctx), true)),
           },
           {
             name: "show",
             description:
-              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN, epic:#N, stage:KEY (a queue stage, e.g. attention, triage:agent, spec, in-progress); prefix with - to negate. An empty filter clears it.",
+              "Switch the cockpit to a lens (move: your decisions, flight: work in progress, shipped, foundations) or open one thread by its issue or pull request number, then refresh it.",
             inputSchema: {
               type: "object",
               properties: {
-                tab: { type: "string", enum: ["queue", "specs", "pulls", "foundations"] },
-                state: { type: "string", enum: ["open", "closed", "all"] },
-                filter: { type: "string" },
+                lens: { type: "string", enum: LENSES },
+                thread: { type: "integer", description: "An issue or pull request number; opens the thread it belongs to" },
               },
             },
             handler: async (ctx) => {
               const entry = instanceOf(ctx);
               entry.cache = null;
-              const { tab, state, filter } = ctx.input || {};
-              push(entry, { tab, view: state, filter, refresh: true });
+              const { lens, thread } = ctx.input || {};
+              push(entry, { lens, thread, refresh: true });
               return { ok: true };
             },
           },
@@ -318,7 +316,7 @@ const session = await joinSession({
           }
           if (ctx.input?.tab) {
             entry.tab = ctx.input.tab;
-            push(entry, { tab: ctx.input.tab });
+            push(entry, { lens: ctx.input.tab });
           }
           return { title: `Factory cockpit: ${entry.repo}`, url: entry.url };
         },

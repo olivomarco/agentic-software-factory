@@ -44,7 +44,7 @@
   .live.err { background: var(--bad); animation: none; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
   .tools { display: flex; align-items: center; gap: 4px; }
-  .fstat { display: inline-flex; align-items: center; gap: 6px; height: 24px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .fstat { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 24px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .fstat b { color: var(--fg); font-weight: 600; }
   .fstat .sep { width: 1px; height: 12px; background: var(--line); }
   .fstat.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); color: var(--warn); }
@@ -59,6 +59,7 @@
   .tabs { display: flex; gap: 2px; padding: 3px; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 9px; }
   .tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
   .tab:hover { color: var(--fg); }
+  .tab[hidden] { display: none; }
   .tab.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow), 0 0 0 1px var(--line-soft); }
   .count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--line-soft); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
   .count.alert { background: var(--bad); color: #fff; }
@@ -67,29 +68,6 @@
   .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; }
   .search .clear { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--subtle); cursor: pointer; }
   .search .clear:hover { background: var(--hover); color: var(--fg); }
-  .suggest { position: absolute; top: calc(100% + 6px); left: -1px; right: -1px; z-index: 12; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); animation: pop .12s ease-out; }
-  .suggest .head { padding: 4px 8px 2px; color: var(--subtle); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-  .suggest button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-  .suggest button.sel, .suggest button:hover { background: var(--accent-soft); }
-  .suggest code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--accent); white-space: nowrap; }
-  .suggest span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .seg { display: flex; gap: 2px; padding: 3px; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 9px; }
-  .seg button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-  .seg button:hover { color: var(--fg); }
-  .seg button.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow), 0 0 0 1px var(--line-soft); }
-  .seg button .n { color: var(--subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .seg button:focus-visible, .facet:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .facets { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; }
-  .facets:empty { display: none; }
-  .facet-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-  .facet { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px dashed var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; transition: background .12s, color .12s, border-color .12s; }
-  .facet:hover:not(:disabled) { border-style: solid; color: var(--fg); background: var(--card); }
-  .facet .dot { width: 7px; height: 7px; }
-  .facet .n { color: var(--subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .facet.on { border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .facet.on .n { color: inherit; }
-  .result:empty { display: none; }
-  .result { flex: none; display: flex; align-items: center; gap: 8px; padding-left: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .linkbtn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
   .linkbtn:hover { text-decoration: underline; }
   .card.is-closed { background: color-mix(in srgb, var(--card) 70%, var(--canvas)); box-shadow: none; }
@@ -164,9 +142,6 @@
   @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 
   /* Specs */
-  .progress { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .bar-track { flex: 1; height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; display: flex; }
-  .bar-track span { height: 100%; }
   .tickets { list-style: none; margin: 8px 0 0; padding: 0; }
   .tickets li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 12.5px; }
   .tickets li:hover { background: var(--hover); }
@@ -175,13 +150,6 @@
   .tickets .closed a { color: var(--subtle); text-decoration: line-through; }
   .st { width: 16px; height: 16px; display: grid; place-items: center; }
   .tickets .sub { flex: none; color: var(--subtle); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-  .epic-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--line-soft)); border-radius: 999px; background: color-mix(in srgb, var(--purple) 10%, transparent); color: var(--purple); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; max-width: 220px; }
-  .epic-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .epic-chip:hover { background: color-mix(in srgb, var(--purple) 18%, transparent); }
-  .epic-chip:focus-visible, .fstat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend .dot { width: 7px; height: 7px; }
 
   /* Pull requests */
   .diff { font-variant-numeric: tabular-nums; }
@@ -192,6 +160,48 @@
   .verdict a.badge { text-decoration: none; }
   .verdict a.badge:hover { box-shadow: 0 0 0 1px currentColor; }
   .gate-note { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--canvas); color: var(--muted); font-size: 12px; }
+
+  /* Threads */
+  .lede { margin: 2px 2px 10px; color: var(--muted); font-size: 12.5px; }
+  .stack { display: grid; gap: 8px; }
+  .verb { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--c) 13%, transparent); color: var(--c); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .card .title.thread-link { cursor: pointer; }
+  .card .ext { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--subtle); }
+  .card .ext:hover { background: var(--hover); color: var(--fg); }
+  .chip { display: inline-flex; align-items: center; height: 20px; max-width: 260px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.epic { border-color: color-mix(in srgb, var(--purple) 40%, var(--line-soft)); background: color-mix(in srgb, var(--purple) 10%, transparent); color: var(--purple); }
+  .chip:focus-visible, .fstat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .track { display: inline-flex; align-items: center; gap: 6px; }
+  .track .dots { display: inline-flex; align-items: center; gap: 3px; }
+  .track i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+  .track i.past { background: var(--subtle); }
+  .track i.now { width: 8px; height: 8px; background: var(--c); }
+  .track b { color: var(--fg); font-weight: 600; }
+  .thread-head { padding: 2px 2px 16px; }
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .crumbs .btn { margin-left: -8px; }
+  .thread-head h2 { margin: 10px 0 0; font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance; }
+  .thread-head h2 a { text-decoration: none; }
+  .thread-head h2 a:hover { color: var(--accent); }
+  .steps { display: flex; max-width: 560px; margin: 16px 0 0; padding: 0; list-style: none; }
+  .steps li { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--subtle); font-size: 12px; }
+  .steps li::before { content: ""; position: absolute; top: 5px; right: 50%; width: 100%; height: 2px; background: var(--line); }
+  .steps li:first-child::before { display: none; }
+  .steps li.past::before, .steps li.now::before { background: var(--subtle); }
+  .steps i { position: relative; z-index: 1; width: 12px; height: 12px; border: 2px solid var(--line); border-radius: 50%; background: var(--canvas); }
+  .steps li.past i { border-color: var(--subtle); background: var(--subtle); }
+  .steps li.now i { border-color: var(--c); background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent); }
+  .steps li.now { color: var(--fg); font-weight: 600; }
+  .next { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+  .section.epic-head > summary h2 { text-transform: none; letter-spacing: 0; font-size: 13px; }
+  .tickets .pr-line { padding: 2px 6px 6px 30px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  .tickets .pr-line a { flex: none; }
+  .tickets .pr-line .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tickets .pr-head { padding: 10px 6px 2px; color: var(--subtle); font-size: 12px; font-weight: 600; }
+  .tickets .pr-head:hover { background: none; }
+  .tickets .pr-line .verdict { margin-top: 0; }
 
   /* States */
   .empty { display: flex; align-items: center; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--subtle); font-size: 12.5px; }
@@ -212,10 +222,9 @@
   dialog p { margin: 0; color: var(--muted); }
   dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
 
-  .result .epic-chip { max-width: 200px; }
-  @media (max-width: 640px) { .fstat .wide { display: none; } .result .epic-chip { max-width: 120px; } }
+  @media (max-width: 640px) { .fstat .wide { display: none; } }
   @media (max-width: 480px) { .fstat:not(.warn):not(.bad) { display: none; } }
-  @media (max-width: 520px) { .search kbd { display: none; } .seg { flex: 1; } .seg button { flex: 1; justify-content: center; } .section > summary .hint { display: none; } }
+  @media (max-width: 520px) { .search kbd { display: none; } .tabs { flex: 1 1 100%; overflow-x: auto; } .section > summary .hint { display: none; } .steps li { font-size: 11px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -230,7 +239,7 @@
       <div class="sub"><span id="live" class="live stale" title="Live updates"></span><a id="repo" target="_blank" rel="noopener">…</a><span>·</span><span id="fetched">loading</span></div>
     </div>
     <div class="tools">
-      <span id="fstat" class="fstat" hidden></span>
+      <button id="fstat" class="fstat" type="button" hidden></button>
       <a id="project" class="icon-btn" target="_blank" rel="noopener" title="Project board" hidden></a>
       <button id="architecture" class="icon-btn" title="Architecture review in this Copilot CLI session"></button>
       <button id="dispatch" class="icon-btn" title="Run the dispatcher now"></button>
@@ -238,20 +247,14 @@
     </div>
   </div>
   <div class="subbar">
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="queue" role="tab">Queue <span class="count" id="c-queue">·</span></button>
-      <button class="tab" data-tab="specs" role="tab">Specs <span class="count" id="c-specs">·</span></button>
-      <button class="tab" data-tab="pulls" role="tab">PRs <span class="count" id="c-pulls">·</span></button>
-      <button class="tab" data-tab="foundations" role="tab">Foundations <span class="count" id="c-foundations">·</span></button>
+    <nav class="tabs" role="tablist" aria-label="Lens">
+      <button class="tab active" data-lens="move" role="tab" title="Decisions waiting for you (1)">Your move <span class="count" id="c-move">·</span></button>
+      <button class="tab" data-lens="flight" role="tab" title="Every thread being built (2)">In flight <span class="count" id="c-flight">·</span></button>
+      <button class="tab" data-lens="shipped" role="tab" title="Recently closed threads (3)">Shipped <span class="count" id="c-shipped">·</span></button>
+      <button class="tab" data-lens="foundations" role="tab" id="t-foundations" title="Files every repo needs first (4)" hidden>Foundations <span class="count" id="c-foundations">·</span></button>
     </nav>
-    <label class="search"><span id="search-icon"></span><input id="q" placeholder="Filter: text, is:blocked, label:bug, risk:high…" autocomplete="off" spellcheck="false" aria-autocomplete="list" /><button id="q-clear" class="clear" type="button" title="Clear filters (Esc)" hidden></button><kbd>/</kbd><div id="suggest" class="suggest" role="listbox" hidden></div></label>
-    <div class="seg" role="radiogroup" aria-label="State">
-      <button data-view="open" role="radio">Open <span class="n" id="v-open"></span></button>
-      <button data-view="closed" role="radio">Closed <span class="n" id="v-closed"></span></button>
-      <button data-view="all" role="radio">All</button>
-    </div>
+    <label class="search"><span id="search-icon"></span><input id="q" placeholder="Jump to #123 or search titles" autocomplete="off" spellcheck="false" aria-label="Jump to a thread" /><button id="q-clear" class="clear" type="button" title="Clear (Esc)" hidden></button><kbd>/</kbd></label>
   </div>
-  <div class="facets" id="facets"></div>
 </header>
 <form id="compose" class="compose">
   <label for="idea" class="compose-title"><span aria-hidden="true">✨</span> Start something new</label>
@@ -273,16 +276,16 @@
 <script>
 const base = location.pathname.replace(/\/$/, "");
 let state = null;
-let tab = "queue";
+let lens = "move"; // move | flight | shipped | foundations
+let focus = null; // the thread on screen, by its root issue number
 let query = "";
-let filters = [];
-const queries = { queue: "", specs: "", pulls: "", foundations: "" }; // each tab keeps its own filter
-const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-// open | closed | all: which items the tabs show. Closed items are the most recently closed ones.
-let view = ["open", "closed", "all"].includes(store.get("cockpit.view")) ? store.get("cockpit.view") : "open";
-const collapsed = new Set(["human", "scorecard"]);
+let landed = false;
+let pendingThread = null;
+const collapsed = new Set();
 
 const ICON = {
+  back: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z"/></svg>',
+  external: '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>',
   refresh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>',
   play: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg>',
   arch: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.75 1h4.5c.966 0 1.75.784 1.75 1.75v4.5A1.75 1.75 0 0 1 6.25 9h-4.5A1.75 1.75 0 0 1 0 7.25v-4.5C0 1.784.784 1 1.75 1Zm0 1.5a.25.25 0 0 0-.25.25v4.5c0 .138.112.25.25.25h4.5a.25.25 0 0 0 .25-.25v-4.5a.25.25 0 0 0-.25-.25ZM9.75 7h4.5c.966 0 1.75.784 1.75 1.75v4.5A1.75 1.75 0 0 1 14.25 15h-4.5A1.75 1.75 0 0 1 8 13.25v-4.5C8 7.784 8.784 7 9.75 7Zm0 1.5a.25.25 0 0 0-.25.25v4.5c0 .138.112.25.25.25h4.5a.25.25 0 0 0 .25-.25v-4.5a.25.25 0 0 0-.25-.25ZM10 2.75a.75.75 0 0 1 .75-.75h2.5A1.75 1.75 0 0 1 15 3.75v1.5a.75.75 0 0 1-1.5 0v-1.5a.25.25 0 0 0-.25-.25h-2.5a.75.75 0 0 1-.75-.75ZM1.75 10.5a.75.75 0 0 1 .75.75v1.5c0 .138.112.25.25.25h2.5a.75.75 0 0 1 0 1.5h-2.5A1.75 1.75 0 0 1 1 12.75v-1.5a.75.75 0 0 1 .75-.75Z"/></svg>',
@@ -304,9 +307,6 @@ const ICON = {
   skip: '<svg width="14" height="14" viewBox="0 0 16 16" fill="var(--gray)"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm9.78-2.22-5.5 5.5a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l5.5-5.5a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z"/></svg>',
   pending: '<svg width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="var(--warn)"/></svg>',
 };
-
-// Failures the factory could not recover from on its own (docs/factory.md, "When things fail").
-const ATTENTION = { key: "attention", title: "Needs attention", hint: "Failed runs and work the factory handed back after a retry", c: "var(--bad)" };
 
 // waiting: the next step is a person's, so cards show how long they sat idle, oldest first.
 const STAGES = [
@@ -356,7 +356,6 @@ const LABEL_COLORS = {
   "agent:failed": "#cf222e", "factory:failure": "#d93f0b",
   bug: "#d73a4a", enhancement: "#0ea5b7", documentation: "#0075ca", "possible-duplicate": "#d4a72c", refactor: "#8250df",
   tests: "#57606a", ci: "#57606a", dependencies: "#0366d6", factory: "#6e40c9", "door:one-way": "#cf222e", "lane:local": "#8250df", architecture: "#1d76db", "needs-human": "#cf222e",
-  "triage:agent": "#0e8a8a", "triage:grill": "#8250df", "triage:spec": "#1f6feb",
 };
 const SHOWN_LABELS = Object.keys(LABEL_COLORS);
 
@@ -406,53 +405,6 @@ function idle(iso) {
   const b = badge(`idle ${ago(iso).replace(/ ago$/, "")}`, days >= 7 ? "bad" : days >= 2 ? "warn" : "neutral");
   b.title = `No activity since ${new Date(iso).toLocaleString()}`;
   return b;
-}
-const oldestFirst = (a, b) => (a.updated || "").localeCompare(b.updated || "");
-
-// Epic membership: the epic, its features, their tickets, and the pull requests
-// that build them (from a feature's spec branch, or closing a member). Issues and
-// pull requests share one number space, so one map covers both.
-const isEpic = (s) => s.stage === "epic" || s.labels.includes("epic");
-const allSpecs = () => [...(state.specs || []), ...(state.closed?.specs || [])];
-let epicCache = {};
-function epicIndex() {
-  if (epicCache.state === state) return epicCache.map;
-  const specOf = new Map(allSpecs().map((s) => [s.number, s]));
-  const map = new Map();
-  const add = (n, e) => (map.get(n) || map.set(n, new Set()).get(n)).add(e);
-  for (const e of allSpecs().filter(isEpic)) {
-    add(e.number, e.number);
-    for (const f of e.tickets) {
-      add(f.number, e.number);
-      for (const t of specOf.get(f.number)?.tickets || []) add(t.number, e.number);
-    }
-  }
-  for (const p of [...(state.pulls || []), ...(state.closed?.pulls || [])]) {
-    const spec = /^(?:factory|local)\/spec-(\d+)$/.exec(p.head) || /^(?:factory|local)\/spec-(\d+)$/.exec(p.base);
-    for (const n of [spec && Number(spec[1]), ...(p.closes || [])]) for (const e of map.get(n) || []) add(p.number, e);
-  }
-  epicCache = { state, map, specOf };
-  return map;
-}
-const epicsOf = (x) => epicIndex().get(x.number) || new Set();
-const specByNumber = (n) => (epicIndex(), epicCache.specOf.get(n));
-
-// Focusing an epic filters every tab to it, keeping their other filters; focusing it again clears it.
-function focusEpic(n) {
-  const on = filters.some((f) => f.key === "epic" && f.value === `#${n}` && !f.neg);
-  for (const t of Object.keys(queries)) {
-    const rest = parseQuery(queries[t]).filter((f) => f.key !== "epic").map(tokenOf);
-    queries[t] = [...rest, ...(on ? [] : [`epic:#${n}`])].join(" ") + (on && !rest.length ? "" : " ");
-  }
-  setQuery(queries[tab]);
-}
-function epicChips(x) {
-  return [...epicsOf(x)].filter((n) => n !== x.number).map((n) => {
-    const e = specByNumber(n);
-    const b = el("button", { type: "button", class: "epic-chip", title: `In epic #${n}${e ? `: ${e.title}` : ""}. Click to focus every tab on it` }, "◆", el("span", { textContent: e ? e.title : `#${n}` }));
-    b.onclick = () => focusEpic(n);
-    return b;
-  });
 }
 
 function toast(msg, ok = true) {
@@ -524,11 +476,15 @@ function actionBar(number, actions) {
   return bar;
 }
 
-function card(item, { color, meta = [], right, actions = [], extra = [] }) {
+// A card's title opens its thread when it has one; the arrow, or a modified click, opens GitHub.
+function card(item, { color, meta = [], right, actions = [], extra = [], open = null }) {
+  const title = el("a", { class: `title${open != null ? " thread-link" : ""}`, href: item.url, target: "_blank", rel: "noopener" }, el("span", { class: "num", textContent: `#${item.number}` }), item.title);
+  if (open != null) title.onclick = (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openThread(open); } };
   return el("article", { class: `card${item.state && item.state !== "open" ? " is-closed" : ""}`, style: color ? `--c:${color}` : "" },
     el("div", { class: "top" },
-      el("a", { class: "title", href: item.url, target: "_blank", rel: "noopener" }, el("span", { class: "num", textContent: `#${item.number}` }), item.title),
-      right || null),
+      title,
+      right || null,
+      open != null ? el("a", { class: "ext", href: item.url, target: "_blank", rel: "noopener", title: "Open on GitHub", "aria-label": "Open on GitHub", html: ICON.external }) : null),
     meta.length ? el("div", { class: "meta" }, ...meta) : null,
     ...extra,
     actionBar(item.number, actions));
@@ -541,9 +497,8 @@ function avatars(logins) {
 }
 
 function issueMeta(i, waiting = false) {
-  const m = [...epicChips(i), ...i.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label)];
+  const m = i.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label);
   if (i.blockedBy) m.push(badge(`blocked by ${i.blockedBy}`, "bad", "block"));
-  if (i.subIssues) m.push(metaItem("branch", `${i.subIssues} tickets`));
   if (i.comments) m.push(metaItem("comment", String(i.comments), `${i.comments} comments`));
   if (i.updated) m.push(waiting ? idle(i.updated) : el("span", { class: "item", textContent: ago(i.updated) }));
   const av = avatars(i.assignees);
@@ -551,205 +506,14 @@ function issueMeta(i, waiting = false) {
   return m;
 }
 
-// Filtering. The search box is the one source of truth: GitHub-style
-// qualifiers (is:, label:, risk:, base:, author:, assignee:, epic:), "-" to negate,
-// anything else matches the number, title and labels. Chips edit the same text.
-const isCopilot = (login) => /copilot/i.test(login || "");
-const IS = {
-  open: ["Open", (x) => x.state === "open"],
-  closed: ["Closed or merged", (x) => x.state !== "open"],
-  merged: ["Merged pull requests", (x) => x.state === "merged"],
-  unmerged: ["Pull requests closed without merging", (x) => x.kind === "pull" && x.state === "closed"],
-  done: ["Closed as completed, or merged", (x) => x.reason === "completed" || x.state === "merged"],
-  wontfix: ["Closed as not planned, or labelled wontfix", (x) => x.reason === "not_planned" || x.labels.includes("wontfix")],
-  agent: ["The cloud agent is on it, or opened it", (x) => x.labels.includes("status:in-progress") || (x.assignees || []).some(isCopilot) || isCopilot(x.author)],
-  blocked: ["Open and blocked by another issue", (x) => x.state === "open" && x.blockedBy > 0],
-  failed: ["The agent gave up, or a factory failure", (x) => x.labels.includes("agent:failed") || x.labels.includes("factory:failure")],
-  human: ["Waiting for a human decision", (x) => x.state === "open" && (x.stage === "human" || x.stage === "spec" || x.gate === "pending" || x.gate === "failure")],
-  spec: ["Specs", (x) => x.kind === "issue" && (x.subIssues > 0 || ["spec", "approved"].includes(x.stage) || x.labels.includes("spec"))],
-  draft: ["Draft pull requests", (x) => !!x.draft],
-  blocking: ["The acceptance review found blocking gaps", (x) => x.acceptance?.verdict === "failure"],
-};
-const QUALIFIERS = {
-  is: "State or condition",
-  label: "Has the label",
-  risk: "Risk gate class: low or high",
-  base: "Pull requests into a branch (prefix)",
-  author: "Opened by",
-  assignee: "Assigned to",
-  epic: "In an epic: its features, their tickets and pull requests",
-  stage: "Queue stage",
-};
-
-function parseQuery(text) {
-  const out = [];
-  for (const raw of text.match(/-?\w+:"[^"]*"?|-?"[^"]*"?|\S+/g) || []) {
-    const neg = raw.length > 1 && raw.startsWith("-");
-    const body = neg ? raw.slice(1) : raw;
-    const m = /^(\w+):(.*)$/.exec(body);
-    const unq = (v) => v.replace(/^"|"$/g, "").toLowerCase();
-    if (m && QUALIFIERS[m[1].toLowerCase()] && m[2]) out.push({ key: m[1].toLowerCase(), value: unq(m[2]), neg });
-    else out.push({ key: "text", value: unq(body), neg });
-  }
-  return out.filter((f) => f.value);
-}
-
-function test(x, { key, value }) {
-  switch (key) {
-    case "is": return !!IS[value]?.[1](x);
-    case "label": return x.labels.some((l) => l.toLowerCase() === value);
-    case "risk": return (x.risk || "") === value;
-    case "base": return (x.base || "").toLowerCase().startsWith(value);
-    case "author": return (x.author || "").toLowerCase().includes(value);
-    case "assignee": return (x.assignees || []).some((a) => a.toLowerCase().includes(value));
-    case "epic": return epicsOf(x).has(Number(value.replace(/^#/, "")));
-    case "stage": return x.stage === value;
-    default: return `#${x.number} ${x.title} ${x.labels.join(" ")}`.toLowerCase().includes(value);
-  }
-}
-const matchesAll = (x, fs) => fs.every((f) => test(x, f) !== f.neg);
-const matches = (x) => matchesAll(x, filters);
-const filtering = () => filters.length > 0;
-
-// Items a tab shows under the Open / Closed / All switch, tagged with their kind.
-function scope(kind) {
-  const tag = (k) => (x) => ({ kind: k === "pulls" ? "pull" : "issue", ...x, state: x.state || "open" });
-  const open = view === "closed" ? [] : (state[kind] || []).map(tag(kind));
-  const closed = view === "open" ? [] : (state.closed?.[kind] || []).map(tag(kind)).sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""));
-  return { open, closed, all: [...open, ...closed] };
-}
-const TAB_KIND = { queue: "issues", specs: "specs", pulls: "pulls" };
-let landed = false; // the first state picks the landing tab once
-
-function setQuery(text, { focus = false } = {}) {
-  const q = $("#q");
-  if (q.value !== text) q.value = text;
-  query = text.trim();
-  queries[tab] = text;
-  filters = parseQuery(query);
-  $("#q-clear").hidden = !query;
-  if (focus) q.focus();
-  if (state) render();
-}
-
-function setView(v) {
-  view = v;
-  store.set("cockpit.view", v);
-  document.querySelectorAll(".seg button").forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("active", on); b.setAttribute("aria-checked", on); });
-  if (state) render();
-}
-
-const tokenOf = (f) => `${f.neg ? "-" : ""}${f.key === "text" ? "" : `${f.key}:`}${/\s/.test(f.value) ? `"${f.value}"` : f.value}`;
-// A chip toggles its qualifier; adding it replaces the negated form, and vice versa.
-function toggleToken(token) {
-  const [f] = parseQuery(token);
-  const same = (g) => g.key === f.key && g.value === f.value;
-  const on = filters.some((g) => same(g) && g.neg === f.neg);
-  const rest = filters.filter((g) => !same(g)).map(tokenOf);
-  setQuery(on ? rest.join(" ") : [...rest, tokenOf(f)].join(" ") + " ");
-}
-
-// The quick filters above the list: each one toggles a qualifier in the search box.
-// On the queue the stages come first, in pipeline order.
-const FACETS = {
-  queue: [...[ATTENTION, ...STAGES].map((s) => [`stage:${s.key}`, s.title, s.c]), ["is:blocked", "Blocked", "var(--bad)"], ["label:bug", "Bugs", "#d73a4a"], ["label:enhancement", "Enhancements", "#0ea5b7"], ["is:done", "Done", "var(--purple)", "closed"], ["is:wontfix", "Won't fix", "var(--gray)", "closed"]],
-  specs: [["label:epic", "Epics", "var(--purple)"], ["label:spec:approved", "Approved", "var(--ok)"], ["-label:spec:approved", "Awaiting approval", "var(--warn)"], ["label:lane:local", "Built locally", "var(--purple)"], ["is:done", "Shipped", "var(--purple)", "closed"]],
-  pulls: [["is:human", "Needs a human", "var(--bad)"], ["is:blocking", "Blocking review", "var(--bad)"], ["risk:low", "Low risk", "var(--ok)"], ["risk:high", "High risk", "var(--bad)"], ["base:factory/", "Into factory/*", "var(--teal)"], ["base:main", "Into main", "var(--accent)"], ["is:agent", "By the agent", "var(--warn)"], ["is:draft", "Drafts", "var(--gray)"], ["label:hold", "On hold", "var(--orange)"], ["is:merged", "Merged", "var(--purple)", "closed"], ["is:unmerged", "Closed unmerged", "var(--gray)", "closed"]],
-};
-
-function renderFacets() {
-  const box = $("#facets");
-  box.replaceChildren();
-  if (!state || state.error) return;
-  if (!FACETS[tab]) return;
-  const items = scope(TAB_KIND[tab]).all;
-  const list = el("div", { class: "facet-list" });
-  box.append(list);
-  for (const [token, text, color, needs] of FACETS[tab]) {
-    if (needs === "closed" && view === "open") continue;
-    const [f] = parseQuery(token);
-    const on = filters.some((g) => g.key === f.key && g.value === f.value && g.neg === f.neg);
-    const others = filters.filter((g) => !(g.key === f.key && g.value === f.value));
-    let n = items.filter((x) => matchesAll(x, [...others, f])).length;
-    if (token === "stage:attention" && view !== "closed") n += runsMatching([...others, f]).length;
-    if (!on && !n) continue;
-    const b = el("button", { class: `facet${on ? " on" : ""}`, title: `${on ? "Remove" : "Add"} ${token}`, "aria-pressed": on },
-      el("span", { class: "dot", style: `--c:${color}` }), text, el("span", { class: "n", textContent: n }));
-    b.onclick = () => toggleToken(token);
-    list.append(b);
-  }
-  const shown = items.filter(matches).length;
-  const res = el("div", { class: "result" });
-  const focus = filters.find((f) => f.key === "epic" && !f.neg);
-  const epic = focus && specByNumber(Number(focus.value.replace(/^#/, "")));
-  if (epic) res.append(el("span", { class: "epic-chip", style: "cursor:default", title: `Focused on epic #${epic.number}` }, "◆", el("span", { textContent: epic.title })));
-  if (filtering()) res.append(`${shown} of ${items.length}`, Object.assign(el("button", { class: "linkbtn", textContent: "Clear" }), { onclick: () => setQuery("") }));
-  else if (view !== "open" && state.closed) res.append(el("span", { title: `The ${state.closed.limit} most recently closed issues and pull requests`, textContent: `last ${state.closed.limit} closed` }));
-  box.append(res);
-}
-
-// Typeahead for qualifiers and their values, built from what is on screen.
-let suggestSel = 0;
-function suggestionPool() {
-  const all = [...scope("issues").all, ...scope("pulls").all];
-  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort();
-  const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
-  return [
-    ...Object.entries(IS).map(([k, [d]]) => [`is:${k}`, d]),
-    ...uniq(all.flatMap((x) => x.labels)).map((l) => [`label:${quote(l)}`, "Label"]),
-    ["risk:low", "Low risk"], ["risk:high", "High risk"],
-    ...uniq(all.map((x) => x.base)).map((b) => [`base:${b}`, "Base branch"]),
-    ...uniq(all.map((x) => x.author)).map((a) => [`author:${a}`, "Author"]),
-    ...uniq(all.flatMap((x) => x.assignees || [])).map((a) => [`assignee:${a}`, "Assignee"]),
-    ...allSpecs().filter(isEpic).map((e) => [`epic:#${e.number}`, e.title]),
-    ...[ATTENTION, ...STAGES].map((s) => [`stage:${s.key}`, s.title]),
-  ];
-}
-
-function renderSuggest() {
-  const box = $("#suggest");
-  const q = $("#q");
-  const before = q.value.slice(0, q.selectionStart ?? q.value.length);
-  const word = /(\S*)$/.exec(before)[1];
-  const neg = word.startsWith("-") ? "-" : "";
-  const typed = word.slice(neg.length).toLowerCase();
-  let list;
-  if (!typed) list = Object.entries(QUALIFIERS).map(([k, d]) => [`${k}:`, d]);
-  else if (!typed.includes(":")) list = [...Object.entries(QUALIFIERS).map(([k, d]) => [`${k}:`, d]), ...suggestionPool()].filter(([t]) => t.startsWith(typed));
-  else list = suggestionPool().filter(([t]) => t.toLowerCase().startsWith(typed) && t.toLowerCase() !== typed);
-  list = list.slice(0, 8);
-  if (document.activeElement !== q || !list.length) { box.hidden = true; return; }
-  suggestSel = Math.min(suggestSel, list.length - 1);
-  box.replaceChildren(el("div", { class: "head", textContent: typed ? "Suggestions" : "Filter by" }), ...list.map(([t, d], i) => {
-    const b = el("button", { type: "button", class: i === suggestSel ? "sel" : "", role: "option" }, el("code", { textContent: neg + t }), el("span", { textContent: d }));
-    b.onmousedown = (e) => { e.preventDefault(); accept(neg + t); };
-    return b;
-  }));
-  box.hidden = false;
-  box.list = list.map(([t]) => neg + t);
-}
-
-function accept(token) {
-  const q = $("#q");
-  const at = q.selectionStart ?? q.value.length;
-  const before = q.value.slice(0, at).replace(/\S*$/, "");
-  const after = q.value.slice(at).replace(/^\S*/, "");
-  const glue = token.endsWith(":") ? "" : " ";
-  setQuery(before + token + glue + after.trimStart());
-  const pos = (before + token + glue).length;
-  q.setSelectionRange(pos, pos);
-  suggestSel = 0;
-  renderSuggest();
-}
-
-function section(key, titleText, hint, color, count, body) {
-  const d = el("details", { class: "section", id: `s-${key}`, open: !collapsed.has(key) });
+function section(key, titleText, hint, color, count, body, cls = "") {
+  const d = el("details", { class: `section ${cls}`, id: `s-${key}`, open: !collapsed.has(key) });
   d.addEventListener("toggle", () => (d.open ? collapsed.delete(key) : collapsed.add(key)));
   d.append(el("summary", {},
     el("span", { html: ICON.chev, style: "display:inline-flex" }),
     el("span", { class: "dot", style: `--c:${color}` }),
     el("h2", { textContent: titleText }),
-    el("span", { class: "count", textContent: count }),
+    count === "" ? null : el("span", { class: "count", textContent: count }),
     hint ? el("span", { class: "hint", textContent: hint }) : null), body);
   return d;
 }
@@ -770,72 +534,10 @@ function runCard(r) {
     bar);
 }
 
-const attentionCount = () => state.issues.filter((i) => i.stage === "attention").length + (state.failedRuns || []).length;
-
-// Failed runs have no labels or state: free text and stage:attention filter them, any other qualifier hides them.
-const runMatches = (r, f) =>
-  f.key === "stage" ? (f.value === "attention") !== f.neg : f.key === "text" && `${r.workflow} ${r.title}`.toLowerCase().includes(f.value) !== f.neg;
-const runsMatching = (fs) => (state.failedRuns || []).filter((r) => fs.every((f) => runMatches(r, f)));
-const visibleRuns = () => runsMatching(filters);
-
-function renderAttention(main, open) {
-  const issues = open.filter((i) => i.stage === "attention" && matches(i));
-  const runs = visibleRuns();
-  if (!issues.length && !runs.length) return 0;
-  const grid = el("div", { class: "grid" });
-  for (const r of runs) grid.append(runCard(r));
-  for (const i of issues) grid.append(card(i, { color: ATTENTION.c, meta: issueMeta(i), actions: attentionActions(i) }));
-  main.append(section(ATTENTION.key, ATTENTION.title, ATTENTION.hint, ATTENTION.c, issues.length + runs.length, grid));
-  return issues.length + runs.length;
-}
-
 const closedLabel = (x) => x.state === "merged" ? "merged" : x.kind === "pull" ? "closed" : x.reason === "not_planned" ? "not planned" : x.reason === "duplicate" ? "duplicate" : "done";
 const isDone = (x) => ["merged", "done"].includes(closedLabel(x));
 const closedBadge = (x) => badge(closedLabel(x), isDone(x) ? "merged" : "neutral", isDone(x) ? "done" : "skip");
 const closedAt = (x) => el("span", { class: "item", title: x.closedAt || "", textContent: `${x.state === "merged" ? "merged" : "closed"} ${ago(x.closedAt)}` });
-
-function closedIssueCard(i) {
-  const meta = [...i.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label), closedAt(i)];
-  if (i.subIssues) meta.push(metaItem("branch", `${i.subIssues} tickets`));
-  const av = avatars(i.assignees);
-  if (av) meta.push(av);
-  return card(i, { color: isDone(i) ? "var(--purple)" : "var(--gray)", right: closedBadge(i), meta });
-}
-
-// Closed items in two sections: what shipped, and what was dropped.
-function renderClosed(main, items, cardOf, [doneTitle, doneHint], [dropTitle, dropHint]) {
-  let shown = 0;
-  for (const [key, title, hint, color, keep] of [["done", doneTitle, doneHint, "var(--purple)", isDone], ["dropped", dropTitle, dropHint, "var(--gray)", (x) => !isDone(x)]]) {
-    const list = items.filter((x) => keep(x) && matches(x));
-    if (!list.length) continue;
-    shown += list.length;
-    const grid = el("div", { class: "grid" });
-    for (const x of list) grid.append(cardOf(x));
-    main.append(section(`closed-${tab}-${key}`, title, hint, color, list.length, grid));
-  }
-  return shown;
-}
-
-function renderQueue(main) {
-  const { open, closed, all } = scope("issues");
-  if (!all.length && !(view !== "closed" && visibleRuns().length)) return main.append(hero("🌱", view === "closed" ? "Nothing closed yet" : "The queue is empty", view === "closed" ? "Closed issues show up here." : "New issues are triaged and land here."));
-  let shown = 0;
-  if (view !== "closed") {
-    shown += renderAttention(main, open);
-    for (const s of STAGES) {
-      const items = open.filter((i) => i.stage === s.key && matches(i));
-      if (!items.length && (filtering() || view === "all" || ["human", "approved", "scorecard"].includes(s.key))) continue;
-      shown += items.length;
-      if (s.waiting) items.sort(oldestFirst);
-      const grid = el("div", { class: "grid" });
-      if (!items.length) grid.append(el("div", { class: "empty", textContent: "Nothing here" }));
-      for (const i of items) grid.append(card(i, { color: s.c, meta: issueMeta(i, s.waiting), actions: i.labels.includes("architecture") ? ARCHITECTURE_ACTIONS : issueActions(i, s.key) }));
-      main.append(section(s.key, s.title, s.waiting && items.length > 1 ? `${s.hint} · oldest first` : s.hint, s.c, items.length, grid));
-    }
-  }
-  if (view !== "open") shown += renderClosed(main, closed, closedIssueCard, ["Done", "Closed as completed"], ["Not planned", "Closed as not planned or duplicate"]);
-  if (!shown) main.append(noMatch());
-}
 
 function ticketIcon(t) {
   if (t.state === "closed") return "done";
@@ -845,105 +547,10 @@ function ticketIcon(t) {
   return "open";
 }
 
-// Where each child of an epic stands: from its own spec, or from triage when it has none.
-const FEATURE = {
-  shipped: ["shipped", "var(--purple)", "done"],
-  building: ["building", "var(--warn)", "bot"],
-  spec: ["spec to approve", "var(--accent)", "open"],
-  task: ["task", "var(--teal)", "open"],
-  todo: ["not specced", "var(--gray)", "open"],
-  triage: ["to triage", "var(--muted)", "open"],
-};
-function featureStatus(f) {
-  if (f.state === "closed") return "shipped";
-  const spec = specByNumber(f.number);
-  if (spec?.stage === "approved" || f.labels.includes("status:in-progress")) return "building";
-  if (spec?.stage === "spec") return "spec";
-  if (f.labels.includes("triage:agent") || f.labels.includes("ready-for-agent")) return "task";
-  return f.labels.includes("triage:spec") ? "todo" : "triage";
-}
-
-function epicRollup(s) {
-  const total = s.tickets.length;
-  const by = Object.groupBy(s.tickets, featureStatus);
-  const shipped = by.shipped?.length || 0;
-  const pct = (n) => `${(100 * (n || 0)) / total}%`;
-  const ul = el("ul", { class: "tickets" });
-  for (const f of s.tickets) {
-    const st = featureStatus(f);
-    const spec = specByNumber(f.number);
-    const done = spec?.tickets.filter((t) => t.state === "closed").length;
-    ul.append(el("li", { class: f.state === "closed" ? "closed" : "" },
-      icon(FEATURE[st][2]),
-      el("a", { href: f.url, target: "_blank", rel: "noopener", title: f.title }, el("span", { class: "num", textContent: `#${f.number} ` }), f.title),
-      el("span", { class: "sub", textContent: st === "building" && spec?.tickets.length ? `${done}/${spec.tickets.length} tickets` : FEATURE[st][0] })));
-  }
-  return [
-    el("div", { class: "progress" },
-      el("div", { class: "bar-track" }, ...Object.keys(FEATURE).map((k) => el("span", { style: `width:${pct(by[k]?.length)};background:${FEATURE[k][1]}` }))),
-      `${shipped}/${total} shipped`),
-    el("div", { class: "legend" }, ...Object.keys(FEATURE).filter((k) => by[k]).map((k) => el("span", {}, el("span", { class: "dot", style: `--c:${FEATURE[k][1]}` }), `${by[k].length} ${FEATURE[k][0]}`))),
-    ul,
-  ];
-}
-
-function renderSpecs(main) {
-  const { all } = scope("specs");
-  const specs = all.filter(matches);
-  if (!all.length) return main.append(view === "closed" ? hero("📦", "No closed specs yet", "A spec closes when its integration pull request merges.") : hero("📐", "No specs yet", "Grill a big issue in the Queue, then comment /spec on it."));
-  if (!specs.length) return main.append(noMatch());
-  const grid = el("div", { class: "grid" });
-  for (const s of specs) {
-    const isOpen = s.state === "open";
-    const total = s.tickets.length;
-    const done = s.tickets.filter((t) => t.state === "closed").length;
-    const busy = s.tickets.filter((t) => t.state !== "closed" && t.labels.includes("status:in-progress")).length;
-    const local = (s.labels || []).includes("lane:local");
-    const approved = s.stage === "approved";
-    const epic = isEpic(s);
-    const meta = epic ? [] : [...epicChips(s), metaItem("branch", el("span", { class: "mono", textContent: local ? `local/spec-${s.number}` : s.branch }))];
-    if (local) meta.push(label("lane:local"));
-    const pr = [...state.pulls, ...(state.closed?.pulls || [])].find((p) => p.head === s.branch || p.head === `local/spec-${s.number}`);
-    if (pr) meta.push(el("a", { href: pr.url, target: "_blank", rel: "noopener", class: "item", textContent: `PR #${pr.number}` }));
-    if (!isOpen) meta.push(closedAt(s));
-    else if (s.stage === "spec") meta.push(idle(s.updated));
-    const extra = [];
-    if (epic && total) {
-      extra.push(...epicRollup(s));
-      const focused = filters.some((f) => f.key === "epic" && f.value === `#${s.number}` && !f.neg);
-      const b = el("button", { class: `btn${focused ? "" : " primary"}`, textContent: focused ? "Clear focus" : "Focus epic", title: focused ? "Show everything again" : "Filter every tab to this epic's features, tickets and pull requests" });
-      b.onclick = () => focusEpic(s.number);
-      extra.push(el("div", { class: "actions" }, b));
-    } else if (total) {
-      const pct = (n) => `${(100 * n) / total}%`;
-      extra.push(el("div", { class: "progress" },
-        el("div", { class: "bar-track" }, el("span", { style: `width:${pct(done)};background:var(--purple)` }), el("span", { style: `width:${pct(busy)};background:var(--warn)` })),
-        `${done}/${total} done`));
-      const ul = el("ul", { class: "tickets" });
-      for (const t of s.tickets) {
-        ul.append(el("li", { class: t.state === "closed" ? "closed" : "" },
-          icon(ticketIcon(t)),
-          el("a", { href: t.url, target: "_blank", rel: "noopener", title: t.title }, el("span", { class: "num", textContent: `#${t.number} ` }), t.title),
-          t.labels.includes("agent:failed") && t.state !== "closed" ? badge("agent failed", "bad") : t.blockedBy && t.state !== "closed" ? badge("blocked", "bad") : null));
-      }
-      extra.push(ul);
-    }
-    // Nothing left to build once every ticket is closed; only the integration PR is open.
-    const actions = !isOpen ? [] : s.stage === "spec" ? ISSUE_ACTIONS.spec : approved && !local && !(total && done === total) ? [["build-local", "Build here", "primary"]] : [];
-    grid.append(card(s, {
-      color: !isOpen ? (isDone(s) ? "var(--purple)" : "var(--gray)") : epic ? "var(--purple)" : approved ? "var(--ok)" : "var(--accent)",
-      right: !isOpen ? badge(isDone(s) ? "shipped" : closedLabel(s), isDone(s) ? "merged" : "neutral", isDone(s) ? "done" : "skip") : epic ? badge("epic", "info") : badge(approved ? "approved" : "awaiting approval", approved ? "ok" : "warn"),
-      meta, extra, actions,
-    }));
-  }
-  main.append(grid);
-}
-
 function checkIcon(st) { return st === "success" ? "check" : st === "failure" || st === "cancelled" || st === "timed_out" ? "x" : "pending"; }
 
 function prMeta(p, waiting = false) {
   const meta = [
-    ...epicChips(p),
     metaItem("branch", el("span", { class: "mono", textContent: p.base })),
     el("span", { class: "item diff", title: `${p.size.files} files` }, el("span", { class: "add", textContent: `+${p.size.additions}` }), el("span", { class: "del", textContent: `−${p.size.deletions}` }), `· ${p.size.files} files`),
     ...p.labels.filter((l) => SHOWN_LABELS.includes(l)).map(label),
@@ -982,83 +589,7 @@ function verdictRow(p) {
 }
 const riskBadge = (p) => (p.risk ? badge(`${p.risk} risk`, p.risk === "low" ? "ok" : "bad") : badge("unclassified"));
 
-function closedPullCard(p) {
-  return card(p, { color: isDone(p) ? "var(--purple)" : "var(--gray)", right: closedBadge(p), meta: [riskBadge(p), ...prMeta(p)] });
-}
-
-function renderPulls(main) {
-  const { open, closed, all } = scope("pulls");
-  if (!all.length) return main.append(view === "closed" ? hero("🗂️", "No closed pull requests", "Merged and closed pull requests show up here.") : hero("🎉", "No open pull requests", "Everything that was built has merged."));
-  const groups = [
-    ["human", "Needs a human", "Approve the head or hold it", "var(--bad)", (p) => p.gate === "pending" || p.gate === "failure"],
-    ["auto", "Merging on its own", "Low risk, waiting for checks", "var(--ok)", (p) => p.gate === "success"],
-    ["agent", "Agent still working", "Draft or not classified yet", "var(--warn)", (p) => !p.gate],
-  ];
-  let shown = 0;
-  for (const [key, title, hint, color, keep] of view === "closed" ? [] : groups) {
-    const items = open.filter((p) => keep(p) && matches(p));
-    if (!items.length && (filtering() || view === "all")) continue;
-    shown += items.length;
-    if (key === "human") items.sort(oldestFirst);
-    const grid = el("div", { class: "grid" });
-    if (!items.length) grid.append(el("div", { class: "empty", textContent: "Nothing here" }));
-    for (const p of items) {
-      const extra = [];
-      const checks = p.checks.filter((c) => c.name);
-      if (checks.length) extra.push(el("div", { class: "checks" }, ...checks.map((c) => el("span", { title: `${c.name}: ${c.state || "pending"}` }, el("span", { html: ICON[checkIcon(c.state)], style: "display:inline-flex" }), c.name))));
-      const verdict = verdictRow(p);
-      if (verdict) extra.push(verdict);
-      if (p.gateText) extra.push(el("div", { class: "gate-note", textContent: p.gateText }));
-      grid.append(card(p, {
-        color,
-        right: riskBadge(p),
-        meta: prMeta(p, key === "human"), extra,
-        actions: [
-          ...(p.gate === "pending" ? [["human-approve", "Approve head", "success"]] : []),
-          p.labels.includes("hold") ? ["unhold", "Release hold"] : ["hold", "Hold", p.gate === "pending" ? "more" : undefined],
-          ["gate-pr", "Re-run gate", "more"],
-        ],
-      }));
-    }
-    main.append(section(`pr-${key}`, title, key === "human" && items.length > 1 ? `${hint} · oldest first` : hint, color, items.length, grid));
-  }
-  if (view !== "open") shown += renderClosed(main, closed, closedPullCard, ["Merged", "Into a spec branch or the default branch"], ["Closed without merging", "Abandoned or replaced"]);
-  if (!shown && (filtering() || view === "closed")) main.append(noMatch());
-}
-
 const hero = (emoji, title, text) => el("div", { class: "hero-empty" }, el("div", { class: "big", textContent: emoji }), el("strong", { textContent: title }), el("div", { textContent: text }));
-const noMatch = () => el("div", { class: "empty" },
-  el("span", { textContent: filtering() ? `Nothing ${view === "all" ? "" : `${view} `}matches ${query}.` : `Nothing ${view} here.` }),
-  filtering() ? Object.assign(el("button", { class: "linkbtn", textContent: "Clear filters" }), { onclick: () => setQuery("") }) : null,
-  view !== "all" ? Object.assign(el("button", { class: "linkbtn", textContent: `Search ${view === "open" ? "closed" : "open"} too` }), { onclick: () => setView("all") }) : null);
-
-function renderHeader() {
-  $("#repo").textContent = state.repo || "…";
-  if (state.repo) $("#repo").href = `https://github.com/${state.repo}`;
-  if (state.projectUrl) { $("#project").href = state.projectUrl; $("#project").hidden = false; }
-  const cq = $("#c-queue");
-  const needs = state.issues ? attentionCount() : 0;
-  cq.textContent = state.issues ? scope("issues").all.length : "·";
-  cq.classList.toggle("alert", needs > 0);
-  cq.title = needs ? `${needs} need attention` : "";
-  $("#c-specs").textContent = state.specs ? scope("specs").all.length : "·";
-  const human = (state.pulls || []).filter((p) => p.gate === "pending" || p.gate === "failure").length;
-  const cp = $("#c-pulls");
-  cp.textContent = state.pulls ? scope("pulls").all.length : "·";
-  cp.classList.toggle("alert", human > 0);
-  cp.title = human ? `${human} need a human` : "";
-  const kind = TAB_KIND[tab];
-  const cf = $("#c-foundations");
-  const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
-  cf.textContent = state.foundations ? gone : "·";
-  cf.classList.toggle("alert", gone > 0);
-  cf.title = gone ? `${gone} required to set up` : "";
-  $("#v-open").textContent = state[kind]?.length ?? "";
-  $("#v-closed").textContent = state.closed && kind ? `${state.closed[kind].length}${state.closed[kind].length >= state.closed.limit ? "+" : ""}` : "–";
-  renderFactory();
-  tick();
-}
-
 // The dispatcher's throttles: paused, or tickets building and agent sessions in the last 24 hours against their caps.
 function renderFactory() {
   const f = state.factory;
@@ -1092,20 +623,6 @@ function tick() {
   $("#live").className = `live${state.error ? " err" : stale ? " stale" : ""}`;
 }
 
-function render() {
-  document.documentElement.style.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
-  const main = $("#main");
-  main.replaceChildren();
-  if (state.error) {
-    $("#live").className = "live err";
-    return main.append(el("div", { class: "error" }, el("strong", { textContent: "Could not load the factory." }), el("span", { textContent: state.error })));
-  }
-  renderHeader();
-  renderFacets();
-  document.documentElement.style.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
-  ({ queue: renderQueue, specs: renderSpecs, pulls: renderPulls, foundations: renderFoundations })[tab](main);
-}
-
 // Each item with its state and missing files. Pickers list what the repo offers; Apply and Redo send a prompt to this session.
 function renderFoundations(main) {
   const f = state.foundations;
@@ -1132,20 +649,314 @@ function renderFoundations(main) {
   main.append(list);
 }
 
+// Every piece of work moves idea → shape → build → ship → done (threads.mjs).
+const STEPS = [["idea", "Idea", "var(--gray)"], ["shape", "Shape", "var(--accent)"], ["build", "Build", "var(--warn)"], ["ship", "Ship", "var(--ok)"], ["done", "Done", "var(--purple)"]];
+const stepAt = (s) => Math.max(0, STEPS.findIndex(([k]) => k === s));
+function track(step) {
+  const n = stepAt(step);
+  return el("span", { class: "track", title: `Step ${n + 1} of 5: ${STEPS[n][1]}`, style: `--c:${STEPS[n][2]}` },
+    el("span", { class: "dots" }, ...STEPS.map((_, i) => el("i", { class: i < n ? "past" : i === n ? "now" : "" }))),
+    el("b", { textContent: STEPS[n][1] }));
+}
+function stepper(step) {
+  const n = stepAt(step);
+  return el("ol", { class: "steps", style: `--c:${STEPS[n][2]}`, "aria-label": `Step ${n + 1} of 5: ${STEPS[n][1]}` },
+    ...STEPS.map(([, name], i) => el("li", { class: i < n ? "past" : i === n ? "now" : "" }, el("i"), name)));
+}
+
+const stageOf = (k) => STAGES.find((s) => s.key === k);
+const issueByNumber = (n) => state.issues.find((i) => i.number === n) || state.closed?.issues.find((i) => i.number === n);
+const pullByNumber = (n) => state.pulls.find((p) => p.number === n) || state.closed?.pulls.find((p) => p.number === n);
+const threadByNumber = (n) => state.threads?.find((t) => t.number === n);
+const epicByNumber = (n) => state.epics?.find((e) => e.number === n);
+const numbersOf = (t) => [t.number, ...t.pulls.map((p) => p.number), ...t.tickets.flatMap((x) => [x.number, ...x.pulls.map((p) => p.number)])];
+const intoSpec = (p) => /^(?:factory|local)\/spec-/.test(p.base);
+// The thread an issue or pull request number belongs to.
+const threadFor = (n) => state.threads?.find((t) => numbersOf(t).includes(n));
+
+function actionsFor(i) {
+  if (i.state !== "open") return [];
+  if (i.labels.includes("architecture")) return ARCHITECTURE_ACTIONS;
+  if (i.stage === "attention") return attentionActions(i);
+  return issueActions(i, i.stage);
+}
+function pullActions(p) {
+  if (p.state !== "open") return [];
+  return [
+    ...(p.gate === "pending" ? [["human-approve", "Approve head", "success"]] : []),
+    p.labels.includes("hold") ? ["unhold", "Release hold"] : ["hold", "Hold", p.gate === "pending" ? "more" : undefined],
+    ["gate-pr", "Re-run gate", "more"],
+  ];
+}
+
+// What the person does next, as a verb.
+function verbOf(m, item) {
+  if (m.kind === "gate") return item.gate === "pending" ? ["Approve head", "var(--ok)"] : ["Unblock merge", "var(--bad)"];
+  if (m.kind === "attention") return item.labels.includes("agent:failed") ? ["Recover", "var(--bad)"] : ["Fix failure", "var(--bad)"];
+  if (item.labels.includes("architecture")) return ["Review", "var(--accent)"];
+  return {
+    "triage:agent": ["Approve for agent", "var(--teal)"],
+    "triage:grill": ["Grill", "var(--purple)"],
+    "triage:spec": ["Spec it", "var(--accent)"],
+    triage: ["Triage", "var(--gray)"],
+    spec: ["Approve spec", "var(--accent)"],
+    human: ["Build by hand", "var(--gray)"],
+  }[m.kind] || [m.kind, "var(--gray)"];
+}
+const verb = ([text, c]) => el("span", { class: "verb", style: `--c:${c}`, textContent: text });
+
+function threadChip(t) {
+  const b = el("button", { type: "button", class: "chip", title: `Part of #${t.number}: ${t.title}. Open the thread` }, el("span", { textContent: `in #${t.number} ${t.title}` }));
+  b.onclick = (e) => { e.stopPropagation(); openThread(t.number); };
+  return b;
+}
+function epicChip(n) {
+  const e = epicByNumber(n);
+  const b = el("button", { type: "button", class: "chip epic", title: `In epic #${n}${e ? `: ${e.title}` : ""}. Show the epic in In flight` }, el("span", { textContent: e ? e.title : `#${n}` }));
+  b.onclick = (ev) => { ev.stopPropagation(); showEpic(n); };
+  return b;
+}
+function owner(t) {
+  if (t.owner === "you") return badge("your move", "bad");
+  if (t.owner === "reporter") return badge("waiting on reporter", "warn");
+  return t.owner === "factory" ? badge("factory", "neutral", "bot") : null;
+}
+const ticketCount = (t) => t.tickets.length ? metaItem("branch", `${t.tickets.filter((x) => x.state !== "open").length}/${t.tickets.length} tickets`) : null;
+function checkSummary(p) {
+  const checks = p.checks.filter((c) => c.name);
+  if (!checks.length) return null;
+  const bad = checks.filter((c) => checkIcon(c.state) === "x").length;
+  const ok = checks.filter((c) => c.state === "success").length;
+  return el("span", { class: "item", title: checks.map((c) => `${c.name}: ${c.state || "pending"}`).join("\n") },
+    el("span", { html: ICON[bad ? "x" : ok === checks.length ? "check" : "pending"], style: "display:inline-flex" }), `${ok}/${checks.length} checks`);
+}
+
+// One decision waiting for a person: the verb, the item, its thread and the buttons.
+function moveRow(m, inThread = false) {
+  if (m.kind === "run") {
+    const r = state.failedRuns.find((x) => x.id === m.number);
+    return r && runCard(r);
+  }
+  const item = m.kind === "gate" ? pullByNumber(m.number) : issueByNumber(m.number);
+  if (!item) return null;
+  const t = m.thread != null ? threadByNumber(m.thread) : null;
+  const [, color] = verbOf(m, item);
+  const meta = [];
+  if (t && t.number !== item.number && !inThread) meta.push(threadChip(t));
+  if (t?.epic && !inThread) meta.push(epicChip(t.epic));
+  if (m.kind === "gate") meta.push(riskBadge(item), ...prMeta(item, true));
+  else meta.push(...issueMeta(item, true));
+  const extra = [];
+  if (m.kind === "gate") {
+    const v = verdictRow(item);
+    if (v) extra.push(v);
+    if (item.gateText) extra.push(el("div", { class: "gate-note", textContent: item.gateText }));
+  }
+  return card(item, { color, right: verb(verbOf(m, item)), meta, extra, open: t ? t.number : null, actions: m.kind === "gate" ? pullActions(item) : actionsFor(item) });
+}
+
+function threadRow(t) {
+  const meta = t.step === "done" ? [] : [track(t.step)];
+  if (t.kind === "feature") meta.push(ticketCount(t));
+  if (t.blockedBy && t.state === "open") meta.push(badge(`blocked by ${t.blockedBy}`, "bad", "block"));
+  // Only what ships: syncs into the spec branch are noise at this level.
+  for (const p of t.pulls.filter((p) => p.state === "open" && !intoSpec(p))) meta.push(el("span", { class: "item" }, `PR #${p.number}`), checkSummary(p));
+  if (t.state === "open") meta.push(el("span", { class: "item", textContent: ago(t.updated) }));
+  else meta.push(closedAt(t));
+  return card(t, { color: STEPS[stepAt(t.step)][2], right: t.state === "open" ? owner(t) : closedBadge(t), meta, open: t.number });
+}
+
+function renderMove(main) {
+  const rows = (state.move || []).map((m) => moveRow(m)).filter(Boolean);
+  if (!rows.length) return main.append(hero("☕", "Nothing waits for you", "The factory is working. Decisions, gates and failures land here, oldest first."));
+  main.append(el("p", { class: "lede", textContent: `${rows.length} ${rows.length === 1 ? "decision" : "decisions"}, oldest first. Click a title to see its whole thread.` }), el("div", { class: "stack" }, ...rows));
+}
+
+// Closest to done first, your move before the factory's.
+const flightOrder = (a, b) => (b.owner === "you") - (a.owner === "you") || stepAt(b.step) - stepAt(a.step) || (b.updated || "").localeCompare(a.updated || "");
+
+function renderFlight(main) {
+  const open = (state.threads || []).filter((t) => t.step !== "done").sort(flightOrder);
+  if (!open.length) return main.append(hero("🌱", "Nothing in flight", "Start something new above: it becomes a thread once it is filed."));
+  for (const e of state.epics || []) {
+    const mine = open.filter((t) => t.epic === e.number);
+    if (!mine.length) continue;
+    const shipped = (state.threads || []).filter((t) => t.epic === e.number && t.step === "done").length;
+    main.append(section(`epic-${e.number}`, e.title, `epic #${e.number} · ${shipped}/${e.features.length} shipped`, "var(--purple)", mine.length, el("div", { class: "stack" }, ...mine.map(threadRow)), "epic-head"));
+  }
+  const loose = open.filter((t) => !t.epic || !epicByNumber(t.epic));
+  if (loose.length) main.append(section("loose", "Tasks and features", "Closest to done first", "var(--accent)", loose.length, el("div", { class: "stack" }, ...loose.map(threadRow))));
+}
+
+function renderShipped(main) {
+  const done = (state.threads || []).filter((t) => t.step === "done").sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""));
+  if (!done.length) return main.append(hero("📦", "Nothing shipped yet", "Merged work shows up here."));
+  for (const [key, title, hint, color, keep] of [["shipped", "Shipped", "Most recent first", "var(--purple)", isDone], ["dropped", "Dropped", "Not planned or duplicate", "var(--gray)", (x) => !isDone(x)]]) {
+    const list = done.filter(keep);
+    if (list.length) main.append(section(key, title, hint, color, list.length, el("div", { class: "stack" }, ...list.map(threadRow))));
+  }
+  if (state.closed?.issues.length >= state.closed?.limit) main.append(el("p", { class: "lede", textContent: `Showing the ${state.closed.limit} most recently closed issues.` }));
+}
+
+function renderSearch(main) {
+  const s = query.trim().toLowerCase().replace(/^#/, "");
+  const hits = (state.threads || []).filter((t) => numbersOf(t).some((n) => String(n) === s) || [t.title, ...t.tickets.map((x) => x.title)].some((x) => x.toLowerCase().includes(s)));
+  if (!hits.length) return main.append(el("div", { class: "empty" }, el("span", { textContent: `No thread matches ${query.trim()}.` }), Object.assign(el("button", { class: "linkbtn", textContent: "Clear" }), { onclick: () => setQuery("") })));
+  main.append(el("p", { class: "lede", textContent: `${hits.length} ${hits.length === 1 ? "thread" : "threads"}. Enter opens the first.` }), el("div", { class: "stack" }, ...hits.sort(flightOrder).map(threadRow)));
+}
+
+// Who moves next on a thread nobody is waiting on you for.
+function nextNote(t) {
+  if (t.step === "done") return `Closed ${ago(t.closedAt)} as ${closedLabel(t)}.`;
+  if (t.owner === "reporter") return "Waiting for the reporter's answers.";
+  const open = t.pulls.filter((p) => p.state === "open");
+  if (t.step === "ship") return open.some((p) => p.gate === "success") ? "Low risk: merges on its own once its checks pass." : "Waiting for the checks and the risk gate.";
+  if (t.tickets.length) {
+    const left = t.tickets.filter((x) => x.state === "open");
+    const busy = left.filter((x) => x.stage === "in-progress").length;
+    const parts = [busy && `${busy} ${busy === 1 ? "ticket" : "tickets"} building`, left.length - busy && `${left.length - busy} waiting for a slot or a blocker`].filter(Boolean);
+    return parts.length ? `${parts.join(", ")}.` : "Every ticket is done: the integration pull request comes next.";
+  }
+  return stageOf(t.stage)?.hint || "The factory is on it.";
+}
+
+function ticketList(t) {
+  const ul = el("ul", { class: "tickets" });
+  for (const x of t.tickets) {
+    const open = x.state === "open";
+    ul.append(el("li", { class: open ? "" : "closed" },
+      icon(ticketIcon(x)),
+      el("a", { href: x.url, target: "_blank", rel: "noopener", title: x.title }, el("span", { class: "num", textContent: `#${x.number} ` }), x.title),
+      open && x.labels.includes("agent:failed") ? badge("agent failed", "bad") : open && x.blockedBy ? badge("blocked", "bad") : open ? el("span", { class: "sub", textContent: stageOf(x.stage)?.title || x.stage }) : null));
+    for (const p of x.pulls) ul.append(prLine(p));
+  }
+  // Syncs from the default branch and pull requests not linked to a ticket yet.
+  const other = t.pulls.filter(intoSpec).sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
+  if (other.length) ul.append(el("li", { class: "pr-head", textContent: "Other pull requests into the spec branch" }), ...other.map(prLine));
+  return ul;
+}
+function prLine(p) {
+  return el("li", { class: "pr-line" },
+    icon(p.state === "merged" ? "done" : p.state === "open" ? "open" : "skip"),
+    el("a", { href: p.url, target: "_blank", rel: "noopener", title: p.title, textContent: `PR #${p.number}${p.draft && p.state === "open" ? " (draft)" : ""}` }),
+    el("span", { class: "sub", textContent: p.title }),
+    p.state === "open" ? checkSummary(p) : el("span", { class: "sub", textContent: p.state }),
+    p.state === "open" ? verdictRow(p) : null);
+}
+
+function pullCard(p, actions) {
+  const extra = [];
+  const checks = p.checks.filter((c) => c.name);
+  if (checks.length && p.state === "open") extra.push(el("div", { class: "checks" }, ...checks.map((c) => el("span", { title: `${c.name}: ${c.state || "pending"}` }, el("span", { html: ICON[checkIcon(c.state)], style: "display:inline-flex" }), c.name))));
+  const v = verdictRow(p);
+  if (v) extra.push(v);
+  if (p.gateText && p.state === "open") extra.push(el("div", { class: "gate-note", textContent: p.gateText }));
+  return card(p, { color: p.state === "open" ? (p.gate === "success" ? "var(--ok)" : p.gate ? "var(--bad)" : "var(--warn)") : isDone(p) ? "var(--purple)" : "var(--gray)", right: p.state === "open" ? riskBadge(p) : closedBadge(p), meta: prMeta(p), extra, actions });
+}
+
+function renderThread(main, t) {
+  const back = el("button", { class: "btn ghost", title: "Back (Esc)" }, el("span", { html: ICON.back, style: "display:inline-flex" }), "Back");
+  back.onclick = closeThread;
+  main.append(el("div", { class: "thread-head" },
+    el("div", { class: "crumbs" }, back, badge(t.kind), t.epic ? epicChip(t.epic) : null, t.state === "open" ? owner(t) : closedBadge(t)),
+    el("h2", {}, el("a", { href: t.url, target: "_blank", rel: "noopener", title: "Open on GitHub" }, el("span", { class: "num", textContent: `#${t.number} ` }), t.title)),
+    stepper(t.step)));
+
+  const mine = (state.move || []).filter((m) => m.thread === t.number);
+  const acting = new Set(mine.map((m) => m.number));
+  if (mine.length) main.append(section("t-move", "Your move", "", "var(--bad)", mine.length, el("div", { class: "stack" }, ...mine.map((m) => moveRow(m, true)).filter(Boolean))));
+  else main.append(el("div", { class: "next" }, icon(t.step === "done" ? "done" : "bot"), nextNote(t)));
+
+  const i = issueByNumber(t.number) || t;
+  const st = stageOf(t.stage);
+  const local = t.labels.includes("lane:local");
+  const buildHere = t.state === "open" && t.stage === "approved" && !local && t.tickets.some((x) => x.state === "open") ? [["build-local", "Build here", "primary"]] : [];
+  const meta = i.labels ? issueMeta(i) : [];
+  if (t.branch) meta.unshift(metaItem("branch", el("span", { class: "mono", textContent: t.branch })));
+  main.append(section("t-issue", t.kind === "feature" ? "Spec" : "Issue", st && t.state === "open" ? st.title : "", st?.c || "var(--gray)", "", card(i, { color: st?.c, meta, actions: acting.has(t.number) ? [] : [...actionsFor(i), ...buildHere] })));
+  if (t.tickets.length || t.pulls.some(intoSpec)) main.append(section("t-build", "Build", `${t.tickets.filter((x) => x.state !== "open").length}/${t.tickets.length} tickets done`, "var(--warn)", t.tickets.length, ticketList(t)));
+  const rest = t.pulls.filter((p) => !acting.has(p.number) && !intoSpec(p));
+  if (rest.length) {
+    const ship = rest.sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
+    main.append(section("t-ship", "Ship", t.kind === "feature" ? "The integration pull request into the default branch" : "", "var(--ok)", rest.length, el("div", { class: "stack" }, ...ship.map((p) => pullCard(p, pullActions(p))))));
+  }
+}
+
+function render() {
+  document.documentElement.style.setProperty("--hdr", `${document.querySelector("header").offsetHeight}px`);
+  const main = $("#main");
+  main.replaceChildren();
+  if (state.error) {
+    $("#live").className = "live err";
+    return main.append(el("div", { class: "error" }, el("strong", { textContent: "Could not load the factory." }), el("span", { textContent: state.error })));
+  }
+  renderHeader();
+  const t = focus != null ? threadByNumber(focus) : null;
+  if (focus != null && !t) focus = null;
+  $("#compose").hidden = Boolean(t || query.trim()) || lens === "foundations";
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", !t && x.dataset.lens === lens));
+  if (t) return renderThread(main, t);
+  if (query.trim()) return renderSearch(main);
+  ({ move: renderMove, flight: renderFlight, shipped: renderShipped, foundations: renderFoundations })[lens](main);
+}
+
+function renderHeader() {
+  $("#repo").textContent = state.repo || "…";
+  if (state.repo) $("#repo").href = `https://github.com/${state.repo}`;
+  if (state.projectUrl) { $("#project").href = state.projectUrl; $("#project").hidden = false; }
+  const threads = state.threads || [];
+  const count = (id, n, alert, title = "") => { const c = $(id); c.textContent = n; c.classList.toggle("alert", alert); c.title = title; };
+  const moves = (state.move || []).length;
+  count("#c-move", moves, moves > 0, moves ? `${moves} waiting for you` : "");
+  count("#c-flight", threads.filter((t) => t.step !== "done").length, false);
+  const shipped = threads.filter((t) => t.step === "done").length;
+  count("#c-shipped", `${shipped}${state.closed && state.closed.issues.length >= state.closed.limit ? "+" : ""}`, false);
+  const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
+  count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} required to set up` : "");
+  $("#t-foundations").hidden = !gone && lens !== "foundations";
+  renderFactory();
+  tick();
+}
+
 async function load() {
   const r = $("#refresh");
   r.classList.add("spin");
   try { state = await (await fetch(`${base}/api/state`)).json(); } catch (e) { state = { error: String(e) }; }
   r.classList.remove("spin");
-  if (!landed && state.landing) { landed = true; if (state.landing !== tab) setTab(state.landing); }
+  if (!landed && state.landing) { landed = true; lens = state.landing; }
   render();
 }
 
-function setTab(name) {
-  tab = name;
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
-  setQuery(queries[name]);
+function setLens(name) {
+  lens = name;
+  focus = null;
+  setQuery("");
   window.scrollTo({ top: 0 });
+}
+function openThread(n) {
+  const t = threadFor(n);
+  if (!t) return toast(`#${n} is not part of an open or recently closed thread`, false);
+  focus = t.number;
+  render();
+  window.scrollTo({ top: 0 });
+}
+function closeThread() {
+  focus = null;
+  render();
+}
+function showEpic(n) {
+  lens = "flight";
+  focus = null;
+  setQuery("");
+  const s = document.getElementById(`s-epic-${n}`);
+  if (s) { s.open = true; s.scrollIntoView({ block: "start" }); }
+  else toast(`Nothing of epic #${n} is in flight`);
+}
+function setQuery(v) {
+  query = v;
+  if ($("#q").value !== v) $("#q").value = v;
+  $("#q-clear").hidden = !v;
+  if (state) render();
 }
 
 $("#refresh").innerHTML = ICON.refresh;
@@ -1154,7 +965,9 @@ $("#architecture").innerHTML = ICON.arch;
 $("#project").innerHTML = ICON.board;
 $("#search-icon").innerHTML = ICON.search;
 $("#search-icon").style.display = "inline-flex";
-document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+$("#q-clear").innerHTML = ICON.close;
+document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setLens(b.dataset.lens)));
+$("#fstat").onclick = () => setLens("foundations");
 $("#refresh").onclick = load;
 $("#dispatch").onclick = (e) => act("dispatch", 0, e.currentTarget);
 $("#architecture").onclick = (e) => act("architecture-local", 0, e.currentTarget);
@@ -1175,45 +988,39 @@ idea.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.stopPropagation(); idea.blur(); }
 });
 ideaButtons.forEach((b) => (b.onclick = () => submitIdea(b.id)));
-$("#q-clear").innerHTML = ICON.close;
-$("#q-clear").onclick = () => setQuery("", { focus: true });
-document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+$("#q-clear").onclick = () => { setQuery(""); $("#q").focus(); };
 const q = $("#q");
-q.addEventListener("input", () => { suggestSel = 0; setQuery(q.value); renderSuggest(); });
-q.addEventListener("focus", renderSuggest);
-q.addEventListener("click", renderSuggest);
-q.addEventListener("blur", () => ($("#suggest").hidden = true));
+q.addEventListener("input", () => { focus = null; setQuery(q.value); });
 q.addEventListener("keydown", (e) => {
-  const box = $("#suggest");
-  if (box.hidden || !box.list?.length) return;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); suggestSel = (suggestSel + (e.key === "ArrowDown" ? 1 : -1) + box.list.length) % box.list.length; renderSuggest(); }
-  else if (e.key === "Tab" || (e.key === "Enter" && /\S$/.test(q.value.slice(0, q.selectionStart)))) { e.preventDefault(); accept(box.list[suggestSel]); }
-  else if (e.key === "Escape" && !box.hidden) { e.stopPropagation(); box.hidden = true; }
+  if (e.key !== "Enter" || !query.trim()) return;
+  e.preventDefault();
+  const n = Number(query.trim().replace(/^#/, ""));
+  const first = Number.isInteger(n) && n > 0 && threadFor(n) ? threadFor(n) : null;
+  const hit = first || $("#main .card");
+  if (first) openThread(n);
+  else if (hit) hit.querySelector(".title")?.click();
 });
 document.addEventListener("click", () => closeMenus());
 document.addEventListener("keydown", (e) => {
-  const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName);
-  if (e.key === "Escape") { closeMenus(); if (typing) { setQuery(""); $("#q").blur(); } }
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (e.key === "Escape") {
+    closeMenus();
+    if (typing) { setQuery(""); $("#q").blur(); } else if (focus != null) closeThread();
+  }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
   if (e.key === "r") load();
-  if (e.key === "1") setTab("queue");
-  if (e.key === "2") setTab("specs");
-  if (e.key === "3") setTab("pulls");
-  if (e.key === "4") setTab("foundations");
-  if (e.key === "o") setView("open");
-  if (e.key === "c") setView("closed");
-  if (e.key === "a") setView("all");
+  const lensKey = { 1: "move", 2: "flight", 3: "shipped", 4: "foundations" }[e.key];
+  if (lensKey) setLens(lensKey);
 });
 const events = new EventSource(`${base}/api/events`);
-events.onmessage = (e) => {
+events.onmessage = async (e) => {
   const m = JSON.parse(e.data);
-  if (m.tab) setTab(m.tab);
-  if (m.view) setView(m.view);
-  if (typeof m.filter === "string") setQuery(m.filter);
-  if (m.refresh) load();
+  if (m.lens) setLens(m.lens);
+  if (m.thread) pendingThread = m.thread;
+  if (m.refresh) await load();
+  if (pendingThread && state?.threads) { openThread(pendingThread); pendingThread = null; }
 };
-setView(view);
 load();
 setInterval(load, 60000);
 setInterval(tick, 15000);
