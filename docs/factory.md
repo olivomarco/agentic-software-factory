@@ -49,6 +49,8 @@ acceptance.md .... once CI passes: Opus reads the code against the ticket's acce
   |                (max 2 rounds; 1 round, checks and CodeQL only, on a ticket
   |                PR into factory/spec-N; then needs-human)
   |-- risk:low  + CI green + reviews passed + no blocking threads -> squash merge
+  |-- risk:high into factory/spec-N for size or a one-way door only -> merges like
+  |               low risk; the integration PR lists it for the human
   |-- risk:high -> gate comment with "Open in Codespace" (app running on the PR branch)
   |               HUMAN: approve (or add human-approved) -> merge
   v
@@ -96,7 +98,12 @@ A pull request is **low risk** when all of these hold:
 - it is not a spec integration pull request (`FACTORY_AUTO_MERGE_INTEGRATION`)
   and not a locally built spec (`local/spec-*`, always high risk).
 
-Everything else is **high risk**. A pull request also waits while the cloud
+Everything else is **high risk**. A ticket PR into a spec branch that is high
+risk only for its size or a one-way door still merges there on its own: the
+human who approves the integration PR judges it, and that PR lists every one
+of them. Sensitive paths, a `hold` or `needs-human` label, or a fork keep it
+waiting for a human on the ticket: workflows changed on a spec branch run from
+it on push, with the repository's secrets. A pull request also waits while the cloud
 agent is working on it (between its `copilot_work_started` and
 `copilot_work_finished` timeline events, or right after a fix request), and
 while a review thread blocks: human threads until resolved, Copilot threads
@@ -118,7 +125,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Plan | `.github/workflows/plan.md` | `spec:approved`: creates sub-issues with blocked-by edges, then labels the spec `tickets:ready`; dispatch runs when plan completes |
 | Architecture scout | `.github/workflows/architecture-scout.md` | Weekly (or on demand): improve-codebase-architecture steps 1-2 on recent hot spots, posts up to 4 deepening candidates as one `[architecture]` issue (older ones closed). Proposes only; a human picks one with **Review here** in the cockpit |
 | Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, acceptance reviews and the fix rounds they asked, retries, alerts, lead time, agent sessions, Copilot reviews, reverts, retro PRs opened, merged and closed. GitHub data only, no model; the previous scorecard is closed |
-| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`; `ticket:oversized` when it needed 2+ fix rounds or the size gate held it, so a retro can sharpen ticket slicing in `docs/agents/issue-tracker.md`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it. A closed `risk:high` agent PR adds a sample per gate rule that held it (`gate:size:lines`, `gate:path:<pattern>`), clean when a human approved it without changes; 90%+ clean over 10+ PRs in 90 days starts a retro proposing to loosen that rule |
+| Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`; `ticket:oversized` when it needed 2+ fix rounds or the size gate held it, so a retro can sharpen ticket slicing in `docs/agents/issue-tracker.md`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it. A closed `risk:high` agent PR into the default branch adds a sample per gate rule that held it (`gate:size:lines`, `gate:path:<pattern>`), clean when a human approved it without changes; 90%+ clean over 10+ PRs in 90 days starts a retro proposing to loosen that rule |
 | Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): reads the ledger's `standard:<heading>` hits and opens up to 2 `retro` PRs deleting rules or steering that no longer earn their place |
 | Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent (a ticket without an acceptance criteria list, in its body or a triage or maintainer brief comment, gets `needs-info` instead), closes merged tickets, opens integration PRs and spec-branch sync PRs, starts the acceptance review |
 | Acceptance review | `.github/workflows/acceptance.md` | Once per finished head of an agent, integration or local-lane PR, after the `test` check passes: reads the PR's own diff against its base as git data (never runs it) and judges each acceptance criterion met, partial, missing or wrong, then what a user would notice (empty and error states, bad input, reload, wording, accessibility, regressions). Blocking findings are `[Acceptance]` line comments; usability notes are "Possible" in the summary. Posts the `acceptance` check on the reviewed commit (never a later push): `failure` blocks, `neutral` is advisory. Re-started once if no verdict after 30 minutes, then `needs-human` |

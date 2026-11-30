@@ -21,7 +21,7 @@ flowchart LR
     plan --> ticket
     ticket --> agent[Cloud agent writes a PR]
     agent --> checks[Tests, reviews, risk gate]
-    checks -->|low risk| merged([Merged])
+    checks -->|low risk, or large inside a feature| merged([Merged])
     checks -->|high risk| you[You review]
     you --> merged
 ```

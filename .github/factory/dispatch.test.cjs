@@ -5,7 +5,7 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -45,7 +45,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
   });
   const github = {
     rest,
-    paginate: async (f, a) => (typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
+    paginate: async (f, a) => (typeof f === "string" ? (f.endsWith("/sub_issues") ? subIssues : []) : typeof lists[f.key] === "function" ? lists[f.key](a) : lists[f.key] || []),
     request: async (route, a) => {
       if (!route.startsWith("POST")) throw Object.assign(new Error("no parent"), { status: 404 });
       writes.push({ key: route, ...a });
@@ -118,6 +118,19 @@ test("an integration PR's findings go to @copilot as a fix PR into the spec bran
   const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "factory/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
   const fix = { number: 8, draft: false, title: "fix", labels: [], head: { ref: "copilot/fix", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "factory/spec-3" } };
   assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
+});
+
+test("the integration PR lists the high-risk tickets merged into the spec branch", async () => {
+  const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
+  const merged = (number, labels) => ({ number, title: `t${number}`, merged_at: "2026-11-30T10:00:00Z", labels: labels.map((name) => ({ name })) });
+  const writes = await sweep({
+    tickets: [spec],
+    subIssues: [{ number: 4, title: "t4", state: "closed" }],
+    openPrs: (a) => (a.state === "closed" ? [merged(10, ["risk:high"]), merged(11, ["risk:low"])] : []),
+  });
+  const body = writes.find((w) => w.key === "pulls.create" && w.base === "main").body;
+  assert.match(body, /High-risk pull requests[^\n]*\n\n- #10 t10\n/);
+  assert.doesNotMatch(body, /#11/);
 });
 
 test("a ticket whose agent pull request the gate merged into main closes instead of retrying", async () => {

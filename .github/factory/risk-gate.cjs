@@ -4,7 +4,9 @@
 //   - records a `human-approved` label as an approval of the current head only;
 //   - classifies the change (policy.cjs) and sets `risk:low` / `risk:high`;
 //   - publishes the commit status `factory/risk-gate`: success when the risk
-//     is low or a human approved the current head, pending otherwise;
+//     is low, a human approved the current head, or it is a ticket PR into a
+//     spec branch held only for size or a one-way door (the integration PR's
+//     human judges it), pending otherwise;
 //   - keeps one comment on high-risk PRs that need a human: the reasons and an
 //     "Open in Codespace" link to try the change;
 //   - re-runs the failed jobs of a CI run once when the failure looks like
@@ -24,6 +26,7 @@ const {
   acceptanceMode,
   acceptancePasses,
   reviewDeferred,
+  riskDeferred,
   humanApprovals,
   isSpecBranch,
   isLocalSpecBranch,
@@ -257,7 +260,7 @@ module.exports = async ({ github, context, core }) => {
 
     const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
     const labels = pr.labels.map((l) => l.name);
-    let { risk, reasons, lines } = classifyRisk({
+    let { risk, reasons, lines, keys } = classifyRisk({
       files,
       labels,
       door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body),
@@ -272,7 +275,8 @@ module.exports = async ({ github, context, core }) => {
     }
     // Only branches in this repository (pushed by writers or the cloud agent)
     // can merge without a human.
-    if (pr.head.repo?.full_name !== `${owner}/${repo}`) {
+    const fork = pr.head.repo?.full_name !== `${owner}/${repo}`;
+    if (fork) {
       risk = "high";
       reasons = ["opened from a fork", ...reasons];
     }
@@ -280,6 +284,7 @@ module.exports = async ({ github, context, core }) => {
     const sync = isMainSync(pr, repoInfo.default_branch);
     if (sync && !labels.some((l) => ["hold", "needs-human"].includes(l))) risk = "low";
     await setLabels(pr, risk);
+    const deferred = riskDeferred({ risk, keys, headRef: pr.head.ref, baseRef: pr.base.ref, fork, labels });
 
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
     const { approvers, blockers } = humanApprovals(reviews, { headSha: pr.head.sha, author: pr.user.login });
@@ -299,6 +304,9 @@ module.exports = async ({ github, context, core }) => {
     } else if (writers.length) {
       state = "success";
       description = `High risk, approved by ${writers.join(", ")}`;
+    } else if (deferred) {
+      state = "success";
+      description = `High risk, left to the integration PR's human: ${reasons.join("; ")}`;
     } else {
       state = "pending";
       // Lead with the action: the checks box shows only the first ~140 characters.
@@ -320,7 +328,9 @@ module.exports = async ({ github, context, core }) => {
     if (state === "pending" && !pr.draft) await upsertSticky(number, comments, humanNeededComment(pr, reasons));
     else if (state === "success") {
       // Keep why it was high risk, so the edited comment still explains the hold.
-      const done = risk === "high"
+      const done = deferred && !writers.length
+        ? ["### ⏭️ High risk: the human approving the integration PR judges it", "", ...reasons.map((r) => `- ${r}`)].join("\n")
+        : risk === "high"
         ? [`### ✅ Approved by ${writers.join(", ")}`, "", "It needed a human because:", "", ...reasons.map((r) => `- ${r}`)].join("\n")
         : "### ✅ Now low risk: no human needed";
       await upsertSticky(number, comments, `${done}\n\n[Gate run](${runUrl})`, { create: false });

@@ -360,6 +360,14 @@ const acceptancePasses = (conclusion) => conclusion === "success" || conclusion 
 // spec's integration PR once, instead of every ticket.
 const reviewDeferred = (headRef, baseRef) => /^copilot\//.test(headRef || "") && isSpecBranch(baseRef);
 
+// A ticket PR into a spec branch that is high risk only for its size or a
+// one-way door merges there anyway: the human who approves the integration PR
+// judges it, once per feature. Sensitive paths (workflows run from the spec
+// branch on push), a hold label or a fork still need a human on the ticket.
+// keys: classifyRisk's keys.
+const riskDeferred = ({ risk, keys = [], headRef, baseRef, fork, labels = [] }) =>
+  risk === "high" && !fork && reviewDeferred(headRef, baseRef) && keys.every((k) => k.startsWith("size:")) && !labels.some((l) => HOLD_LABELS.includes(l));
+
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
 // an agent PR into the default branch against its ticket, an integration or
 // local-lane PR against the whole spec. Everything else (humans', retro,
@@ -822,6 +830,7 @@ module.exports = {
   acceptancePasses,
   acceptanceMode,
   reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,

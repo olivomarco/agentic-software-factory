@@ -45,6 +45,7 @@ const {
   acceptancePasses,
   acceptanceMode,
   reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,
@@ -237,6 +238,18 @@ test("ticket PRs into a spec branch leave the reviews to the integration PR", ()
   assert.strictEqual(acceptanceMode("local/spec-7", "main"), "spec");
   assert.strictEqual(acceptanceMode("retro/drop-rule", "main"), null);
   assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
+});
+
+test("a large or one-way ticket inside a spec waits for the integration PR's human, unless held", () => {
+  const base = { risk: "high", keys: ["size:lines"], headRef: "copilot/fix-1", baseRef: "factory/spec-3", fork: false, labels: [] };
+  assert.strictEqual(riskDeferred(base), true);
+  assert.strictEqual(riskDeferred({ ...base, keys: [] }), true, "one-way door");
+  assert.strictEqual(riskDeferred({ ...base, keys: ["size:lines", "path:.github/"] }), false, "sensitive paths need a human on the ticket");
+  assert.strictEqual(riskDeferred({ ...base, risk: "low" }), false);
+  assert.strictEqual(riskDeferred({ ...base, baseRef: "main" }), false, "no integration PR behind it");
+  assert.strictEqual(riskDeferred({ ...base, fork: true }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["hold"] }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["needs-human"] }), false);
 });
 
 test("acceptance is dispatched once per head, retried once, then handed to a human", () => {

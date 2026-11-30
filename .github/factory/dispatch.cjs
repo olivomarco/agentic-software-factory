@@ -573,6 +573,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
     if (cmp.ahead_by === 0) return;
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, base: defaultBranch, state: "open" });
     if (prs.length) return;
+    const merged = await github.paginate(github.rest.pulls.list, { owner, repo, base: branch, state: "closed", per_page: 100 });
+    const risky = merged.filter((p) => p.merged_at && p.labels.some((l) => (l.name || l) === "risk:high"));
     const { data: pr } = await github.rest.pulls.create({
       owner,
       repo,
@@ -586,6 +588,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
         "",
         ...tickets.map((t) => `- #${t.number} ${t.title}`),
         "",
+        ...(risky.length
+          ? ["High-risk pull requests merged into the spec branch; review them here (their `factory/risk-gate` status says why, and who approved them):", "", ...risky.map((p) => `- #${p.number} ${p.title}`), ""]
+          : []),
         "The risk gate decides whether this merges on its own or waits for a human approval.",
       ].join("\n"),
     });
