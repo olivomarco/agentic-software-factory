@@ -14,7 +14,7 @@ permissions:
   copilot-requests: write
 engine:
   id: copilot
-  model: claude-haiku-5.5
+  model: claude-sonnet-5.5
 tools:
   github:
     toolsets: [issues]
@@ -40,8 +40,10 @@ Read `.github/skills/triage/SKILL.md`, `.github/skills/triage/AGENT-BRIEF.md`,
 Follow the skill's "Triage a specific issue" steps, with these limits for an
 unattended run:
 
-1. Read the issue, its comments and earlier triage notes; do not re-ask
-   questions already answered.
+1. Read the issue, its comments and earlier triage notes, and the
+   `## Grilling summary` of its parent epic (the issue it is a sub-issue of,
+   or the one its body names with "Part of #n"). Treat what they settle as
+   decided; ask only what is still open.
 2. Search open issues for the same root cause or requested change. Related
    work that needs separate changes is not a duplicate.
 3. Explore the code read-only, citing paths, to check the report against what
@@ -69,10 +71,14 @@ unattended run:
      `needs-triage` + `triage:grill`.
    - **Duplicate**: name the oldest surviving issue. Labels:
      `possible-duplicate` + `needs-triage`.
+   Pick one of these five. A change under `.github/` fits them like any
+   other: its ticket is already the separate pull request the boundary rule
+   asks for, and the risk gate sends sensitive paths to a human.
 5. Remove a state label that no longer applies (including an earlier
    `triage:*` recommendation that differs from yours), and the `triage` label
    if present (it only re-runs triage), with `remove_labels`. An issue carries
-   at most one `triage:*` label.
+   at most one `triage:*` label, and keeps `needs-triage` unless it gets
+   `needs-info`.
 
 Never add `ready-for-agent`, `ready-for-human` or `wontfix`, assign anyone,
 close issues or change files: those are a maintainer's decisions.
