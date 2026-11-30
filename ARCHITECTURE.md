@@ -51,8 +51,8 @@ The routes are defined in `backend/app.js` and pinned by
 There is no deployment target yet. Today the app runs locally, in a
 Codespace and in CI, so code assumes no cloud, container or host.
 
-- One Node process. State lives in that process, so the app runs as a single
-  instance: no replicas, no load balancing. Todos persist in `DATA_FILE` (default `data/todos.json`).
+- One Node process and one app instance: no replicas or load balancing. Todos
+  persist in `DATA_FILE` (default `data/todos.json`).
 - Configuration comes only from environment variables, read in
   `backend/server.js` (`PORT` today); `createApp()` takes what it needs as
   arguments. A new setting gets a working default so `npm start` needs no
@@ -62,8 +62,8 @@ Codespace and in CI, so code assumes no cloud, container or host.
 
 ## Cross-cutting concerns
 
-- Errors: the detail of an unexpected error goes to the server log (stderr).
-  Drift: the catch-all in `createApp()` echoes `err.message`.
+- Errors: malformed JSON returns 400. Unexpected errors are logged to stderr
+  and return a fixed 500 response.
 - Logging: plain lines on stdout (events) and stderr (errors), so any host
   can collect them. Today only `server.js` logs, at startup.
 
@@ -73,8 +73,9 @@ Codespace and in CI, so code assumes no cloud, container or host.
   `backend/app.test.js`.
 - Todo validation or rules (title length, ordering, filtering): a pure
   function the route calls; frontend display rules go in `frontend/logic.js`.
-- Persistence: `backend/store.js` (`createStore(file)`), passed into `createApp()`; with no file it is in-memory, the default for tests. See `docs/adr/0001-json-file-persistence.md`.
-  the default for tests.
+- Persistence: `backend/store.js` (`createStore(file)`), passed into
+  `createApp()`; with no file it is in-memory, the default for tests. See
+  `docs/adr/0001-json-file-persistence.md`.
 - New page behaviour: DOM wiring in `frontend/app.js`, the logic behind it in
   `frontend/logic.js` with a test.
 - New static file: add it to `STATIC_FILES` and load it from `index.html`.

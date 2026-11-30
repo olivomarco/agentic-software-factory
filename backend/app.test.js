@@ -1,6 +1,10 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createApp } = require("./app");
+const { createStore } = require("./store");
 
 let server;
 let base;
@@ -20,6 +24,15 @@ const json = (method, path, body) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+async function withServer(server, run) {
+  await new Promise((resolve) => server.listen(0, resolve));
+  try {
+    await run(`http://localhost:${server.address().port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 test("creates and lists todos", async () => {
   const created = await json("POST", "/api/todos", { title: "  Write tests " });
   assert.equal(created.status, 201);
@@ -34,6 +47,16 @@ test("creates and lists todos", async () => {
 test("rejects a todo without a title", async () => {
   const res = await json("POST", "/api/todos", { title: "   " });
   assert.equal(res.status, 400);
+});
+
+test("rejects malformed JSON with 400", async () => {
+  const res = await fetch(base + "/api/todos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{",
+  });
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: "Invalid JSON" });
 });
 
 test("toggles and deletes a todo", async () => {
@@ -85,4 +108,51 @@ test("rejects invalid due dates with 400", async () => {
       assert.deepEqual(await (await json("GET", "/api/todos")).json(), original);
     }
   }
+});
+
+test("two app instances share persisted todos over HTTP", async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "todos-")), "todos.json");
+  let created;
+  await withServer(createApp(createStore(file)), async (url) => {
+    created = await (await fetch(url + "/api/todos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Persist me" }),
+    })).json();
+    await fetch(url + `/api/todos/${created.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ done: true }),
+    });
+  });
+  await withServer(createApp(createStore(file)), async (url) => {
+    const listed = await (await fetch(url + "/api/todos")).json();
+    assert.deepEqual(listed, [{ ...created, done: true }]);
+  });
+});
+
+test("persistence failures return a generic 500 and log details", async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "todos-")), "todos.json");
+  const store = createStore(file);
+  fs.mkdirSync(file);
+  const originalError = console.error;
+  let loggedError;
+  console.error = (error) => {
+    loggedError = error;
+  };
+  try {
+    await withServer(createApp(store), async (url) => {
+      const response = await fetch(url + "/api/todos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Cannot save" }),
+      });
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), { error: "Internal server error" });
+    });
+  } finally {
+    console.error = originalError;
+  }
+  assert.match(loggedError.code, /EISDIR/);
+  assert.deepEqual(store.list(), []);
 });

@@ -32,7 +32,9 @@ function createApp(store = createStore()) {
         try {
           resolve(data ? JSON.parse(data) : {});
         } catch {
-          reject(new Error("Invalid JSON"));
+          const error = new Error("Invalid JSON");
+          error.statusCode = 400;
+          reject(error);
         }
       });
     });
@@ -91,7 +93,9 @@ function createApp(store = createStore()) {
       }
       return send(res, 404, { error: "Not found" });
     } catch (err) {
-      return send(res, 400, { error: err.message });
+      if (err.statusCode === 400) return send(res, 400, { error: err.message });
+      console.error(err.cause || err);
+      return send(res, 500, { error: "Internal server error" });
     }
   });
 }
