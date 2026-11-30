@@ -28,6 +28,21 @@ function stackRules(stack) {
 // Paths whose changes always need a human, whatever their size.
 const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
 
+// Files the factory needs before it builds anything. `when` gets the repo's
+// facts ({ frontend }) and says whether the item applies.
+const FOUNDATIONS = [
+  { name: "constitution", files: ["CONSTITUTION.md"], when: () => true },
+  { name: "agents", files: ["AGENTS.md"], when: () => true },
+  { name: "coding standards", files: ["CODING_STANDARDS.md"], when: () => true },
+  { name: "architecture", files: ["ARCHITECTURE.md"], when: () => true },
+  { name: "product & design", files: ["PRODUCT.md", "DESIGN.md"], when: ({ frontend }) => frontend },
+];
+
+// Missing files of the foundations that apply. exists: path -> boolean.
+function missingFoundations(exists, { frontend }) {
+  return FOUNDATIONS.filter((f) => f.when({ frontend })).flatMap((f) => f.files.filter((file) => !exists(file)));
+}
+
 const SPEC_BRANCH_PREFIX = "factory/spec-";
 // Integration branch of a spec built locally with implement-spec (lane:local).
 // Outside the factory/** ruleset so the local session can push it.
@@ -754,6 +769,8 @@ const mentions = (owners) =>
 module.exports = {
   stackRules,
   STACK,
+  FOUNDATIONS,
+  missingFoundations,
   waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,

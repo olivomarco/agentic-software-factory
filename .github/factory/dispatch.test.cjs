@@ -5,13 +5,17 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs }) {
+async function sweep({ checks = {}, reviews = [], threads = [], base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: [], head: { ref: "copilot/x", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
     "users.getAuthenticated": { login: "factory" },
     "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
+    "repos.getContent": (a) => {
+      if (missing.includes(a.path)) throw Object.assign(new Error("nf"), { status: 404 });
+      return {};
+    },
     "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
@@ -20,6 +24,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], base = "main", b
     "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
     "issues.listForRepo": tickets,
     "issues.listEvents": [{ event: "labeled", label: { name: "ready-for-agent" }, actor: { login: "github-actions[bot]" } }],
+    "issues.listComments": (a) => tickets.find((t) => t.number === a.issue_number)?.comments || [],
     "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
     "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
@@ -50,7 +55,12 @@ async function sweep({ checks = {}, reviews = [], threads = [], base = "main", b
   };
   const failed = [];
   const core = { info() {}, warning() {}, setFailed: (m) => failed.push(m) };
-  await dispatch({ github, context: { repo: { owner: "o", repo: "r" }, serverUrl: "s", runId: 1 }, core });
+  if (off) process.env.FACTORY_FOUNDATIONS = "off";
+  try {
+    await dispatch({ github, context: { repo: { owner: "o", repo: "r" }, serverUrl: "s", runId: 1 }, core });
+  } finally {
+    delete process.env.FACTORY_FOUNDATIONS;
+  }
   assert.deepStrictEqual(failed, []);
   return writes;
 }
@@ -120,4 +130,20 @@ test("a ticket whose pull request waits on a human frees its agent slot", async 
   } finally {
     delete process.env.MAX_ACTIVE;
   }
+});
+
+test("foundations: a missing required file blocks assignment and the notice posts once", async () => {
+  const next = { number: 2, labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
+  const run = async (missing, { off = false, noticed = false } = {}) => {
+    return sweep({ tickets: [noticed ? { ...next, comments: [{ body: "<!-- factory:foundations -->" }] } : next], openPrs: [], missing, off });
+  };
+  const assigned = (w) => w.some((x) => x.key.endsWith("/assignees"));
+  const w = await run(["CONSTITUTION.md"]);
+  assert.ok(!assigned(w), "no assignment");
+  assert.strictEqual(w.filter((x) => x.key === "issues.createComment" && /factory:foundations/.test(x.body)).length, 1);
+  assert.ok(!(await run(["CONSTITUTION.md"], { noticed: true })).some((x) => x.key === "issues.createComment"), "notice only once");
+  assert.ok(assigned(await run([])), "all present");
+  assert.ok(assigned(await run(["CONSTITUTION.md"], { off: true })), "FACTORY_FOUNDATIONS=off");
+  assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md"])) === false, "frontend exists, so product & design are required");
+  assert.ok(assigned(await run(["PRODUCT.md", "DESIGN.md", "frontend"])), "no frontend, not required");
 });
