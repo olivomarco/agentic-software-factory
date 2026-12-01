@@ -16,11 +16,12 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
       if (missing.includes(a.path)) throw Object.assign(new Error("nf"), { status: 404 });
       return {};
     },
-    "issues.get": (a) => tickets.find((t) => t.number === a.issue_number),
+    "issues.get": (a) => tickets.find((t) => t.number === a.issue_number) ?? { number: a.issue_number, assignees: [{ login: "Copilot" }] },
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "repos.compareCommits": compare,
     "pulls.list": syncPrs,
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
+    "issues.create": { number: 50, id: 500 },
   };
   const lists = {
     "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
@@ -123,14 +124,26 @@ test("a ticket PR into a spec branch skips the reviews and gets one round for ne
   assert.deepStrictEqual(await sweep({ ...spec, checks: { test: "success", analyze: "success" }, baseAlerts: [{ number: 9 }] }), [], "the spec branch already has that alert");
 });
 
-test("an integration PR's findings go to @copilot as a fix PR into the spec branch", async () => {
+test("an integration PR's findings become a fix ticket of its spec, assigned to the agent on the spec branch", async () => {
+  // A fix PR @copilot opens from a comment here comes out stacked on this PR,
+  // and cannot merge before this PR meets main's rules: the findings it fixes.
   const integration = { head: "factory/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed };
-  const [ask] = await sweep(integration);
-  assert.match(ask.body, /^@copilot Open a pull request into `factory\/spec-3`/);
-  assert.match(ask.body, /blocking finding\(s\) of the \[acceptance review\]/);
+  const writes = await sweep(integration);
+  const ticket = writes.find((w) => w.key === "issues.create");
+  assert.match(ticket.title, /^Fix round 1 for #7/);
+  assert.match(ticket.body, /blocking finding\(s\) of the \[acceptance review\]/);
+  assert.match(ticket.body, /## Acceptance criteria/);
+  assert.ok(writes.some((w) => w.key.endsWith("/sub_issues") && w.issue_number === 3 && w.sub_issue_id === 500), "a sub-issue of spec #3");
+  assert.ok(writes.some((w) => w.key.endsWith("/assignees") && w.issue_number === 50 && w.agent_assignment.base_branch === "factory/spec-3"), "the agent works on the spec branch");
+  const note = writes.find((w) => w.key === "issues.createComment" && w.issue_number === 7);
+  assert.doesNotMatch(note.body, /@copilot/);
+  assert.match(note.body, /#50/);
+  assert.match(note.body, /<!-- factory:fix-request sha=a{40} round=1 -->/);
   const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "factory/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
   const fix = { number: 8, draft: false, title: "fix", labels: [], head: { ref: "copilot/fix", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "factory/spec-3" } };
   assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
+  const open = { number: 50, state: "open", labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], body: "<!-- factory:fix-ticket pr=7 -->", comments: [] };
+  assert.ok(!(await sweep({ ...integration, tickets: [open], openPrs: [pr] })).some((w) => w.key === "issues.create"), "its fix ticket is still open");
 });
 
 test("an integration PR's conflict with the default branch gets a sync PR, not @copilot", async () => {
