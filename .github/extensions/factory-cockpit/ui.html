@@ -73,6 +73,7 @@
   .scope select { height: 30px; max-width: 220px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
   /* A narrowed view must not pass for the whole factory. */
   .scope select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .scope .chip { height: 30px; gap: 6px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; }
   .scope select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .linkbtn:hover { text-decoration: underline; }
   .card.is-closed { background: color-mix(in srgb, var(--card) 70%, var(--canvas)); box-shadow: none; }
@@ -330,8 +331,9 @@
 
   @media (max-width: 640px) { .fstat .wide { display: none; } }
   @media (max-width: 480px) { .fstat:not(.warn):not(.bad) { display: none; } }
-  @media (max-width: 520px) { .search kbd { display: none; } .tabs { flex: 1 1 100%; overflow-x: auto; } .scope { flex: 1 1 100%; } .scope select { flex: 1 1 0; width: 0; min-width: 0; max-width: none; } .section > summary .hint { display: none; } .steps li { font-size: 11px; } }
-  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+  @media (max-width: 520px) { .search kbd { display: none; } .tabs { flex: 1 1 100%; overflow-x: auto; } .scope { flex: 1 1 100%; } .scope select { flex: 1 1 0; width: 0; min-width: 0; max-width: none; } .scope .chip { max-width: 50%; } .section > summary .hint { display: none; } .steps li { font-size: 11px; } }
+  /* The refresh spinner says "working", not decoration, so it keeps turning, slower. */
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } .icon-btn.spin svg { animation: spin 1.6s linear infinite !important; } }
 </style>
 </head>
 <body>
@@ -361,7 +363,7 @@
       <button class="tab" data-lens="foundations" role="tab" id="t-foundations" title="Files every repo needs first (4)" hidden>Foundations <span class="count" id="c-foundations">·</span></button>
     </nav>
     <div class="scope" role="group" aria-label="Focus">
-      <select id="f-epic" aria-label="Focus on one epic" title="Show only this epic's work, on every tab"></select>
+      <button id="f-epic" type="button" class="chip epic" title="Stop focusing on this epic" hidden></button>
       <select id="f-person" aria-label="Focus on one person" title="Show only this person's work, on every tab"></select>
     </div>
     <label class="search"><span id="search-icon"></span><input id="q" placeholder="Jump to #123 or search titles" autocomplete="off" spellcheck="false" aria-label="Jump to a thread" /><button id="q-clear" class="clear" type="button" title="Clear (Esc)" hidden></button><kbd>/</kbd></label>
@@ -1376,9 +1378,17 @@ function fill(select, options, value) {
   select.classList.toggle("on", Boolean(value));
 }
 function renderScope() {
-  const epics = [...(state.epics || [])].sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1) || b.number - a.number);
-  fill($("#f-epic"), [["", "All epics"], ...epics.map((e) => [String(e.number), `Epic #${e.number} ${e.title}${e.state === "open" ? "" : " (closed)"}`])], scope?.epic ? String(scope.epic) : "");
-  $("#f-epic").hidden = !epics.length;
+  // Epic chips on cards set the epic; this pill only shows it and clears it.
+  const e = scope?.epic && epicByNumber(scope.epic);
+  const pill = $("#f-epic");
+  pill.hidden = !scope?.epic;
+  const label = scope?.epic ? `Epic: ${e ? e.title : `#${scope.epic}`}` : "";
+  if (pill.dataset.label !== label) {
+    pill.dataset.label = label;
+    pill.setAttribute("aria-label", `${label}. Stop focusing on it`);
+    pill.replaceChildren(el("span", { textContent: label }));
+    pill.insertAdjacentHTML("beforeend", ICON.close);
+  }
   const others = [...new Set([...(state.threads || []).flatMap((t) => t.people || []), scope?.person].filter((p) => p && p !== "mine" && p !== state.viewer))].sort();
   fill($("#f-person"), [["", "Everyone"], ["mine", state.viewer ? `Mine (@${state.viewer})` : "Mine"], ...others.map((p) => [p, `@${p}`])], scope?.person);
 }
@@ -1397,13 +1407,13 @@ const busy = () => Boolean(document.querySelector(".more.open") || $("#confirm")
 const same = (a, b) => JSON.stringify({ ...a, fetchedAt: 0 }) === JSON.stringify({ ...b, fetchedAt: 0 });
 async function load(fresh = false, quiet = false) {
   const r = $("#refresh");
-  if (!quiet) r.classList.add("spin");
+  if (!quiet) { r.classList.add("spin"); r.setAttribute("aria-busy", "true"); }
   // A click spins at least one turn, so a fast answer still shows it did something.
   const turn = fresh && !quiet && new Promise((ok) => setTimeout(ok, 800));
   let next;
   try { next = await (await fetch(`${base}/api/state${fresh ? "?fresh=1" : ""}`)).json(); } catch (e) { next = { error: String(e) }; }
   await turn;
-  if (!quiet) r.classList.remove("spin");
+  if (!quiet) { r.classList.remove("spin"); r.removeAttribute("aria-busy"); }
   if (quiet && state && !state.error && (next.error || busy())) return false;
   if (quiet && state && same(state, next)) {
     state.fetchedAt = next.fetchedAt;
@@ -1471,7 +1481,7 @@ $("#search-icon").innerHTML = ICON.search;
 $("#search-icon").style.display = "inline-flex";
 $("#q-clear").innerHTML = ICON.close;
 document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setLens(b.dataset.lens)));
-$("#f-epic").onchange = (e) => setScope({ ...scope, epic: Number(e.target.value) || null });
+$("#f-epic").onclick = () => setScope({ ...scope, epic: null });
 $("#f-person").onchange = (e) => setScope({ ...scope, person: e.target.value || null });
 $("#fstat").onclick = () => setLens(state.foundations?.on === false && !state.factory?.paused ? "foundations" : "flight");
 $("#refresh").onclick = () => load(true);
