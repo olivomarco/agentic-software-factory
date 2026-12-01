@@ -8,6 +8,7 @@ const {
   saveTheme,
   toggleTheme,
   themeButtonText,
+  focusIndexAfterDelete,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -69,4 +70,10 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("focus after delete moves to the next row, the previous one for the last row, or nothing", () => {
+  assert.equal(focusIndexAfterDelete(0, 2), 0);
+  assert.equal(focusIndexAfterDelete(1, 2), 0);
+  assert.equal(focusIndexAfterDelete(0, 1), -1);
 });

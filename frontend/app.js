@@ -16,7 +16,7 @@ async function refresh() {
   const todos = await api("/api/todos");
   const today = new Date().toLocaleDateString("en-CA");
   listEl.replaceChildren(
-    ...todos.map((todo) => {
+    ...todos.map((todo, index) => {
       const li = document.createElement("li");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -39,7 +39,9 @@ async function refresh() {
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
         await api(`/api/todos/${todo.id}`, { method: "DELETE" });
-        refresh();
+        await refresh();
+        const next = listEl.querySelectorAll("button")[focusIndexAfterDelete(index, todos.length)];
+        (next || input).focus();
       });
       li.append(checkbox, label, due, remove);
       return li;

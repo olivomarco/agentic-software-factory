@@ -35,6 +35,12 @@ function themeButtonText(theme) {
   return theme === "dark" ? "Dark mode: on" : "Dark mode: off";
 }
 
+// Index of the row whose Delete button gets focus after deleting `index`
+// from a list of `count` rows; -1 means no rows are left.
+function focusIndexAfterDelete(index, count) {
+  return Math.min(index, count - 2);
+}
+
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
@@ -43,4 +49,5 @@ if (typeof module !== "undefined") module.exports = {
     saveTheme,
     toggleTheme,
     themeButtonText,
+    focusIndexAfterDelete,
   };
