@@ -30,8 +30,9 @@
 //      [Acceptance] threads and new CodeQL alerts (a `test` or `tests-bite`
 //      check with a failed step, or a conflict with the base, right away), at
 //      most MAX_FIX_ROUNDS times, then label the PR `needs-human`. On an
-//      integration PR @copilot opens a fix PR into the spec branch; a
-//      conflict there gets the sync PR instead (see review()). A ticket
+//      integration PR the findings become a fix ticket of the spec, assigned
+//      to the agent on the spec branch (not a stacked PR); a conflict there
+//      gets the sync PR instead (see review()). A ticket
 //      PR into a spec branch gets one round, for failing checks and CodeQL.
 //      A thread @copilot answered instead of fixing is not asked again: the
 //      human approving a high-risk PR judges the reply, else it escalates.
@@ -706,9 +707,13 @@ module.exports = async ({ github, bot = github, context, core }) => {
     if ((!mode && !deferred) || pr.draft || pr.head.repo?.full_name !== fullName || !managedBase) return;
     if (labels.includes("needs-human") || labels.includes("hold")) return;
     const agentPr = /^copilot\//.test(pr.head.ref);
-    // The spec branch only takes pull requests, so @copilot fixes an
-    // integration PR through its own PR into that branch.
+    // The spec branch only takes pull requests, so the agent fixes an
+    // integration PR through a fix ticket of the spec: a PR @copilot opens
+    // from a comment here would be stacked on this PR, and GitHub would let it
+    // merge only once this PR meets the default branch's rules, which are the
+    // findings it fixes.
     const integration = isSpecBranch(pr.head.ref);
+    const fixTicketMarker = `<!-- factory:fix-ticket pr=${pr.number} -->`;
 
     const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
     const mine = comments.filter((c) => c.user?.login === me.login);
@@ -716,7 +721,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const timeline = agentPr ? await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: pr.number, per_page: 100 }) : [];
     const fixPrOpen = integration && prs.some((p) => p.base.ref === pr.head.ref && /^copilot\//.test(p.head.ref));
     const busy = (agentPr && (copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) }) || isCopilotUnfinished(pr))) ||
-      (integration && (fixPrOpen || copilotBusy([], { requestedAt: requests.map((r) => r.at) })));
+      (integration && (fixPrOpen || open.some((i) => (i.body || "").includes(fixTicketMarker)) || copilotBusy([], { requestedAt: requests.map((r) => r.at) })));
     if (busy) return;
 
     // The agent and the reviews read their rules from this branch: when the
@@ -812,20 +817,46 @@ module.exports = async ({ github, bot = github, context, core }) => {
         acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
         ...alerts.map((a) => `- CodeQL \`${a.rule?.id}\` (${a.rule?.security_severity_level || a.rule?.severity}) at \`${a.most_recent_instance?.location?.path}:${a.most_recent_instance?.location?.start_line}\`: ${a.most_recent_instance?.message?.text || a.rule?.description} ([alert](${a.html_url}))`),
       ].filter(Boolean);
-      await comment(
-        pr.number,
-        [
-          integration
-            ? `@copilot Open a pull request into \`${pr.head.ref}\` that addresses these findings on this pull request:`
-            : "@copilot Please address on this pull request:",
-          ...asks,
-          "",
-          "Fix the valid ones, reply on each thread you decline with the reason, keep the description's Evidence and Merge Danger current, and run `npm test` again.",
-          "",
-          `_Review fix round ${round} of ${maxRounds}. [Dispatch run](${runUrl})_`,
-          `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`,
-        ].join("\n"),
-      );
+      const marker = `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`;
+      if (integration) {
+        const spec = Number(pr.head.ref.slice(specBranch("").length));
+        const { data: ticket } = await github.rest.issues.create({
+          owner,
+          repo,
+          title: `Fix round ${round} for #${pr.number} (spec #${spec})`,
+          body: [
+            `The integration pull request #${pr.number} has blocking findings on ${pr.head.sha.slice(0, 7)}:`,
+            "",
+            ...asks,
+            "",
+            `Fix the valid ones on \`${pr.head.ref}\`. On #${pr.number}, reply on each thread you decline with the reason.`,
+            "",
+            "## Acceptance criteria",
+            "",
+            "- Each finding above is fixed, or answered on its thread with the reason it does not hold.",
+            "- `npm test` passes.",
+            "",
+            fixTicketMarker,
+          ].join("\n"),
+        });
+        await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", { owner, repo, issue_number: spec, sub_issue_id: ticket.id });
+        if (!(await assignAgent(ticket.number, pr.head.ref))) throw new Error(`could not assign the Copilot cloud agent to fix ticket #${ticket.number}`);
+        await github.rest.issues.addLabels({ owner, repo, issue_number: ticket.number, labels: ["status:in-progress"] });
+        await comment(pr.number, `🛠️ Fix round ${round} of ${maxRounds}: the agent works on these findings in #${ticket.number}, on \`${pr.head.ref}\`. This pull request is reviewed again once that one merges. [Dispatch run](${runUrl})\n${marker}`);
+      } else {
+        await comment(
+          pr.number,
+          [
+            "@copilot Please address on this pull request:",
+            ...asks,
+            "",
+            "Fix the valid ones, reply on each thread you decline with the reason, keep the description's Evidence and Merge Danger current, and run `npm test` again.",
+            "",
+            `_Review fix round ${round} of ${maxRounds}. [Dispatch run](${runUrl})_`,
+            marker,
+          ].join("\n"),
+        );
+      }
       core.info(`#${pr.number}: fix round ${round}: ${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL`);
     } else if (action === "escalate") {
       await escalate(
