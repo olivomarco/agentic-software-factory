@@ -36,9 +36,18 @@ test("code facts read the tree, keep blobs and decode manifests", async () => {
     { type: "blob", path: ".github/package.json" },
   ];
   const api = fakeApi(tree, { "package.json": b64('{"dependencies":{}}') });
-  assert.deepEqual(await codeFacts("o/r", api), { hasCode: true, preset: "node", shape: "Layered Node app, zero dependencies" });
+  assert.deepEqual(await codeFacts("o/r", api), { hasCode: true, samples: [], preset: "node", shape: "Layered Node app, zero dependencies" });
   const withDep = fakeApi(tree, { "package.json": b64('{"dependencies":{"a":"1"}}') });
   assert.equal((await codeFacts("o/r", withDep)).preset, null);
+});
+
+test("code facts list the samples, whose apps are not the repo's code", async () => {
+  const facts = await codeFacts("o/r", fakeApi([
+    { type: "blob", path: ".github/factory/samples/todo/app/package.json" },
+    { type: "blob", path: ".github/factory/samples/todo/README.md" },
+    { type: "blob", path: "README.md" },
+  ]));
+  assert.deepEqual([facts.hasCode, facts.samples], [false, ["todo"]]);
 });
 
 test("code facts report an unreadable tree as failed, and an unreadable manifest as no preset", async () => {

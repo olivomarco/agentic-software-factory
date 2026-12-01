@@ -10,12 +10,6 @@ const STATIC_FILES = {
   "/styles.css": ["styles.css", "text/css"],
 };
 
-function validDueDate(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + "T00:00:00Z");
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
 function createApp() {
   const todos = [];
   let nextId = 1;
@@ -50,11 +44,7 @@ function createApp() {
       const body = await readJson(req);
       const title = typeof body.title === "string" ? body.title.trim() : "";
       if (!title) return send(res, 400, { error: "title is required" });
-      const dueDate = typeof body.dueDate === "string" ? body.dueDate.trim() : body.dueDate ?? null;
-      if (dueDate !== null && !validDueDate(dueDate)) {
-        return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
-      }
-      const todo = { id: nextId++, title, done: false, dueDate };
+      const todo = { id: nextId++, title, done: false };
       todos.push(todo);
       return send(res, 201, todo);
     }
@@ -64,11 +54,6 @@ function createApp() {
 
     if (id && req.method === "PATCH") {
       const body = await readJson(req);
-      const dueDate = typeof body.dueDate === "string" ? body.dueDate.trim() : body.dueDate;
-      if (dueDate !== undefined && dueDate !== null && !validDueDate(dueDate)) {
-        return send(res, 400, { error: "dueDate must be YYYY-MM-DD" });
-      }
-      if (dueDate !== undefined) todo.dueDate = dueDate;
       if (typeof body.done === "boolean") todo.done = body.done;
       return send(res, 200, todo);
     }

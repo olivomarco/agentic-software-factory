@@ -12,7 +12,7 @@
   // Reviewers land on a running app: a Codespace opened from a pull request
   // starts the app on that branch.
   "postAttachCommand": {
-    "app": "npm start"
+    "app": "test ! -f package.json || npm start"
   },
   "forwardPorts": [3000],
   "portsAttributes": {
@@ -23,7 +23,7 @@
   },
   "customizations": {
     "codespaces": {
-      "openFiles": ["docs/factory.md"]
+      "openFiles": ["README.md"]
     },
     "vscode": {
       "extensions": ["GitHub.copilot-chat", "GitHub.vscode-pull-request-github"]

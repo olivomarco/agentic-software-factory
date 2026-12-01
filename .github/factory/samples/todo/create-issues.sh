@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Creates the sample issues from samples/issues.md in the current repository.
+# Creates the sample issues from issues.md in the current repository.
 # Each "# Title" line starts an issue; the lines below it are the body.
-# Usage: samples/create-issues.sh [--dry-run]
+# Usage: .github/factory/samples/todo/create-issues.sh [--dry-run] (GH_REPO=owner/name targets another repo)
 set -euo pipefail
 
 file="$(dirname "$0")/issues.md"

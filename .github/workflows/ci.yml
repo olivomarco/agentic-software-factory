@@ -17,7 +17,8 @@ jobs:
         with:
           node-version: "22"
       - run: bash scripts/bootstrap.sh
-      - run: npm test
+      - if: hashFiles('package.json') != ''
+        run: npm test
 
   factory:
     runs-on: ubuntu-latest

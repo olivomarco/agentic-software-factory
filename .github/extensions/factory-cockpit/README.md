@@ -112,8 +112,13 @@ does the **Foundations off** pill). It is a checklist:
   `scripts/setup-repo.sh` sets up (labels, variables, the `copilot-agent`
   environment, `GH_AW_AGENT_TOKEN`, Actions; `?` when it cannot be read without
   admin rights). **Run setup** has the agent explain the script, ask for its
-  options and run it; you set the token yourself, never in the chat. Then, in a
-  repo with code, **Map codebase** drafts three rule files in one pass.
+  options and run it; you set the token yourself, never in the chat. In a
+  Codespace it first has you `gh auth login`, since the Codespace's token
+  cannot set variables, secrets or environments. Then, in a repo with code,
+  **Map codebase** drafts three rule files in one pass; in a repo without,
+  **Start from a sample** opens a `foundations/sample` pull request with a
+  sample app (`.github/factory/samples/<name>/app/`) and offers to file its
+  issues.
 - **Required** items, then **Optional** ones (stack, deployment), each with what
   it is for, its files linked on GitHub, its open `foundations/` pull request,
   and **Set up** or **Redo**. The stack picker lists the catalogue's presets

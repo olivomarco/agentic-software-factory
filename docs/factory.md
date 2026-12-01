@@ -157,6 +157,17 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 
 ## Setup
 
+A new project starts one of two ways:
+
+- **Template:** "Use this template" on the factory repository, then the
+  cockpit's Foundations tab: **Run setup** does steps 3 and the token below,
+  then the manual steps 4 to 6 as a checklist.
+- **Script:** `scripts/new-project.sh OWNER/NAME [--public] [--sample todo]`
+  from a clone of the factory creates the repository with the factory folders
+  and a starter README, runs step 3 and asks for the agent token.
+
+By hand, in an existing repository:
+
 1. Install gh-aw v1.4.0: `gh extension install github/gh-aw --pin v1.4.0`.
 2. Push the repository, including the compiled `.lock.yml` files.
 3. Run the setup script (admin rights needed):
