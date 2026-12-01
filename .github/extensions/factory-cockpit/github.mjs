@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
+import { detectPreset, repoHasCode } from "./codebase.mjs";
 import { foundationsOf } from "./foundations.mjs";
 
 // Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
@@ -227,7 +228,7 @@ function factoryOf(vars, issues, sessions) {
 
 // Foundations facts from the default branch (the contents API reads it when no
 // ref is given). A missing path reads as nothing.
-const contents = (repo, path) => ghJson(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
+const contents = (repo, path, api = ghJson) => api(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
 
 export async function presetManifest(repo, choice) {
   const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}.json`);
@@ -236,6 +237,22 @@ export async function presetManifest(repo, choice) {
   } catch {
     return null;
   }
+}
+
+// Whether the repo has code, and the preset and shape detected from the
+// default branch's tracked files (manifests read through the contents API).
+// An unreadable tree is { failed: true }, not "no code".
+export async function codeFacts(repo, api = ghJson) {
+  const tree = await api(["api", `repos/${repo}/git/trees/HEAD?recursive=1`]).catch(() => null);
+  if (!tree?.tree) return { failed: true };
+  const paths = tree.tree.filter((t) => t.type === "blob").map((t) => t.path);
+  const manifests = paths.filter((p) => /(?:^|\/)(package\.json|pom\.xml|build\.gradle.*)$/.test(p) && !/^(\.github|\.devcontainer|scripts|docs)\//.test(p));
+  const text = {};
+  await Promise.all(manifests.map(async (p) => {
+    const f = await contents(repo, p, api);
+    text[p] = f?.content ? Buffer.from(f.content, "base64").toString("utf8") : "";
+  }));
+  return { hasCode: repoHasCode(paths), ...detectPreset(paths, (p) => text[p] || "") };
 }
 
 async function foundationFacts(repo, vars, prs) {
@@ -253,6 +270,7 @@ async function foundationFacts(repo, vars, prs) {
   const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
   return {
     files: names,
+    code: await codeFacts(repo),
     frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
     vars,
     stack,
