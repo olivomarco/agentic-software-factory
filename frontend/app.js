@@ -16,15 +16,20 @@ let refreshVersion = 0;
 let renderedVersion = 0;
 let pendingDeletes = 0;
 let focusTarget;
+let renderedRows = [];
 
 async function refresh() {
   const version = ++refreshVersion;
   const todos = await api("/api/todos");
   if (version !== refreshVersion) return;
   const today = new Date().toLocaleDateString("en-CA");
+  const focusedRow = renderedRows.find((row) =>
+    row.checkbox === document.activeElement || row.button === document.activeElement);
+  const focusedControl = focusedRow?.checkbox === document.activeElement ? "checkbox" : "button";
   const restoreFocus = focusTarget &&
-    (document.activeElement === focusTarget.button || document.activeElement === document.body);
+    (document.activeElement === focusTarget.button || document.activeElement === document.body || focusedRow);
   const buttons = [];
+  const rows = [];
   listEl.replaceChildren(
     ...todos.map((todo, index) => {
       const li = document.createElement("li");
@@ -48,6 +53,7 @@ async function refresh() {
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       buttons.push(remove);
+      rows.push({ id: todo.id, checkbox, button: remove });
       remove.addEventListener("click", async () => {
         focusTarget = {
           id: todo.id,
@@ -67,13 +73,15 @@ async function refresh() {
       return li;
     }),
   );
+  renderedRows = rows;
   summaryEl.textContent = summaryText(todos);
   if (focusTarget) {
     const ids = todos.map((todo) => todo.id);
     const id = [focusTarget.id, ...focusTarget.alternatives].find((candidate) => ids.includes(candidate));
     focusTarget.id = id;
     focusTarget.button = buttons[ids.indexOf(id)] || input;
-    if (restoreFocus) focusTarget.button.focus();
+    const focusedReplacement = rows.find((row) => row.id === focusedRow?.id)?.[focusedControl];
+    if (restoreFocus) (focusedReplacement || focusTarget.button).focus();
   }
   renderedVersion = version;
   if (!pendingDeletes) focusTarget = null;

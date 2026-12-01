@@ -151,6 +151,21 @@ test("delete does not steal focus when its button was not focused", async () => 
   assert.equal(document.activeElement, elements["theme-toggle"]);
 });
 
+for (const control of [0, 3]) {
+  test(`delete preserves focus moved to another row control ${control}`, async () => {
+    const { document, elements, deletion, reload } = await todoPage(3);
+    const list = elements["todo-list"];
+    const button = list.querySelectorAll("button")[0];
+    button.focus();
+    const pending = button.listeners.click();
+    list.children[1].children[control].focus();
+    deletion.resolve();
+    reload.resolve();
+    await pending;
+    assert.equal(document.activeElement, list.children[0].children[control]);
+  });
+}
+
 test("overlapping deletions use the refreshed list length", async () => {
   const { document, elements, deletion, reload } = await todoPage(3);
   const buttons = elements["todo-list"].querySelectorAll("button");
