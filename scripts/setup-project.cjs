@@ -33,7 +33,7 @@ const load = () =>
     `query($login: String!, $n: Int!) { ${ownerField}(login: $login) { projectV2(number: $n) {
       id
       fields(first: 50) { nodes { ... on ProjectV2FieldCommon { id name } ... on ProjectV2SingleSelectField { options { name } } } }
-      views(first: 50) { nodes { name } }
+      views(first: 50) { nodes { id name } }
     } } }`,
     { login, n: Number(num) },
   )[ownerField].projectV2;
@@ -82,4 +82,10 @@ for (const v of views) {
   }
   gh(["api", "-X", "POST", `${base}/views`, "--input", "-"], v);
   console.log(`  view ${v.name} created`);
+}
+// GitHub gives every new project a "View 1"; the factory's views replace it.
+const stock = project.views.nodes.find((v) => v.name === "View 1");
+if (stock) {
+  graphql(`mutation($v: ID!) { deleteProjectV2View(input: { viewId: $v }) { clientMutationId } }`, { v: stock.id });
+  console.log("  view View 1 deleted");
 }
