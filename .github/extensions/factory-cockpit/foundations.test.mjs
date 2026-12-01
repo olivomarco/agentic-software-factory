@@ -188,6 +188,18 @@ test("the setup prompt names the gaps and keeps tokens out of the chat", () => {
   assert.doesNotMatch(p, /GitHub Actions on\b.*missing/);
   assert.match(p, /Never ask me to paste a token/);
   assert.match(p, /gh secret set GH_AW_AGENT_TOKEN --repo o\/r --env copilot-agent/);
+  assert.match(p, /unset GITHUB_TOKEN; gh auth login/, "a Codespace's token cannot run setup");
+});
+
+test("a repo without code is offered its samples; code, or unknown code, hides them", () => {
+  const sample = (code) => foundationsOf(facts({ code })).items.find((i) => i.name === "sample");
+  assert.deepEqual([sample({ hasCode: false, samples: ["todo"] }).applies, sample({ hasCode: false, samples: ["todo"] }).options], [true, ["todo"]]);
+  assert.equal(sample({ hasCode: true, samples: ["todo"] }).applies, false);
+  assert.equal(sample({ failed: true }).applies, false);
+  assert.equal(sample({ hasCode: false, samples: [] }).applies, false);
+  const p = foundationsPrompt("o/r", "sample", "todo", "apply");
+  assert.match(p, /\.github\/factory\/samples\/todo\/app\/ to the repository root without overwriting/);
+  assert.match(p, /branch foundations\/sample/);
 });
 
 test("preset and profile prompts point at the catalogue's real paths", () => {
