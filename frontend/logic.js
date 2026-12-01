@@ -7,6 +7,12 @@ function summaryText(todos) {
   return n === 1 ? "1 item left" : `${n} items left`;
 }
 
+function filterTodos(todos, filter) {
+  if (filter === "active") return todos.filter((t) => !t.done);
+  if (filter === "completed") return todos.filter((t) => t.done);
+  return todos;
+}
+
 function showEmptyState(todos) {
   return todos.length === 0;
 }
@@ -59,16 +65,17 @@ function isFocusShortcut({ key, ctrlKey, metaKey, altKey }, isEditable) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-    isOverdue,
-    reminderCue,
-    msUntilNextMidnight,
-    remainingCount,
-    summaryText,
-    showEmptyState,
-    titleText,
-    loadTheme,
-    saveTheme,
-    toggleTheme,
-    themeButtonText,
-    isFocusShortcut,
-  };
+  isOverdue,
+  reminderCue,
+  msUntilNextMidnight,
+  remainingCount,
+  summaryText,
+  filterTodos,
+  showEmptyState,
+  titleText,
+  loadTheme,
+  saveTheme,
+  toggleTheme,
+  themeButtonText,
+  isFocusShortcut,
+};

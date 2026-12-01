@@ -16,6 +16,15 @@ shortcutEnabled.addEventListener("change", () => {
   } catch {}
 });
 
+let currentFilter = "all";
+const filterButtons = document.querySelectorAll("#filters button");
+filterButtons.forEach((btn) =>
+  btn.addEventListener("click", () => {
+    currentFilter = btn.dataset.filter;
+    refresh();
+  }),
+);
+
 async function api(path, options) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -30,9 +39,12 @@ async function refresh() {
   clearTimeout(midnightTimer);
   midnightTimer = setTimeout(refresh, msUntilNextMidnight(new Date()) + 1000);
   const todos = await api("/api/todos");
+  filterButtons.forEach((btn) =>
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === currentFilter)),
+  );
   const today = new Date().toLocaleDateString("en-CA");
   listEl.replaceChildren(
-    ...todos.map((todo) => {
+    ...filterTodos(todos, currentFilter).map((todo) => {
       const li = document.createElement("li");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";

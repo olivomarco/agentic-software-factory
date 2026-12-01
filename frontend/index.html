@@ -28,6 +28,11 @@
         <button type="submit">Add</button>
       </form>
       <label><input id="shortcut-enabled" type="checkbox" /> Enable / shortcut to focus new todo</label>
+      <div id="filters" role="group" aria-label="Filter todos">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="active" aria-pressed="false">Active</button>
+        <button type="button" data-filter="completed" aria-pressed="false">Completed</button>
+      </div>
       <ul id="todo-list"></ul>
       <p id="empty-state" hidden></p>
       <p id="summary"></p>

@@ -6,6 +6,7 @@ const {
   msUntilNextMidnight,
   remainingCount,
   summaryText,
+  filterTodos,
   showEmptyState,
   titleText,
   loadTheme,
@@ -30,6 +31,34 @@ test("empty state shows only when there are no todos", () => {
   assert.equal(showEmptyState([{ done: false }]), false);
   assert.equal(showEmptyState([{ done: true }]), false);
   assert.equal(showEmptyState([{ done: false }, { done: true }]), false);
+});
+
+const sample = [
+  { id: 1, done: true },
+  { id: 2, done: false },
+  { id: 3, done: true },
+  { id: 4, done: false },
+];
+
+test("filterTodos supports all, active and completed", () => {
+  assert.deepEqual(filterTodos(sample, "all"), sample);
+  assert.deepEqual(filterTodos(sample, "active"), [sample[1], sample[3]]);
+  assert.deepEqual(filterTodos(sample, "completed"), [sample[0], sample[2]]);
+});
+
+test("filterTodos handles an empty list and unknown filters", () => {
+  for (const filter of ["all", "active", "completed", "bogus"]) {
+    assert.deepEqual(filterTodos([], filter), []);
+  }
+  assert.deepEqual(filterTodos(sample, "bogus"), sample);
+});
+
+test("filterTodos does not modify its input", () => {
+  for (const filter of ["all", "active", "completed", "bogus"]) {
+    const todos = sample.map((todo) => ({ ...todo }));
+    filterTodos(todos, filter);
+    assert.deepEqual(todos, sample);
+  }
 });
 
 test("overdue only for incomplete todos with a past due date", () => {
