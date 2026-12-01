@@ -133,5 +133,8 @@ Keyboard: `/` jumps, `r` refreshes, `1` `2` `3` `4` switch lenses, `Esc` clears 
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 
-The panel is served from a loopback port behind a random path, refreshes every
-minute and after each action.
+The panel is served from a loopback port behind a random path. Every 10 seconds
+it asks GitHub when an issue or pull request last changed (one call) and reloads
+only when that moved; a full reload each minute catches checks and runs. A
+background reload repaints only when something changed, and waits while a menu, a dialog
+or a text selection is open.
