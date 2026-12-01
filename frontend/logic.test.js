@@ -5,6 +5,7 @@ const {
   remainingCount,
   summaryText,
   filterTodos,
+  titleText,
   loadTheme,
   saveTheme,
   toggleTheme,
@@ -99,6 +100,13 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("titleText uses the summary wording for incomplete todos", () => {
+  assert.equal(titleText([]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: true }]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: false }, { done: true }]), "Todo: 1 item left");
+  assert.equal(titleText([{ done: false }, { done: true }, { done: false }]), "Todo: 2 items left");
 });
 
 test("the focus shortcut requires / without modifiers outside editable controls", () => {

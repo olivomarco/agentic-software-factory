@@ -13,6 +13,10 @@ function filterTodos(todos, filter) {
   return todos;
 }
 
+function titleText(todos) {
+  return `Todo: ${summaryText(todos)}`;
+}
+
 function isOverdue(todo, today) {
   return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
 }
@@ -50,6 +54,7 @@ if (typeof module !== "undefined") module.exports = {
   remainingCount,
   summaryText,
   filterTodos,
+  titleText,
   loadTheme,
   saveTheme,
   toggleTheme,

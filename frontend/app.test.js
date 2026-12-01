@@ -61,12 +61,57 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   assert.equal(document.documentElement.dataset.theme, "light");
   assert.equal(elements["theme-toggle"].textContent, "Dark mode: off");
   assert.equal(elements.summary.textContent, "0 items left");
+  assert.equal(document.title, "Todo: 0 items left");
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
   assert.equal(elements["shortcut-enabled"].checked, true);
   elements["shortcut-enabled"].checked = false;
   assert.doesNotThrow(() => elements["shortcut-enabled"].listeners.change());
+});
+
+test("the page title follows loading, adding, checking, unchecking, and deleting", async () => {
+  const todos = [
+    { id: 1, title: "First", done: false },
+    { id: 2, title: "Done", done: true },
+    { id: 3, title: "Last", done: false },
+  ];
+  const fetch = async (path, options = {}) => {
+    if (options.method === "POST") {
+      todos.push({ id: 4, ...JSON.parse(options.body), done: false });
+    } else if (options.method === "PATCH") {
+      Object.assign(todos.find((todo) => path.endsWith(`/${todo.id}`)), JSON.parse(options.body));
+    } else if (options.method === "DELETE") {
+      todos.splice(todos.findIndex((todo) => path.endsWith(`/${todo.id}`)), 1);
+    }
+    return { json: async () => todos };
+  };
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null }), fetch);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 2 items left");
+
+  elements["new-title"].value = "Added";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 3 items left");
+
+  let checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = true;
+  await checkbox.listeners.change();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 2 items left");
+
+  checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = false;
+  await checkbox.listeners.change();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 3 items left");
+
+  await elements["todo-list"].children[0].children[3].listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 2 items left");
 });
 
 test("saved dark theme is applied before the stylesheet loads", () => {
