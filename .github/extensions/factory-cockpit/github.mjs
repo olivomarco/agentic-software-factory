@@ -288,7 +288,8 @@ export async function setupFacts(repo, api = ghJson) {
   const known = (p) => p.catch(() => null);
   const exists = (path) => api(["api", path]).then(() => true, (e) => (/HTTP 404/.test(e.stderr || e.message) ? false : null));
   const [labels, environment, secrets, actions] = await Promise.all([
-    known(api(["label", "list", "--repo", repo, "--limit", "500", "--json", "name"]).then((l) => l.map((x) => x.name))),
+    // gh label list prints nothing, not [], for a repo without labels.
+    known(api(["api", "--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]).then((p) => p.flat().map((x) => x.name))),
     exists(`repos/${repo}/environments/copilot-agent`),
     known(api(["api", `repos/${repo}/environments/copilot-agent/secrets`]).then((x) => x.secrets.map((s) => s.name))),
     known(api(["api", `repos/${repo}/actions/permissions`]).then((x) => x.enabled)),

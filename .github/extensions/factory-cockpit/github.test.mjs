@@ -74,11 +74,12 @@ test("presets are the catalogue's folders, profiles the constitution folder's fi
 
 test("setup facts: a 404 environment is missing, a 403 is unknown", async () => {
   const fail = (code) => Object.assign(new Error("gh"), { stderr: `gh: Not Found (HTTP ${code})` });
-  const api = (code) => async (args) => {
-    if (args[0] === "label") return [{ name: "needs-triage" }];
+  const api = (code, labels = [{ name: "needs-triage" }]) => async (args) => {
+    if (args.includes("repos/o/r/labels?per_page=100")) return [labels];
     if (args[1].endsWith("/actions/permissions")) return { enabled: false };
     throw fail(code);
   };
   assert.deepEqual(await setupFacts("o/r", api(404)), { labels: ["needs-triage"], environment: false, secrets: null, actions: false });
   assert.equal((await setupFacts("o/r", api(403))).environment, null);
+  assert.deepEqual((await setupFacts("o/r", api(404, []))).labels, [], "a repo without labels is a known gap");
 });
