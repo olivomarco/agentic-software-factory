@@ -4,13 +4,15 @@ name: Project sync
 # adds every issue and pull request and sets Status (the factory stage), Kind
 # and Risk from labels and state. Deterministic: no model runs here.
 # Labels added by gh-aw and the gates use GITHUB_TOKEN and start no workflows,
-# so the sync also runs after each factory workflow finishes, and hourly.
+# so the sync also runs after the workflows that label issues, and every 15
+# minutes for the rest (the risk gate's and labeler's PR labels), rather than
+# after each of their runs.
 # Run it by hand with backfill to take the whole history.
 on:
   issues:
     types: [opened, reopened, closed, labeled, unlabeled]
   workflow_run:
-    workflows: [Dispatch, Risk gate, Labeler, "Triage the issue", "Write the spec", "Plan the approved spec"]
+    workflows: [Dispatch, "Triage the issue", "Write the spec", "Plan the approved spec"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -19,7 +21,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "23 * * * *"
+    - cron: "8,23,38,53 * * * *"
 
 permissions:
   contents: read

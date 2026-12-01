@@ -4,15 +4,17 @@ name: Alerts
 # owner) when something waits for a human: @-mentions on the item, issues for
 # failing factory workflows and the daily session cap, and an optional webhook
 # (secrets.FACTORY_ALERT_WEBHOOK). See .github/factory/alerts.cjs.
-# Labels added with GITHUB_TOKEN start no workflows, so it also runs after each
-# factory workflow and hourly.
+# Labels added with GITHUB_TOKEN start no workflows, so it also runs after the
+# workflows that add them or fail meaningfully, and hourly. The busy ones (Risk
+# gate, Project sync, Evidence publish) add none: the hourly sweep catches
+# their failures, rather than an Alerts run after each of their ~1,000 runs a day.
 on:
   issues:
     types: [labeled]
   pull_request_target:
     types: [labeled]
   workflow_run:
-    workflows: [Dispatch, Risk gate, Project sync, Evidence publish, "Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"]
+    workflows: [Dispatch, "Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"]
     types: [completed]
   workflow_dispatch:
   schedule:

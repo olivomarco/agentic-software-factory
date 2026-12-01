@@ -12,9 +12,15 @@ async function runsSince({ github, owner, repo, since }) {
   });
 }
 
+// One request for the agent's dynamic workflow and one for its runs' count,
+// rather than paging the repository's every run (1,000+ a day when busy).
 async function agentSessionsLastDay({ github, owner, repo, now = Date.now() }) {
-  const runs = await runsSince({ github, owner, repo, since: now - DAY_MS });
-  return runs.filter((r) => r.path?.startsWith(AGENT_RUN_PATH)).length;
+  const workflows = await github.paginate(github.rest.actions.listRepoWorkflows, { owner, repo, per_page: 100 });
+  const agent = workflows.find((w) => w.path?.startsWith(AGENT_RUN_PATH));
+  if (!agent) return 0;
+  const created = `>=${new Date(now - DAY_MS).toISOString()}`;
+  const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: agent.id, created, per_page: 1 });
+  return data.total_count;
 }
 
 module.exports = { AGENT_RUN_PATH, agentSessionsLastDay, runsSince };

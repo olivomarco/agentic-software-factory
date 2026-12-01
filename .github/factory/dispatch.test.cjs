@@ -6,7 +6,7 @@ const dispatch = require("./dispatch.cjs");
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
 const SPEC_SHA = "b".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -33,7 +33,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
     "issues.listForRepo": tickets,
     "issues.listEvents": ["ready-for-agent", "tickets:ready"].map((name) => ({ event: "labeled", label: { name }, actor: { login: "github-actions[bot]" } })),
-    "issues.listComments": (a) => tickets.find((t) => t.number === a.issue_number)?.comments || [],
+    "issues.listComments": (a) => (a.issue_number === 7 ? prComments : tickets.find((t) => t.number === a.issue_number)?.comments || []),
     "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
     "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
@@ -100,6 +100,14 @@ test("a finding the agent declined is not asked again, and a human judges the re
   assert.match(low.find((w) => w.key === "issues.createComment").body, /Copilot declined 1 finding/);
   const high = await run(["risk:high"]);
   assert.ok(!high.some((w) => w.key === "issues.addLabels"), "its approver sees the reply; no needs-human");
+});
+
+test("a human's fresh @copilot request holds the fix loop until the agent answers it", async () => {
+  // #144: escalated four times, minutes after each hand-written nudge.
+  const declined = { isResolved: false, isOutdated: false, comments: { nodes: [{ body: "[Standards] x", author: { login: "copilot-pull-request-reviewer" } }] }, last: { nodes: [{ author: { login: "Copilot" } }] } };
+  const nudge = { body: "@copilot the base now has the fix, please finish", user: { login: "maintainer" }, created_at: new Date().toISOString() };
+  const writes = await sweep({ checks: { test: "success", acceptance: "success" }, reviews: copilotReviewed, threads: [declined], prComments: [nudge] });
+  assert.deepStrictEqual(writes, []);
 });
 
 test("a test that fails in a step goes back to the agent without waiting for reviews", async () => {
@@ -242,6 +250,17 @@ test("a ticket whose agent pull request the gate merged into main closes instead
   const writes = await sweep({ tickets: [ticket], ticketPrs: [merged] });
   assert.ok(!writes.some((w) => w.key.endsWith("/assignees")), "no second agent session");
   assert.ok(writes.some((w) => w.key === "issues.update" && w.issue_number === 1 && w.state === "closed"), "the ticket closes");
+});
+
+test("a pull request that only mentions a ticket is not taken for its agent pull request", async () => {
+  // #16's retry nudged #73, an open PR for #2 that mentioned #16, after #16's own PR closed.
+  const ref = (number) => ({ event: "cross-referenced", source: { issue: { number, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-30T08:20:00Z" });
+  const other = { number: 73, state: "open", body: "Fixes #2", head: { ref: "copilot/y", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const own = { number: 98, state: "closed", merged_at: null, body: "Fixes #16", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const timeline = [{ event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-30T08:19:50Z" }, ref(73), ref(98)];
+  const ticket = { number: 16, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline };
+  const writes = await sweep({ tickets: [ticket], ticketPrs: [other, own], openPrs: [] });
+  assert.ok(!writes.some((w) => w.issue_number === 73 || w.pull_number === 73), "#73 is left alone");
 });
 
 test("a ticket whose pull request waits on a human frees its agent slot", async () => {
