@@ -59,7 +59,7 @@ automatic.
 | When to stop | `hold` stops a single merge; `scripts/factory-pause.sh on` stops everything. |
 
 When something needs you, the factory @-mentions you and the cockpit lists it
-under **Needs attention**, oldest first.
+under **Your move**, oldest first.
 
 ## Why you can trust a merge you didn't read
 

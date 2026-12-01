@@ -1,10 +1,8 @@
 # Factory cockpit (Copilot CLI canvas)
 
-A side panel in Copilot CLI over the factory: the triage queue by stage (triage's
-verdict splits new issues into Approve for agent, To grill, To spec and
-Untriaged, each led by its matching button), specs
-with their ticket trees and blockers, and open pull requests grouped by what the
-risk gate decided. Recently closed work is one click away. It reads and acts through your signed-in `gh`, so every
+A side panel in Copilot CLI over the factory. It follows each piece of work as
+one **thread**, from the idea to the merge, and puts every decision that waits
+for you in one list. It reads and acts through your signed-in `gh`, so every
 change is made as you, with your permissions.
 
 ## Open it
@@ -35,7 +33,7 @@ another repository: "open the factory cockpit for OWNER/REPO".
 | Re-triage, Close report | On `factory:failure` issues: re-run triage, or close a gh-aw `[aw]` failure report |
 | Re-run failed jobs | Re-runs a workflow whose latest run in the last 24 hours failed |
 
-**Needs attention** opens the Queue tab, and its count turns the tab badge red:
+Failures land in **Your move** with a Recover, Fix failure or Re-run verb:
 tickets the agent gave up on, failed triage, gh-aw failure reports and failed
 runs. See "When things fail" in `docs/factory.md`.
 
@@ -48,6 +46,47 @@ toast confirms it. The Copilot CLI has no such tool, so there the prompt goes
 to the current chat and grillings run one at a time. Build here always runs in
 the current session.
 
+## Threads
+
+A thread is a task issue, or a feature spec with its tickets and every pull
+request that builds them (matched by the spec branch or the issue a pull request
+closes). It moves through five steps:
+
+| Step | Means |
+|---|---|
+| Idea | Filed, waiting for triage or for your verdict on it |
+| Shape | Being grilled, waiting for the reporter, or a spec waiting for approval |
+| Build | Approved: tickets on the agent, in a local session, or by hand |
+| Ship | Every ticket closed and the pull request into the default branch is open |
+| Done | Closed: shipped, or dropped as not planned |
+
+Epics are not threads: they group their features in In flight.
+
+## Three lenses
+
+- **Your move**: every decision waiting for a person, oldest first, each led by
+  its verb (Approve for agent, Grill, Spec it, Approve spec, Approve head,
+  Recover, Re-run…) with its buttons inline. The count turns red when it is not
+  empty. A row for a ticket or a pull request names the thread it belongs to.
+- **In flight**: one row per open thread with its step, ticket count, the pull
+  request that ships it and its checks, and whose move it is (you, the factory,
+  or the reporter). Epics are headings with their shipped count; the rest is
+  listed closest to done first.
+- **Shipped**: threads closed among the 50 most recently closed issues, shipped
+  first, then dropped.
+
+Click a title to open its **thread view**: the step track, your move on it (or
+what the factory is doing), the issue or spec, the tickets with their pull
+requests, checks and acceptance verdicts, and the pull request that ships it.
+`⌘`-click a title, or its arrow, to open it on GitHub instead.
+
+The search box jumps: type `#123` (an issue, ticket or pull request) and press
+`Enter` to open its thread, or type words to list the threads whose title or
+ticket titles match.
+
+**Foundations** appears as a fourth lens while a required foundation file is
+missing, and the cockpit opens on it. Otherwise the status pill opens it.
+
 ## Read the state
 
 - **Factory status**, the pill in the header: tickets on the cloud agent against
@@ -55,46 +94,11 @@ the current session.
   `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap). It reads
   **Paused** while `FACTORY_PAUSED` is true. Without write access to the
   repository variables it shows the defaults.
-- **Idle time**: cards waiting for a person (triage verdicts, specs to approve,
-  pull requests that need a human) show how long they have had no activity,
-  amber after 2 days and red after 7, and those sections list the oldest first.
+- **Idle time**: rows waiting for a person show how long they have had no
+  activity, amber after 2 days and red after 7.
 - **Acceptance** on pull requests: the acceptance review's verdict on the
   current head (accepted, possible gaps, blocking gaps, or reviewing…, linked to
-  the check) and the fix round against `FACTORY_MAX_FIX_ROUNDS`. Ticket pull
-  requests into a spec branch show none: their integration pull request is
-  reviewed.
-- **Epics** in Specs roll up their children: shipped, building (with its tickets
-  done), spec to approve, task (triage sized it for the agent, no spec needed),
-  not specced (sized as a feature, waiting for `/spec`), or to triage. **Focus epic** filters every tab to
-  the epic's features, their tickets and the pull requests that build them; the
-  ◆ chip on a member card does the same.
-
-## Find things
-
-- **Open / Closed / All**, next to the search box, switches every tab between
-  open work and the 50 most recently closed issues, specs and pull requests
-  (done or not planned; merged or closed unmerged). The choice is remembered.
-- **Quick filters**, the chips under the search box, are per tab (the stages,
-  then Blocked, Bugs… on the Queue; Epics, Approved… on Specs; Blocking review,
-  Low or High risk, Into `main`, Merged… on PRs). Each one shows how many items
-  it would leave, is hidden when that is none, and toggles a qualifier in the
-  search box, so you can see and edit what is applied.
-- **The search box** takes free text (number, title, label) and GitHub-style
-  qualifiers, which it suggests as you type (`Tab` or `Enter` to accept):
-
-  | Qualifier | Matches |
-  |---|---|
-  | `is:open`, `is:closed`, `is:merged`, `is:unmerged` | State |
-  | `is:done`, `is:wontfix` | Closed as completed (or merged), or as not planned |
-  | `is:human`, `is:agent`, `is:blocked`, `is:failed` | Waiting for a person, on the cloud agent, blocked, given up on |
-  | `is:spec`, `is:draft` | Specs, draft pull requests |
-  | `is:blocking` | Pull requests whose acceptance review found blocking gaps |
-  | `epic:#N` | Epic `#N`, its features, their tickets and pull requests |
-  | `stage:KEY` | Queue stage: `attention`, `triage:agent`, `triage:grill`, `triage:spec`, `triage`, `needs-info`, `spec`, `approved`, `ready`, `in-progress`, `human`, `scorecard` |
-  | `label:NAME`, `risk:low\|high`, `base:BRANCH`, `author:LOGIN`, `assignee:LOGIN` | As on GitHub; `base:` matches a prefix, so `base:factory/` is every spec branch |
-
-  Prefix any term with `-` to exclude it (`-label:bug`). Each tab keeps its own
-  filter.
+  the check) and the fix round against `FACTORY_MAX_FIX_ROUNDS`.
 
 **Foundations lock.** While a required foundation file is missing (the policy
 module's `FOUNDATIONS`, the list the dispatcher uses), the cockpit refuses
@@ -103,13 +107,14 @@ here, from the panel and from the agent's `run`. Their buttons are disabled and
 the title says why. Capture, Grill me, Grill here, triage, PR and dispatch actions stay on.
 `FACTORY_FOUNDATIONS=off` lifts the lock. The header then shows an amber **Foundations off** pill (Paused takes precedence); delete the variable or set it to `on` to lock again. `get_state` includes the items and the lock.
 
-The agent can drive the canvas too (`get_state`, `show` with a tab, `state` and
-`filter`, and `run` for
+The agent can drive the canvas too (`get_state` returns your move, the threads
+in flight and the shipped ones; `show` switches the lens or opens a thread;
+`run` for
 `spec`, `retriage`, `retriage-failed`, `gate-pr`, `dispatch`, `rerun-run`), but the gate buttons are
 deliberately not exposed to it: approving a spec, starting the agent and
 approving a risky PR stay a human click.
 
-Keyboard: `/` filters, `r` refreshes, `1` `2` `3` `4` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
+Keyboard: `/` jumps, `r` refreshes, `1` `2` `3` `4` switch lenses, `Esc` clears the search or leaves the thread. Rarely used actions
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 

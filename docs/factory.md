@@ -223,6 +223,25 @@ repository). Fine-grained tokens and GitHub Apps cannot write user-owned
 projects; for an organization project, a GitHub App token with Projects
 read/write works too.
 
+### Deployment decision (optional Foundations item)
+
+Deployment is an optional Foundations item. It never locks the dispatcher: a
+missing decision does not stop ticket assignment, and `FACTORY_FOUNDATIONS`
+does not check it.
+
+- **Start it from the CLI:** in the repo root, run the `deployment-decision`
+  skill (`.github/skills/deployment-decision/SKILL.md`). It asks for **no target
+  yet**, **packaging-only** or a **hosting target**, writes one accepted ADR in
+  `docs/adr/`, links it from `ARCHITECTURE.md` Runtime and deployment and opens
+  one pull request. It never provisions anything.
+- **Cockpit prompt (Apply/Redo):** "Use the `deployment-decision` skill to run
+  the deployment-decision interview for this repository. Record the result as
+  one accepted ADR linked from ARCHITECTURE.md and open one pull request."
+- **Completion rule:** `deploymentStatus` in `.github/factory/policy.cjs`
+  reports `deferred`, `packaging-only` or `target` (with its name) when the
+  linked ADR has `Status: accepted` and a `Deployment:` outcome line; otherwise
+  `missing`.
+
 ### Tunables (repository variables)
 
 `scripts/setup-repo.sh` creates every variable below that has a default, with that default, and never overwrites one that exists. `FACTORY_OWNERS` and `FACTORY_PAUSED` are left unset.
