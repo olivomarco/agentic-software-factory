@@ -29,6 +29,7 @@ const {
   riskDeferred,
   humanApprovals,
   isSpecBranch,
+  integrationSpec,
   isLocalSpecBranch,
   isMainSync,
   mergeDangerDoor,
@@ -265,7 +266,7 @@ module.exports = async ({ github, context, core }) => {
       labels,
       door: titleType(pr.title).breaking ? "one-way" : mergeDangerDoor(pr.body),
     });
-    if (isSpecBranch(pr.head.ref) && !autoMergeIntegration) {
+    if (integrationSpec(pr.head.ref) !== null && !autoMergeIntegration) {
       risk = "high";
       reasons = [`integration PR for ${pr.head.ref}`, ...reasons];
     }

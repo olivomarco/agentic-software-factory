@@ -7,6 +7,7 @@ const pr = (head, over = {}) => ({ merged: true, base: { ref: "main" }, head: { 
 test("only merged spec integration PRs into the default branch release", () => {
   assert.ok(isReleasePr(pr("factory/spec-1"), "main"));
   assert.ok(isReleasePr(pr("local/spec-2"), "main"));
+  assert.ok(isReleasePr(pr("integrate/spec-4"), "main"));
   assert.ok(!isReleasePr(pr("copilot/fix-3"), "main"));
   assert.ok(!isReleasePr(pr("factory/spec-1", { merged: false }), "main"));
   assert.ok(!isReleasePr(pr("factory/spec-1", { base: { ref: "factory/spec-9" } }), "main"));

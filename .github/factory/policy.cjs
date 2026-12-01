@@ -124,6 +124,20 @@ function specSession(tickets, max) {
   return tickets.map((t) => t.number).sort((a, b) => a - b);
 }
 
+// The head of a spec's integration PR into the default branch is its own
+// branch, fast-forwarded to the spec branch: GitHub stacks any PR on an open PR
+// whose head is its base, so ticket, fix and sync PRs into factory/spec-N
+// would otherwise wait on the integration PR. PRs opened before this keep
+// factory/spec-N as their head. Returns the spec number, or null.
+const INTEGRATION_BRANCH_PREFIX = "integrate/spec-";
+function integrationBranch(specNumber) {
+  return `${INTEGRATION_BRANCH_PREFIX}${specNumber}`;
+}
+function integrationSpec(headRef) {
+  const m = /^(?:integrate|factory)\/spec-(\d+)$/.exec(headRef || "");
+  return m ? Number(m[1]) : null;
+}
+
 function isSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(SPEC_BRANCH_PREFIX);
 }
@@ -440,7 +454,7 @@ const riskDeferred = ({ risk, sensitive = [], headRef, baseRef, fork, labels = [
 function acceptanceMode(headRef, baseRef) {
   if (reviewDeferred(headRef, baseRef)) return null;
   if (/^copilot\//.test(headRef || "")) return "ticket";
-  if (isSpecBranch(headRef) || isLocalSpecBranch(headRef)) return "spec";
+  if (integrationSpec(headRef) !== null || isLocalSpecBranch(headRef)) return "spec";
   return null;
 }
 
@@ -579,7 +593,7 @@ function isTestFile(path) {
 // What the tests-bite check does for a pull request: "skip", "fail" (source
 // changed, no test changed) or "run" the changed tests against base and head.
 function biteMode({ title, files = [], headRef = "" }) {
-  if (isSpecBranch(headRef)) return { mode: "skip", reason: "integration pull request (each ticket was checked)", tests: [] };
+  if (integrationSpec(headRef) !== null) return { mode: "skip", reason: "integration pull request (each ticket was checked)", tests: [] };
   const type = titleType(title).label;
   if (BITE_SKIP_TYPES.includes(type)) return { mode: "skip", reason: `${type} change`, tests: [] };
   const tests = files.filter(isTestFile);
@@ -934,4 +948,4 @@ module.exports = {
   EVIDENCE_MARKER,
   isEvidenceShot,
   evidenceComment,
-  isSpecBranch, classifyRisk, closingRefs, isCopilotDone, isCopilotUnfinished, humanApprovals };
+  isSpecBranch, integrationBranch, integrationSpec, classifyRisk, closingRefs, isCopilotDone, isCopilotUnfinished, humanApprovals };

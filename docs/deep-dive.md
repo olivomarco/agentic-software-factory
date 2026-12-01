@@ -164,10 +164,15 @@ A ticket pull request into a spec branch gets one round, for failed checks,
 conflicts and new CodeQL alerts. On an integration pull request the findings
 become a fix ticket of the spec, which the agent builds into the spec branch
 like any other ticket; once its pull request merges, the integration pull
-request is reviewed again. A fix pull request asked for in a comment would be
-stacked on the integration pull request, and GitHub would neither run its
-checks nor merge it before the integration pull request met `main`'s rules. A
-conflict with the default branch gets the sync pull request instead.
+request is reviewed again. A conflict with the default branch gets the sync
+pull request instead.
+
+The integration pull request's head is its own branch, `integrate/spec-N`,
+which the dispatcher fast-forwards to `factory/spec-N` whenever the spec
+branch moves. GitHub stacks a pull request on any open pull request whose head
+is its base, and judges a stack against `main`'s rules; with `factory/spec-N`
+as the integration head, every fix and sync pull request would wait on the
+integration pull request it was meant to fix.
 
 After two rounds (`FACTORY_MAX_FIX_ROUNDS`), or a round that produces no new
 commit, the pull request gets `needs-human`. The cap exists because each round

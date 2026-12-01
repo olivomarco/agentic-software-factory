@@ -3,7 +3,7 @@
 // A thread's root is a task issue or a feature spec; a spec's tickets and every
 // pull request that builds them hang under it. Epics only group threads.
 
-const SPEC_BRANCH = /^(?:factory|local)\/spec-(\d+)$/;
+const SPEC_BRANCH = /^(?:factory|integrate|local)\/spec-(\d+)$/;
 const STEP = {
   triage: "idea", "triage:agent": "idea", "triage:spec": "idea",
   "triage:grill": "shape", "needs-info": "shape", spec: "shape",

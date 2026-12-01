@@ -5,7 +5,8 @@ const dispatch = require("./dispatch.cjs");
 // A fake GitHub client: every REST call succeeds with empty data unless the
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [] }) {
+const SPEC_SHA = "b".repeat(40);
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -19,7 +20,12 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     "issues.get": (a) => tickets.find((t) => t.number === a.issue_number) ?? { number: a.issue_number, assignees: [{ login: "Copilot" }] },
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "repos.compareCommits": compare,
-    "pulls.list": syncPrs,
+    "pulls.list": (a) => (/:(integrate|factory)\/spec-/.test(a.head || "") ? integrationPrs.filter((p) => a.head.endsWith(`:${p.head.ref}`)) : syncPrs),
+    "git.getRef": (a) => {
+      const sha = a.ref in refs ? refs[a.ref] : a.ref.startsWith("heads/integrate/") ? null : SPEC_SHA;
+      if (!sha) throw Object.assign(new Error("nf"), { status: 404 });
+      return { object: { sha } };
+    },
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
     "issues.create": { number: 50, id: 500 },
   };
@@ -127,7 +133,8 @@ test("a ticket PR into a spec branch skips the reviews and gets one round for ne
 test("an integration PR's findings become a fix ticket of its spec, assigned to the agent on the spec branch", async () => {
   // A fix PR @copilot opens from a comment here comes out stacked on this PR,
   // and cannot merge before this PR meets main's rules: the findings it fixes.
-  const integration = { head: "factory/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed };
+  assert.ok((await sweep({ head: "factory/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed })).some((w) => w.key === "issues.create"), "an integration PR opened before integrate/ branches");
+  const integration = { head: "integrate/spec-3", checks: { test: "success", acceptance: "failure" }, reviews: copilotReviewed };
   const writes = await sweep(integration);
   const ticket = writes.find((w) => w.key === "issues.create");
   assert.match(ticket.title, /^Fix round 1 for #7/);
@@ -139,7 +146,7 @@ test("an integration PR's findings become a fix ticket of its spec, assigned to 
   assert.doesNotMatch(note.body, /@copilot/);
   assert.match(note.body, /#50/);
   assert.match(note.body, /<!-- factory:fix-request sha=a{40} round=1 -->/);
-  const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "factory/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const pr = { number: 7, draft: false, title: "Spec #3", labels: [], head: { ref: "integrate/spec-3", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "main" } };
   const fix = { number: 8, draft: false, title: "fix", labels: [], head: { ref: "copilot/fix", sha: SHA, repo: { full_name: "o/r" } }, base: { ref: "factory/spec-3" } };
   assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
   const open = { number: 50, state: "open", labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], body: "<!-- factory:fix-ticket pr=7 -->", comments: [] };
@@ -147,10 +154,10 @@ test("an integration PR's findings become a fix ticket of its spec, assigned to 
 });
 
 test("an integration PR's conflict with the default branch gets a sync PR, not @copilot", async () => {
-  const writes = await sweep({ head: "factory/spec-3", mergeable: "dirty", compare: { ahead_by: 2, files: [{ filename: "backend/app.js" }] } });
-  assert.ok(writes.some((w) => w.key === "pulls.create" && w.head === "main" && w.base === "factory/spec-3"), "opens the sync PR");
-  assert.ok(!writes.some((w) => /@copilot/.test(w.body || "")), "@copilot's fix PR would be stacked on this one: no CI, no merge");
-  assert.ok(!(await sweep({ head: "factory/spec-3", mergeable: "dirty", syncPrs: [{ number: 9 }] })).some((w) => w.key === "pulls.create"), "one sync PR at a time");
+  const writes = await sweep({ head: "integrate/spec-3", mergeable: "dirty", compare: { ahead_by: 2, files: [{ filename: "backend/app.js" }] } });
+  assert.ok(writes.some((w) => w.key === "pulls.create" && w.head === "main" && w.base === "factory/spec-3"), "opens the sync PR into the spec branch");
+  assert.ok(!writes.some((w) => /@copilot/.test(w.body || "")), "the sync PR merges main; nothing for @copilot");
+  assert.ok(!(await sweep({ head: "integrate/spec-3", mergeable: "dirty", syncPrs: [{ number: 9 }] })).some((w) => w.key === "pulls.create"), "one sync PR at a time");
 });
 
 test("the integration PR lists the high-risk tickets merged into the spec branch", async () => {
@@ -174,6 +181,22 @@ test("an epic closes once every sub-issue closed as completed", async () => {
   assert.ok(!(await closed([done(87), { number: 88, state: "open" }])), "a child is still open");
   assert.ok(!(await closed([done(87), { number: 88, state: "closed", state_reason: "not_planned" }])), "a dropped child: a human decides");
   assert.ok(!(await closed([])), "an epic with no children yet");
+});
+
+test("the integration PR's head is its own branch, fast-forwarded to the spec branch, so no PR into the spec branch is stacked on it", async () => {
+  // GitHub stacks a PR on any open PR whose head is the new PR's base.
+  const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
+  const run = (opts) => sweep({ tickets: [spec], subIssues: [{ number: 4, title: "t4", state: "closed" }], openPrs: [], ...opts });
+  const first = await run({});
+  assert.ok(first.some((w) => w.key === "git.createRef" && w.ref === "refs/heads/integrate/spec-3" && w.sha === SPEC_SHA), "cut from the spec branch");
+  assert.ok(first.some((w) => w.key === "pulls.create" && w.head === "integrate/spec-3" && w.base === "main"));
+  const open = { number: 7, head: { ref: "integrate/spec-3" } };
+  const moved = await run({ refs: { "heads/integrate/spec-3": SHA }, integrationPrs: [open] });
+  assert.deepStrictEqual(moved.filter((w) => w.key.startsWith("git.") || w.key === "pulls.create").map(({ key, ref, sha, force }) => ({ key, ref, sha, force })), [
+    { key: "git.updateRef", ref: "heads/integrate/spec-3", sha: SPEC_SHA, force: false },
+  ], "a fix merged into the spec branch reaches the open integration PR");
+  const legacy = await run({ integrationPrs: [{ number: 7, head: { ref: "factory/spec-3" } }] });
+  assert.ok(!legacy.some((w) => w.key.startsWith("git.") || w.key === "pulls.create"), "an integration PR opened before integrate/ branches keeps its head");
 });
 
 test("a ticket starts on its spec branch only once the branch has the default branch's factory files", async () => {

@@ -32,8 +32,9 @@
 //      check with a failed step, or a conflict with the base, right away), at
 //      most MAX_FIX_ROUNDS times, then label the PR `needs-human`. On an
 //      integration PR the findings become a fix ticket of the spec, assigned
-//      to the agent on the spec branch (not a stacked PR); a conflict there
-//      gets the sync PR instead (see review()). A ticket
+//      to the agent on the spec branch; a conflict there gets the sync PR
+//      instead. The integration PR's head is integrate/spec-N, which follows
+//      the spec branch (see integrate()). A ticket
 //      PR into a spec branch gets one round, for failing checks and CodeQL.
 //      A thread @copilot answered instead of fixing is not asked again: the
 //      human approving a high-risk PR judges the reply, else it escalates.
@@ -58,6 +59,8 @@ const {
   closingRefs,
   waitsOnHuman,
   isSpecBranch,
+  integrationBranch,
+  integrationSpec,
   copilotBusy,
   isCopilotReviewerLogin,
   isCopilotUnfinished,
@@ -644,14 +647,21 @@ module.exports = async ({ github, bot = github, context, core }) => {
       core.info(`spec #${spec.number}: all tickets closed, nothing to integrate`);
       return;
     }
-    const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, base: defaultBranch, state: "open" });
+    const legacy = (await github.rest.pulls.list({ owner, repo, head: `${owner}:${branch}`, base: defaultBranch, state: "open" })).data;
+    if (legacy.length) return;
+    // The integration PR's own head follows the spec branch (see integrationBranch).
+    const head = integrationBranch(spec.number);
+    const at = await github.rest.git.getRef({ owner, repo, ref: `heads/${head}` }).catch(notFound);
+    if (!at) await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${head}`, sha: exists.data.object.sha });
+    else if (at.data.object.sha !== exists.data.object.sha) await github.rest.git.updateRef({ owner, repo, ref: `heads/${head}`, sha: exists.data.object.sha, force: false });
+    const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${head}`, base: defaultBranch, state: "open" });
     if (prs.length) return;
     const merged = await github.paginate(github.rest.pulls.list, { owner, repo, base: branch, state: "closed", per_page: 100 });
     const risky = merged.filter((p) => p.merged_at && p.labels.some((l) => (l.name || l) === "risk:high"));
     const { data: pr } = await github.rest.pulls.create({
       owner,
       repo,
-      head: branch,
+      head,
       base: defaultBranch,
       title: `Spec #${spec.number}: ${spec.title}`,
       body: [
@@ -721,18 +731,17 @@ module.exports = async ({ github, bot = github, context, core }) => {
     if (labels.includes("needs-human") || labels.includes("hold")) return;
     const agentPr = /^copilot\//.test(pr.head.ref);
     // The spec branch only takes pull requests, so the agent fixes an
-    // integration PR through a fix ticket of the spec: a PR @copilot opens
-    // from a comment here would be stacked on this PR, and GitHub would let it
-    // merge only once this PR meets the default branch's rules, which are the
-    // findings it fixes.
-    const integration = isSpecBranch(pr.head.ref);
+    // integration PR through a fix ticket of the spec, on the spec branch.
+    const spec = integrationSpec(pr.head.ref);
+    const integration = spec !== null;
+    const specRef = integration ? specBranch(spec) : null;
     const fixTicketMarker = `<!-- factory:fix-ticket pr=${pr.number} -->`;
 
     const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
     const mine = comments.filter((c) => c.user?.login === me.login);
     const requests = mine.map((c) => ({ ...parseFixRequest(c.body), at: c.created_at })).filter((r) => r.sha);
     const timeline = agentPr ? await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: pr.number, per_page: 100 }) : [];
-    const fixPrOpen = integration && prs.some((p) => p.base.ref === pr.head.ref && /^copilot\//.test(p.head.ref));
+    const fixPrOpen = integration && prs.some((p) => p.base.ref === specRef && /^copilot\//.test(p.head.ref));
     const busy = (agentPr && (copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) }) || isCopilotUnfinished(pr))) ||
       (integration && (fixPrOpen || open.some((i) => (i.body || "").includes(fixTicketMarker)) || copilotBusy([], { requestedAt: requests.map((r) => r.at) })));
     if (busy) return;
@@ -754,13 +763,11 @@ module.exports = async ({ github, bot = github, context, core }) => {
       core.info(`#${pr.number}: escalated to a human (${why})`);
     };
 
-    // An integration PR that conflicts with the default branch: @copilot's fix
-    // PR into the spec branch comes out stacked on this one, and GitHub judges
-    // a stack against its trunk, through this very conflict: the fix PR gets
-    // no CI and cannot merge before this one. The sync PR is a plain PR.
+    // An integration PR that conflicts with the default branch: the sync PR
+    // merges the default branch into the spec branch.
     if (integration && (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data.mergeable_state === "dirty") {
-      await syncSpec(pr.head.ref, { all: true });
-      return core.info(`#${pr.number}: conflicts with ${pr.base.ref}; waits for the sync PR into ${pr.head.ref}`);
+      await syncSpec(specRef, { all: true });
+      return core.info(`#${pr.number}: conflicts with ${pr.base.ref}; waits for the sync PR into ${specRef}`);
     }
 
     // 4. The acceptance review of this head.
@@ -832,7 +839,6 @@ module.exports = async ({ github, bot = github, context, core }) => {
       ].filter(Boolean);
       const marker = `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`;
       if (integration) {
-        const spec = Number(pr.head.ref.slice(specBranch("").length));
         const { data: ticket } = await github.rest.issues.create({
           owner,
           repo,
@@ -842,7 +848,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
             "",
             ...asks,
             "",
-            `Fix the valid ones on \`${pr.head.ref}\`. On #${pr.number}, reply on each thread you decline with the reason.`,
+            `Fix the valid ones on \`${specRef}\`. On #${pr.number}, reply on each thread you decline with the reason.`,
             "",
             "## Acceptance criteria",
             "",
@@ -853,9 +859,9 @@ module.exports = async ({ github, bot = github, context, core }) => {
           ].join("\n"),
         });
         await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", { owner, repo, issue_number: spec, sub_issue_id: ticket.id });
-        if (!(await assignAgent(ticket.number, pr.head.ref))) throw new Error(`could not assign the Copilot cloud agent to fix ticket #${ticket.number}`);
+        if (!(await assignAgent(ticket.number, specRef))) throw new Error(`could not assign the Copilot cloud agent to fix ticket #${ticket.number}`);
         await github.rest.issues.addLabels({ owner, repo, issue_number: ticket.number, labels: ["status:in-progress"] });
-        await comment(pr.number, `🛠️ Fix round ${round} of ${maxRounds}: the agent works on these findings in #${ticket.number}, on \`${pr.head.ref}\`. This pull request is reviewed again once that one merges. [Dispatch run](${runUrl})\n${marker}`);
+        await comment(pr.number, `🛠️ Fix round ${round} of ${maxRounds}: the agent works on these findings in #${ticket.number}, on \`${specRef}\`. This pull request is reviewed again once that one merges. [Dispatch run](${runUrl})\n${marker}`);
       } else {
         await comment(
           pr.number,
