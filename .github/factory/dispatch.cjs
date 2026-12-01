@@ -30,7 +30,8 @@
 //      [Acceptance] threads and new CodeQL alerts (a `test` or `tests-bite`
 //      check with a failed step, or a conflict with the base, right away), at
 //      most MAX_FIX_ROUNDS times, then label the PR `needs-human`. On an
-//      integration PR @copilot opens a fix PR into the spec branch. A ticket
+//      integration PR @copilot opens a fix PR into the spec branch; a
+//      conflict there gets the sync PR instead (see review()). A ticket
 //      PR into a spec branch gets one round, for failing checks and CodeQL.
 //      A thread @copilot answered instead of fixing is not asked again: the
 //      human approving a high-risk PR judges the reply, else it escalates.
@@ -592,14 +593,14 @@ module.exports = async ({ github, bot = github, context, core }) => {
   // read them from the spec branch. Returns true when the branch has them;
   // otherwise opens the sync PR (once) and the ticket waits for it. Syncing
   // only here, not on every default-branch change, keeps one sync PR per
-  // ticket start. Other changes wait for the integration PR, whose conflicts
-  // go to @copilot. The risk gate merges the sync PR; a conflict leaves it to
-  // a human.
-  async function syncSpec(branch) {
+  // ticket start. Other changes wait for the integration PR; if it then
+  // conflicts, it gets the sync PR too (all: true). The risk gate merges the
+  // sync PR; a conflict leaves it to a human.
+  async function syncSpec(branch, { all = false } = {}) {
     const { data: cmp } = await github.rest.repos.compareCommits({ owner, repo, base: branch, head: defaultBranch });
     const files = cmp.files || [];
     // The comparison lists at most 300 files: a longer one may hide a factory file.
-    if (cmp.ahead_by === 0 || (files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return true;
+    if (cmp.ahead_by === 0 || (!all && files.length < 300 && !files.some((f) => SENSITIVE.some((re) => re.test(f.filename))))) return true;
     const { data: prs } = await github.rest.pulls.list({ owner, repo, head: `${owner}:${defaultBranch}`, base: branch, state: "open" });
     if (prs.length) return false;
     const { data: pr } = await github.rest.pulls.create({
@@ -734,6 +735,15 @@ module.exports = async ({ github, bot = github, context, core }) => {
       await comment(pr.number, `🧑‍⚖️ ${why}, so this pull request now needs a human. [Dispatch run](${runUrl})`);
       core.info(`#${pr.number}: escalated to a human (${why})`);
     };
+
+    // An integration PR that conflicts with the default branch: @copilot's fix
+    // PR into the spec branch comes out stacked on this one, and GitHub judges
+    // a stack against its trunk, through this very conflict: the fix PR gets
+    // no CI and cannot merge before this one. The sync PR is a plain PR.
+    if (integration && (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data.mergeable_state === "dirty") {
+      await syncSpec(pr.head.ref, { all: true });
+      return core.info(`#${pr.number}: conflicts with ${pr.base.ref}; waits for the sync PR into ${pr.head.ref}`);
+    }
 
     // 4. The acceptance review of this head.
     const failing = agentPr || integration ? await brokenHead(pr) : [];
