@@ -60,7 +60,12 @@ form.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!isFocusShortcut(event)) return;
+  const target = event.target;
+  const isEditable = target && (target.isContentEditable ||
+    ["TEXTAREA", "SELECT"].includes(target.tagName) ||
+    (target.tagName === "INPUT" &&
+      !["checkbox", "radio", "button", "submit", "reset", "image", "range", "color", "file", "hidden"].includes(target.type)));
+  if (!isFocusShortcut(event, isEditable)) return;
   event.preventDefault();
   input.focus();
 });
