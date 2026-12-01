@@ -64,6 +64,7 @@ safe-outputs:
           uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
           env:
             SHA: ${{ github.event.inputs.sha }}
+            PR: ${{ github.event.inputs.pr }}
           with:
             script: |
               const fs = require("node:fs");
@@ -83,9 +84,11 @@ safe-outputs:
                 output: { title: String(title || conclusion).slice(0, 200), summary: `${String(summary || "").slice(0, 60000)}\n\n[Acceptance run](${runUrl})` },
               });
               // This run was started with GITHUB_TOKEN, so its completion
-              // starts no workflow_run: wake the dispatcher for the fix loop.
+              // starts no workflow_run: wake the dispatcher for the fix loop,
+              // and the risk gate, which merges a low-risk PR once this passes.
               const { data: repoInfo } = await github.rest.repos.get(context.repo);
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
+              if (/^[0-9]+$/.test(process.env.PR)) await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: "risk-gate.yml", ref: repoInfo.default_branch, inputs: { pr: process.env.PR } });
   noop:
     report-as-issue: false
 checkout:
