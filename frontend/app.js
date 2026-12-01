@@ -33,7 +33,11 @@ async function api(path, options) {
   return res.status === 204 ? null : res.json();
 }
 
+let midnightTimer;
+
 async function refresh() {
+  clearTimeout(midnightTimer);
+  midnightTimer = setTimeout(refresh, msUntilNextMidnight(new Date()) + 1000);
   const todos = await api("/api/todos");
   filterButtons.forEach((btn) =>
     btn.setAttribute("aria-pressed", String(btn.dataset.filter === currentFilter)),
@@ -59,13 +63,17 @@ async function refresh() {
       due.className = "due";
       due.textContent = todo.dueDate ? `Due ${todo.dueDate}` : "";
       if (isOverdue(todo, today)) li.className = "overdue";
+      const cueText = reminderCue(todo, today);
+      const cue = document.createElement("span");
+      cue.className = "cue";
+      cue.textContent = cueText;
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
         await api(`/api/todos/${todo.id}`, { method: "DELETE" });
         refresh();
       });
-      li.append(checkbox, label, due, remove);
+      li.append(checkbox, label, due, ...(cueText ? [cue] : []), remove);
       return li;
     }),
   );

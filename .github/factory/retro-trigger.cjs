@@ -108,7 +108,7 @@ module.exports = async ({ github, context, core, now = Date.now() }) => {
       reviewComments,
       failedRuns: runs.filter((r) => r.conclusion === "failure").map((r) => r.name),
       retries,
-      fixRounds: new Set(prComments.map((c) => parseFixRequest(c.body)?.round).filter(Boolean)).size,
+      fixRounds: new Set(prComments.map((c) => parseFixRequest(c.body)).filter((r) => r && !r.conflict).map((r) => r.round)).size,
       sizeHeld: riskKeys.some((k) => k.startsWith("size:")),
     });
   }

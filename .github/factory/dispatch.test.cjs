@@ -6,13 +6,14 @@ const dispatch = require("./dispatch.cjs");
 // scenario says otherwise, and the writes are recorded.
 const SHA = "a".repeat(40);
 const SPEC_SHA = "b".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false }) {
+const PARENT = "c".repeat(40);
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false, commit = {}, prior = null, basehead = () => [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
     "repos.get": { default_branch: "main" },
     "users.getAuthenticated": { login: "factory" },
-    "checks.listForRef": (a) => ({ check_runs: checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
+    "checks.listForRef": (a) => ({ check_runs: a.ref === PARENT ? (a.check_name === "acceptance" && prior ? [prior] : []) : checks[a.check_name] ? [{ status: "completed", conclusion: checks[a.check_name], html_url: "u" }] : [] }),
     "repos.getContent": (a) => {
       if (missing.includes(a.path)) throw Object.assign(new Error("nf"), { status: 404 });
       return {};
@@ -20,6 +21,8 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     "issues.get": (a) => tickets.find((t) => t.number === a.issue_number) ?? { number: a.issue_number, assignees: [{ login: "Copilot" }] },
     "pulls.get": (a) => ticketPrs.find((p) => p.number === a.pull_number) || { mergeable_state: mergeable },
     "repos.compareCommits": compare,
+    "repos.getCommit": commit,
+    "repos.compareCommitsWithBasehead": (a) => ({ files: basehead(a.basehead.split("...")[1]) }),
     "pulls.list": (a) => (/:(integrate|factory)\/spec-/.test(a.head || "") ? integrationPrs.filter((p) => a.head.endsWith(`:${p.head.ref}`)) : syncPrs),
     "git.getRef": (a) => {
       const sha = a.ref in refs ? refs[a.ref] : a.ref.startsWith("heads/integrate/") ? null : SPEC_SHA;
@@ -123,6 +126,29 @@ test("a conflict with the base goes back to the agent without waiting for review
   const [ask] = await sweep({ mergeable: "dirty" });
   assert.match(ask.body, /^@copilot/);
   assert.match(ask.body, /conflicts with `main`: merge `main` into it/);
+});
+
+test("a conflict caused by the base is asked outside the fix rounds", async () => {
+  const rounds = [1, 2].map((round) => ({ body: `<!-- factory:fix-request sha=${"d".repeat(40)} round=${round} -->`, user: { login: "factory" } }));
+  const writes = await sweep({ mergeable: "dirty", prComments: rounds });
+  assert.ok(!writes.some((w) => w.key === "issues.addLabels"), "no needs-human after the last round");
+  assert.match(writes[0].body, /round=3 conflict -->/);
+  assert.match(writes[0].body, /not counted as a review fix round/);
+});
+
+test("a head that only merges the base keeps the accepted verdict", async () => {
+  // #217: a clean merge of main cost a second acceptance review.
+  const merge = { checks: { test: "success" }, commit: { parents: [{ sha: PARENT }, { sha: "e".repeat(40) }] }, compare: { status: "ahead", files: [] }, prior: { status: "completed", conclusion: "neutral", html_url: "u", output: { title: "0 blocking, 1 possible", summary: "table" } } };
+  const own = (patch) => () => [{ filename: "a.js", status: "modified", patch }];
+  const carried = await sweep({ ...merge, basehead: own("@@ -1 +1 @@\n+y") });
+  const check = carried.find((w) => w.key === "checks.create");
+  assert.strictEqual(check.head_sha, SHA);
+  assert.strictEqual(check.conclusion, "neutral");
+  assert.match(check.output.summary, /^Carried over from ccccccc/);
+  assert.deepStrictEqual(carried.find((w) => w.key === "actions.createWorkflowDispatch").inputs, { pr: "7" }, "the gate, not a new review");
+  const edited = await sweep({ ...merge, basehead: (sha) => own(sha === SHA ? "@@ -1 +1 @@\n+z" : "@@ -1 +1 @@\n+y")() });
+  assert.ok(!edited.some((w) => w.key === "checks.create"));
+  assert.strictEqual(edited.find((w) => w.key === "actions.createWorkflowDispatch").inputs.sha, SHA, "a resolution that edits lines is reviewed");
 });
 
 test("the fix loop waits for CodeQL on the head, and for Copilot code review only when it is required", async () => {
