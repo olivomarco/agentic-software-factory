@@ -23,6 +23,7 @@ test("summary text pluralises", () => {
 
 test("empty state shows only when there are no todos", () => {
   assert.equal(showEmptyState([]), true);
+  assert.equal(showEmptyState([{ done: false }]), false);
   assert.equal(showEmptyState([{ done: true }]), false);
   assert.equal(showEmptyState([{ done: false }, { done: true }]), false);
 });
