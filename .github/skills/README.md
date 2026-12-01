@@ -54,6 +54,7 @@ a fixed professional, direct voice instead of asking for one and saving it to
 | `impeccable` | Loaded on tickets touching `frontend/`, refine and fix commands only (`polish`, `harden`, `clarify`, `adapt`, `onboard`); other commands only when named explicitly (`/impeccable shape`, `audit`, ...) |
 | `writing-for-agents` | `retro`, when it writes a pointer, a standard or a skill change |
 | `map-codebase` | the cockpit's Foundations panel, Map codebase item |
+| `deployment-decision` | the Copilot CLI (a maintainer runs it) and the cockpit's Apply/Redo on the optional deployment Foundations item |
 | `implement-spec` | the local fast lane: one Copilot CLI session (Codespace or laptop) builds a whole approved spec |
 
 `implement`, `implement-spec`, `pr` and `improve-codebase-architecture` only
