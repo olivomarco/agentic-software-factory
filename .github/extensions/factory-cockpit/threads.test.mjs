@@ -35,14 +35,14 @@ test("steps run from idea to done", () => {
   assert.equal(t[6], undefined);
 });
 
-test("your move lists decisions, gates and failed runs oldest first, each tied to its thread", () => {
+test("your move lists decisions, gates, drafts the agent left and failed runs oldest first, each tied to its thread", () => {
   const { move, threads } = threadsOf({
     issues: [issue(3, "spec"), issue(1, "triage:agent"), issue(5, "approved"), issue(6, "attention", { labels: ["agent:failed"] }), issue(8, "needs-info")],
     specs: [{ ...issue(5, "approved"), branch: "factory/spec-5", tickets: [ticket(6)] }],
-    pulls: [pull(9, "factory/spec-5", "main", [], { gate: "pending", updated: "2024-01-02" }), pull(4, "copilot/y", "main", [], { gate: "success" })],
+    pulls: [pull(9, "factory/spec-5", "main", [], { gate: "pending", updated: "2024-01-02" }), pull(4, "copilot/y", "main", [], { gate: "success" }), pull(10, "copilot/z", "factory/spec-5", [6], { gate: "pending", draft: true, agentActive: true }), pull(12, "copilot/w", "factory/spec-5", [], { draft: true, agentActive: false, updated: "2024-01-25" })],
     failedRuns: [{ id: 77, at: "2024-01-31" }],
   });
-  assert.deepEqual(move.map((m) => [m.kind, m.number, m.thread]), [["triage:agent", 1, 1], ["gate", 9, 5], ["spec", 3, 3], ["attention", 6, 5], ["run", 77, null]]);
+  assert.deepEqual(move.map((m) => [m.kind, m.number, m.thread]), [["triage:agent", 1, 1], ["gate", 9, 5], ["spec", 3, 3], ["attention", 6, 5], ["draft", 12, 5], ["run", 77, null]]);
   const t = byNumber(threads);
   assert.equal(t[5].owner, "you");
   assert.equal(t[8].owner, "reporter");
@@ -55,4 +55,24 @@ test("epics group their features and are not threads themselves", () => {
   });
   assert.deepEqual(threads.map((t) => [t.number, t.epic]), [[21, 20], [22, 20]]);
   assert.deepEqual(epics, [{ number: 20, title: "#20", url: "", state: "open", features: [21, 22] }]);
+});
+
+test("people: assignees and human pull request authors, so a team can focus on its own work", () => {
+  const { threads, move } = threadsOf({
+    issues: [
+      issue(5, "approved", { assignees: ["ana"] }), issue(6, "in-progress", { assignees: ["Copilot", "bo"] }),
+      issue(3, "spec"), issue(8, "triage:grill", { assignees: ["cy"] }),
+    ],
+    specs: [{ ...issue(5, "approved"), branch: "factory/spec-5", tickets: [ticket(6)] }],
+    pulls: [
+      pull(9, "copilot/z", "factory/spec-5", [6], { author: "app/copilot-swe-agent" }),
+      pull(10, "factory/spec-5", "main", [], { author: "dee", gate: "pending" }),
+      pull(11, "copilot/q", "main", [3], { author: "app/copilot-swe-agent", gate: "failure" }),
+    ],
+  });
+  const t = byNumber(threads);
+  assert.deepEqual(t[5].people, ["ana", "bo", "dee"]);
+  assert.deepEqual(t[3].people, []);
+  // A decision belongs to its item's people; a bot's pull request falls back to its thread's.
+  assert.deepEqual(move.map((m) => [m.number, m.people]), [[3, []], [8, ["cy"]], [10, ["dee"]], [11, []]]);
 });

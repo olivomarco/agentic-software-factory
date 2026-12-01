@@ -9,7 +9,8 @@
 // issues). The idea box files new issues.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
@@ -22,6 +23,22 @@ import { startSession } from "./sessions.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const instances = new Map();
+// Read with the modules, not per open: after a `git pull` a running extension
+// would otherwise serve the new page against its old /api/state.
+const html = await readFile(join(here, "ui.html"), "utf8");
+
+// The focus (epic, person) each repo was last viewed with. Outside the page,
+// whose origin changes with the port on every open.
+const SCOPES = join(homedir(), ".copilot", "factory-cockpit-scope.json");
+const readScopes = () => readFile(SCOPES, "utf8").then(JSON.parse).catch(() => ({}));
+async function saveScope(repo, { epic, person }) {
+  const scope = { epic: Number.isInteger(epic) && epic > 0 ? epic : null, person: typeof person === "string" && /^[\w-]{1,39}$/.test(person) ? person : null };
+  const all = await readScopes();
+  all[repo] = scope;
+  await mkdir(dirname(SCOPES), { recursive: true });
+  await writeFile(SCOPES, JSON.stringify(all, null, 2));
+  return scope;
+}
 
 // Actions the agent may trigger. Gate actions (approving a spec, starting an
 // agent, approving a PR) stay with the human clicking in the canvas.
@@ -183,7 +200,6 @@ function readBody(req) {
 }
 
 async function startServer(entry) {
-  const html = await readFile(join(here, "ui.html"), "utf8");
   const prefix = `/${entry.secret}`;
   const server = createServer(async (req, res) => {
     const send = (code, body, type = "application/json") => {
@@ -197,7 +213,11 @@ async function startServer(entry) {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
       if (req.method === "GET" && path === "/api/state") {
         const data = await stateFor(entry);
-        return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab) });
+        return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab), viewer: entry.viewer, scope: (await readScopes())[entry.repo] || null });
+      }
+      if (req.method === "POST" && path === "/api/scope") {
+        if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
+        return send(200, await saveScope(entry.repo, JSON.parse(await readBody(req))));
       }
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -316,6 +336,7 @@ const session = await joinSession({
           if (!entry) {
             const repo = ctx.input?.repo || (await detectRepo(repoRoot).catch(() => detectRepo(process.cwd())));
             entry = { repo, secret: randomBytes(16).toString("hex"), clients: new Set(), cache: null };
+            entry.viewer = (await gh(["api", "user", "--jq", ".login"]).catch(() => "")).trim() || null;
             Object.assign(entry, await startServer(entry));
             instances.set(ctx.instanceId, entry);
           }

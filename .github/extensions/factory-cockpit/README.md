@@ -27,6 +27,7 @@ another repository: "open the factory cockpit for OWNER/REPO".
 | Approve for agent | On issues triage labelled `triage:agent`: shows the acceptance criteria and, once you confirm, swaps `needs-triage` and `triage:*` for `ready-for-agent` (gate). Disabled when the issue has no criteria the dispatcher would accept; Grill here leads instead |
 | Approve spec | Adds `spec:approved` after a confirmation (gate) |
 | Approve head | Adds `human-approved` to a high-risk PR (gate, cleared on the next push) |
+| Mark ready | `gh pr ready` on a draft the agent left: a `copilot/` branch with no agent session running (gate) |
 | Hold / Release hold | Adds or removes `hold` |
 | Re-run gate, Dispatch | Runs `risk-gate.yml` for the PR, or `dispatch.yml` |
 | Retry agent | On an `agent:failed` ticket: re-adds `ready-for-agent` for a new session and a fresh retry budget (gate) |
@@ -66,8 +67,10 @@ Epics are not threads: they group their features in In flight.
 
 - **Your move**: every decision waiting for a person, oldest first, each led by
   its verb (Approve for agent, Grill, Spec it, Approve spec, Approve head,
-  Recover, Re-run…) with its buttons inline. The count turns red when it is not
-  empty. A row for a ticket or a pull request names the thread it belongs to.
+  Mark ready, Recover, Re-run…) with its buttons inline. The count turns red
+  when it is not empty. A row for a ticket or a pull request names the thread it
+  belongs to. A draft pull request is the agent still working, so it is not your
+  move until no agent session runs on its branch.
 - **In flight**: one row per open thread with its step, ticket count, the pull
   request that ships it and its checks, and whose move it is (you, the factory,
   or the reporter). Epics are headings with their shipped count; the rest is
@@ -79,6 +82,12 @@ Click a title to open its **thread view**: the step track, your move on it (or
 what the factory is doing), the issue or spec, the tickets with their pull
 requests, checks and acceptance verdicts, and the pull request that ships it.
 `⌘`-click a title, or its arrow, to open it on GitHub instead.
+
+**Focus** narrows all three lenses to one epic, one person or both, with the two
+selects under the tabs (an epic chip sets the epic too). A person's work is what
+they are assigned or authored; **Mine** is yours plus what nobody owns yet. The
+focus is remembered per repository in `~/.copilot/factory-cockpit-scope.json`.
+The thread view and search ignore it.
 
 The search box jumps: type `#123` (an issue, ticket or pull request) and press
 `Enter` to open its thread, or type words to list the threads whose title or

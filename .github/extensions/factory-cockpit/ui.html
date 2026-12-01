@@ -69,6 +69,11 @@
   .search .clear { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--subtle); cursor: pointer; }
   .search .clear:hover { background: var(--hover); color: var(--fg); }
   .linkbtn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
+  .scope { display: flex; gap: 6px; }
+  .scope select { height: 30px; max-width: 220px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+  /* A narrowed view must not pass for the whole factory. */
+  .scope select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .scope select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .linkbtn:hover { text-decoration: underline; }
   .card.is-closed { background: color-mix(in srgb, var(--card) 70%, var(--canvas)); box-shadow: none; }
   .card.is-closed .title { color: var(--muted); font-weight: 500; }
@@ -147,7 +152,8 @@
   .tickets li:hover { background: var(--hover); }
   .tickets a { flex: 1; min-width: 0; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tickets a:hover { color: var(--accent); }
-  .tickets .closed a { color: var(--subtle); text-decoration: line-through; }
+  /* Finished reads as done through the check icon and muted text, not strikethrough (which reads as cancelled). */
+  .tickets .closed a { color: var(--muted); }
   .st { width: 16px; height: 16px; display: grid; place-items: center; }
   .tickets .sub { flex: none; color: var(--subtle); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 
@@ -194,8 +200,14 @@
   .steps li.past i { border-color: var(--subtle); background: var(--subtle); }
   .steps li.now i { border-color: var(--c); background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent); }
   .steps li.now { color: var(--fg); font-weight: 600; }
-  .next { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
-  .section.epic-head > summary h2 { text-transform: none; letter-spacing: 0; font-size: 13px; }
+  .next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+  .next .actions { margin: 0 0 0 auto; }
+  /* The thread's own decision: what to do, why, and the buttons, in one tinted box under the stepper. */
+  .decision { margin-bottom: 16px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--line-soft)); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 7%, var(--card)); }
+  .decision-head { display: flex; align-items: center; gap: 8px; color: var(--c); font-weight: 600; font-size: 13.5px; }
+  .decision p { margin: 4px 0 0; color: var(--muted); }
+  .decision .actions { margin-top: 10px; }
+  .decision .spacer, .next .spacer { display: none; }
   .tickets .pr-line { padding: 2px 6px 6px 30px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
   .tickets .pr-line a { flex: none; }
   .tickets .pr-line .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -224,7 +236,7 @@
 
   @media (max-width: 640px) { .fstat .wide { display: none; } }
   @media (max-width: 480px) { .fstat:not(.warn):not(.bad) { display: none; } }
-  @media (max-width: 520px) { .search kbd { display: none; } .tabs { flex: 1 1 100%; overflow-x: auto; } .section > summary .hint { display: none; } .steps li { font-size: 11px; } }
+  @media (max-width: 520px) { .search kbd { display: none; } .tabs { flex: 1 1 100%; overflow-x: auto; } .scope { flex: 1 1 100%; } .scope select { flex: 1 1 0; width: 0; min-width: 0; max-width: none; } .section > summary .hint { display: none; } .steps li { font-size: 11px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -253,6 +265,10 @@
       <button class="tab" data-lens="shipped" role="tab" title="Recently closed threads (3)">Shipped <span class="count" id="c-shipped">·</span></button>
       <button class="tab" data-lens="foundations" role="tab" id="t-foundations" title="Files every repo needs first (4)" hidden>Foundations <span class="count" id="c-foundations">·</span></button>
     </nav>
+    <div class="scope" role="group" aria-label="Focus">
+      <select id="f-epic" aria-label="Focus on one epic" title="Show only this epic's work, on every tab"></select>
+      <select id="f-person" aria-label="Focus on one person" title="Show only this person's work, on every tab"></select>
+    </div>
     <label class="search"><span id="search-icon"></span><input id="q" placeholder="Jump to #123 or search titles" autocomplete="off" spellcheck="false" aria-label="Jump to a thread" /><button id="q-clear" class="clear" type="button" title="Clear (Esc)" hidden></button><kbd>/</kbd></label>
   </div>
 </header>
@@ -279,6 +295,8 @@ let state = null;
 let lens = "move"; // move | flight | shipped | foundations
 let focus = null; // the thread on screen, by its root issue number
 let query = "";
+let scope = null; // { epic, person }: person is null (everyone), "mine" or a login
+const unscoped = () => !scope?.epic && !scope?.person;
 let landed = false;
 let pendingThread = null;
 const collapsed = new Set();
@@ -365,6 +383,7 @@ const CONFIRM = {
   "approve-agent": (n) => ["Hand to the cloud agent?", `#${n} is done when:\n• ${criteriaOf(n).join("\n• ")}`, "Approve for agent"],
   "approve-spec": (n) => ["Approve this spec?", `The factory splits #${n} into tickets and the cloud agent starts building them.`, "Approve spec"],
   "build-local": (n) => ["Build here?", `Spec #${n} leaves the cloud agent's queue and is built in this Copilot CLI session on local/spec-${n}.`, "Build here"],
+  "ready-pr": (n) => ["Mark ready for review?", `The agent stopped and left PR #${n} a draft. Ready, it goes through the risk gate like any other pull request.`, "Mark ready"],
   "human-approve": (n) => ["Approve this head?", `PR #${n} merges once its checks pass. A new push needs a new approval.`, "Approve"],
   "retry-agent": (n) => ["Retry the cloud agent?", `#${n} goes back to the agent with a new session and a fresh retry budget. If its earlier pull request is still open, close it once the new one replaces it.`, "Retry agent"],
   "close-report": (n) => ["Close this failure report?", `Close #${n} once its cause is fixed or the run was re-run.`, "Close report"],
@@ -540,7 +559,7 @@ const closedBadge = (x) => badge(closedLabel(x), isDone(x) ? "merged" : "neutral
 const closedAt = (x) => el("span", { class: "item", title: x.closedAt || "", textContent: `${x.state === "merged" ? "merged" : "closed"} ${ago(x.closedAt)}` });
 
 function ticketIcon(t) {
-  if (t.state === "closed") return "done";
+  if (t.state === "closed") return t.reason === "completed" || !t.reason ? "done" : "skip";
   if (t.labels.includes("agent:failed")) return "alert";
   if (t.labels.includes("status:in-progress")) return "bot";
   if (t.blockedBy) return "blocked";
@@ -670,6 +689,10 @@ const issueByNumber = (n) => state.issues.find((i) => i.number === n) || state.c
 const pullByNumber = (n) => state.pulls.find((p) => p.number === n) || state.closed?.pulls.find((p) => p.number === n);
 const threadByNumber = (n) => state.threads?.find((t) => t.number === n);
 const epicByNumber = (n) => state.epics?.find((e) => e.number === n);
+// Mine includes work nobody is assigned to, so no decision falls between people.
+const personOk = (people = []) => !scope?.person || (scope.person === "mine" ? !state.viewer || !people.length || people.includes(state.viewer) : people.includes(scope.person));
+const scopedThreads = () => (state.threads || []).filter((t) => (!scope?.epic || t.epic === scope.epic) && personOk(t.people));
+const scopedMove = () => (state.move || []).filter((m) => (!scope?.epic || threadByNumber(m.thread)?.epic === scope.epic) && personOk(m.people));
 const numbersOf = (t) => [t.number, ...t.pulls.map((p) => p.number), ...t.tickets.flatMap((x) => [x.number, ...x.pulls.map((p) => p.number)])];
 const intoSpec = (p) => /^(?:factory|local)\/spec-/.test(p.base);
 // The thread an issue or pull request number belongs to.
@@ -684,7 +707,8 @@ function actionsFor(i) {
 function pullActions(p) {
   if (p.state !== "open") return [];
   return [
-    ...(p.gate === "pending" ? [["human-approve", "Approve head", "success"]] : []),
+    ...(p.gate === "pending" && !p.draft ? [["human-approve", "Approve head", "success"]] : []),
+    ...(p.draft && p.agentActive === false ? [["ready-pr", "Mark ready", "success"]] : []),
     p.labels.includes("hold") ? ["unhold", "Release hold"] : ["hold", "Hold", p.gate === "pending" ? "more" : undefined],
     ["gate-pr", "Re-run gate", "more"],
   ];
@@ -692,6 +716,7 @@ function pullActions(p) {
 
 // What the person does next, as a verb.
 function verbOf(m, item) {
+  if (m.kind === "draft") return ["Mark ready", "var(--accent)"];
   if (m.kind === "gate") return item.gate === "pending" ? ["Approve head", "var(--ok)"] : ["Unblock merge", "var(--bad)"];
   if (m.kind === "attention") return item.labels.includes("agent:failed") ? ["Recover", "var(--bad)"] : ["Fix failure", "var(--bad)"];
   if (item.labels.includes("architecture")) return ["Review", "var(--accent)"];
@@ -706,6 +731,15 @@ function verbOf(m, item) {
 }
 const verb = ([text, c]) => el("span", { class: "verb", style: `--c:${c}`, textContent: text });
 
+// Why the decision is the person's, in one line, for the thread's decision panel.
+function whyOf(m, item) {
+  if (m.kind === "attention") return item.labels.includes("agent:failed")
+    ? "The cloud agent gave up on this ticket. Retry it with a fresh budget, or grill it if the brief was unclear."
+    : "A factory workflow failed on this issue. Re-triage it once the cause is fixed.";
+  if (item.labels.includes("architecture")) return "The architecture scout posted candidates. Review them here and file the deepenings worth doing.";
+  return stageOf(m.kind)?.hint || "The factory waits for you.";
+}
+
 function threadChip(t) {
   const b = el("button", { type: "button", class: "chip", title: `Part of #${t.number}: ${t.title}. Open the thread` }, el("span", { textContent: `in #${t.number} ${t.title}` }));
   b.onclick = (e) => { e.stopPropagation(); openThread(t.number); };
@@ -713,7 +747,7 @@ function threadChip(t) {
 }
 function epicChip(n) {
   const e = epicByNumber(n);
-  const b = el("button", { type: "button", class: "chip epic", title: `In epic #${n}${e ? `: ${e.title}` : ""}. Show the epic in In flight` }, el("span", { textContent: e ? e.title : `#${n}` }));
+  const b = el("button", { type: "button", class: "chip epic", title: `In epic #${n}${e ? `: ${e.title}` : ""}. Focus on this epic` }, el("span", { textContent: e ? e.title : `#${n}` }));
   b.onclick = (ev) => { ev.stopPropagation(); showEpic(n); };
   return b;
 }
@@ -738,22 +772,28 @@ function moveRow(m, inThread = false) {
     const r = state.failedRuns.find((x) => x.id === m.number);
     return r && runCard(r);
   }
-  const item = m.kind === "gate" ? pullByNumber(m.number) : issueByNumber(m.number);
+  const isPull = m.kind === "gate" || m.kind === "draft";
+  const item = isPull ? pullByNumber(m.number) : issueByNumber(m.number);
   if (!item) return null;
   const t = m.thread != null ? threadByNumber(m.thread) : null;
   const [, color] = verbOf(m, item);
   const meta = [];
   if (t && t.number !== item.number && !inThread) meta.push(threadChip(t));
   if (t?.epic && !inThread) meta.push(epicChip(t.epic));
-  if (m.kind === "gate") meta.push(riskBadge(item), ...prMeta(item, true));
+  if (isPull) meta.push(riskBadge(item), ...prMeta(item, true));
   else meta.push(...issueMeta(item, true));
   const extra = [];
+  if (m.kind === "draft") extra.push(el("div", { class: "gate-note", textContent: "Draft, but no agent session is running on its branch: the agent finished without marking it ready." }));
   if (m.kind === "gate") {
     const v = verdictRow(item);
     if (v) extra.push(v);
     if (item.gateText) extra.push(el("div", { class: "gate-note", textContent: item.gateText }));
   }
-  return card(item, { color, right: verb(verbOf(m, item)), meta, extra, open: t ? t.number : null, actions: m.kind === "gate" ? pullActions(item) : actionsFor(item) });
+  const actions = isPull ? pullActions(item) : actionsFor(item);
+  // The verb is a label for scanning; when a button already says it, the label only repeats it.
+  const [text] = verbOf(m, item);
+  const said = actions.some(([, label, kind]) => label.toLowerCase().includes(text.toLowerCase()) && kind !== "more" && kind !== "danger");
+  return card(item, { color, right: said ? null : verb(verbOf(m, item)), meta, extra, open: t && !inThread ? t.number : null, actions });
 }
 
 function threadRow(t) {
@@ -768,7 +808,7 @@ function threadRow(t) {
 }
 
 function renderMove(main) {
-  const rows = (state.move || []).map((m) => moveRow(m)).filter(Boolean);
+  const rows = scopedMove().map((m) => moveRow(m)).filter(Boolean);
   if (!rows.length) return main.append(hero("☕", "Nothing waits for you", "The factory is working. Decisions, gates and failures land here, oldest first."));
   main.append(el("p", { class: "lede", textContent: `${rows.length} ${rows.length === 1 ? "decision" : "decisions"}, oldest first. Click a title to see its whole thread.` }), el("div", { class: "stack" }, ...rows));
 }
@@ -777,20 +817,20 @@ function renderMove(main) {
 const flightOrder = (a, b) => (b.owner === "you") - (a.owner === "you") || stepAt(b.step) - stepAt(a.step) || (b.updated || "").localeCompare(a.updated || "");
 
 function renderFlight(main) {
-  const open = (state.threads || []).filter((t) => t.step !== "done").sort(flightOrder);
+  const open = scopedThreads().filter((t) => t.step !== "done").sort(flightOrder);
   if (!open.length) return main.append(hero("🌱", "Nothing in flight", "Start something new above: it becomes a thread once it is filed."));
   for (const e of state.epics || []) {
     const mine = open.filter((t) => t.epic === e.number);
     if (!mine.length) continue;
     const shipped = (state.threads || []).filter((t) => t.epic === e.number && t.step === "done").length;
-    main.append(section(`epic-${e.number}`, e.title, `epic #${e.number} · ${shipped}/${e.features.length} shipped`, "var(--purple)", mine.length, el("div", { class: "stack" }, ...mine.map(threadRow)), "epic-head"));
+    main.append(section(`epic-${e.number}`, `Epic #${e.number}`, `${e.title} · ${shipped}/${e.features.length} shipped`, "var(--purple)", mine.length, el("div", { class: "stack" }, ...mine.map(threadRow))));
   }
   const loose = open.filter((t) => !t.epic || !epicByNumber(t.epic));
   if (loose.length) main.append(section("loose", "Tasks and features", "Closest to done first", "var(--accent)", loose.length, el("div", { class: "stack" }, ...loose.map(threadRow))));
 }
 
 function renderShipped(main) {
-  const done = (state.threads || []).filter((t) => t.step === "done").sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""));
+  const done = scopedThreads().filter((t) => t.step === "done").sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""));
   if (!done.length) return main.append(hero("📦", "Nothing shipped yet", "Merged work shows up here."));
   for (const [key, title, hint, color, keep] of [["shipped", "Shipped", "Most recent first", "var(--purple)", isDone], ["dropped", "Dropped", "Not planned or duplicate", "var(--gray)", (x) => !isDone(x)]]) {
     const list = done.filter(keep);
@@ -821,7 +861,7 @@ function nextNote(t) {
   return stageOf(t.stage)?.hint || "The factory is on it.";
 }
 
-function ticketList(t) {
+function ticketList(t, acting = new Set()) {
   const ul = el("ul", { class: "tickets" });
   for (const x of t.tickets) {
     const open = x.state === "open";
@@ -829,15 +869,15 @@ function ticketList(t) {
       icon(ticketIcon(x)),
       el("a", { href: x.url, target: "_blank", rel: "noopener", title: x.title }, el("span", { class: "num", textContent: `#${x.number} ` }), x.title),
       open && x.labels.includes("agent:failed") ? badge("agent failed", "bad") : open && x.blockedBy ? badge("blocked", "bad") : open ? el("span", { class: "sub", textContent: stageOf(x.stage)?.title || x.stage }) : null));
-    for (const p of x.pulls) ul.append(prLine(p));
+    for (const p of x.pulls) if (!acting.has(p.number)) ul.append(prLine(p));
   }
-  // Syncs from the default branch and pull requests not linked to a ticket yet.
-  const other = t.pulls.filter(intoSpec).sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
+  // Syncs from the default branch and pull requests not linked to a ticket yet; those waiting on you are under Your move.
+  const other = t.pulls.filter((p) => intoSpec(p) && !acting.has(p.number)).sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
   if (other.length) ul.append(el("li", { class: "pr-head", textContent: "Other pull requests into the spec branch" }), ...other.map(prLine));
   return ul;
 }
 function prLine(p) {
-  return el("li", { class: "pr-line" },
+  return el("li", { class: `pr-line${p.state === "open" ? "" : " closed"}` },
     icon(p.state === "merged" ? "done" : p.state === "open" ? "open" : "skip"),
     el("a", { href: p.url, target: "_blank", rel: "noopener", title: p.title, textContent: `PR #${p.number}${p.draft && p.state === "open" ? " (draft)" : ""}` }),
     el("span", { class: "sub", textContent: p.title }),
@@ -858,24 +898,32 @@ function pullCard(p, actions) {
 function renderThread(main, t) {
   const back = el("button", { class: "btn ghost", title: "Back (Esc)" }, el("span", { html: ICON.back, style: "display:inline-flex" }), "Back");
   back.onclick = closeThread;
+  // The heading is the thread's own issue: its meta and buttons sit under it, so it is never repeated as a card.
+  const mine = (state.move || []).filter((m) => m.thread === t.number);
+  const rootMove = mine.find((m) => m.number === t.number && !["gate", "draft", "run"].includes(m.kind));
+  const others = mine.filter((m) => m !== rootMove);
+  const acting = new Set(mine.map((m) => m.number));
+  const i = issueByNumber(t.number) || t;
+  const local = t.labels.includes("lane:local");
+  const buildHere = t.state === "open" && t.stage === "approved" && !local && t.tickets.some((x) => x.state === "open") ? [["build-local", "Build here", "primary"]] : [];
+  const meta = i.labels ? issueMeta(i, Boolean(rootMove)) : [];
+  if (t.branch) meta.unshift(metaItem("branch", el("span", { class: "mono", textContent: t.branch })));
+  const bar = actionBar(t.number, [...actionsFor(i), ...buildHere]);
   main.append(el("div", { class: "thread-head" },
     el("div", { class: "crumbs" }, back, badge(t.kind), t.epic ? epicChip(t.epic) : null, t.state === "open" ? owner(t) : closedBadge(t)),
     el("h2", {}, el("a", { href: t.url, target: "_blank", rel: "noopener", title: "Open on GitHub" }, el("span", { class: "num", textContent: `#${t.number} ` }), t.title)),
+    meta.length ? el("div", { class: "meta" }, ...meta) : null,
     stepper(t.step)));
 
-  const mine = (state.move || []).filter((m) => m.thread === t.number);
-  const acting = new Set(mine.map((m) => m.number));
-  if (mine.length) main.append(section("t-move", "Your move", "", "var(--bad)", mine.length, el("div", { class: "stack" }, ...mine.map((m) => moveRow(m, true)).filter(Boolean))));
-  else main.append(el("div", { class: "next" }, icon(t.step === "done" ? "done" : "bot"), nextNote(t)));
-
-  const i = issueByNumber(t.number) || t;
-  const st = stageOf(t.stage);
-  const local = t.labels.includes("lane:local");
-  const buildHere = t.state === "open" && t.stage === "approved" && !local && t.tickets.some((x) => x.state === "open") ? [["build-local", "Build here", "primary"]] : [];
-  const meta = i.labels ? issueMeta(i) : [];
-  if (t.branch) meta.unshift(metaItem("branch", el("span", { class: "mono", textContent: t.branch })));
-  main.append(section("t-issue", t.kind === "feature" ? "Spec" : "Issue", st && t.state === "open" ? st.title : "", st?.c || "var(--gray)", "", card(i, { color: st?.c, meta, actions: acting.has(t.number) ? [] : [...actionsFor(i), ...buildHere] })));
-  if (t.tickets.length || t.pulls.some(intoSpec)) main.append(section("t-build", "Build", `${t.tickets.filter((x) => x.state !== "open").length}/${t.tickets.length} tickets done`, "var(--warn)", t.tickets.length, ticketList(t)));
+  if (rootMove) {
+    const [what, c] = verbOf(rootMove, i);
+    main.append(el("div", { class: "decision", style: `--c:${c}` },
+      el("div", { class: "decision-head" }, i.labels?.includes("architecture") ? "Review the architecture candidates" : what),
+      el("p", { textContent: whyOf(rootMove, i) }),
+      bar));
+  } else main.append(el("div", { class: "next" }, icon(t.step === "done" ? "done" : "bot"), el("span", { textContent: nextNote(t) }), bar));
+  if (others.length) main.append(section("t-move", rootMove ? "Also your move" : "Your move", "", "var(--bad)", others.length, el("div", { class: "stack" }, ...others.map((m) => moveRow(m, true)).filter(Boolean))));
+  if (t.tickets.length || t.pulls.some(intoSpec)) main.append(section("t-build", "Build", `${t.tickets.filter((x) => x.state !== "open").length}/${t.tickets.length} tickets done`, "var(--warn)", t.tickets.length, ticketList(t, acting)));
   const rest = t.pulls.filter((p) => !acting.has(p.number) && !intoSpec(p));
   if (rest.length) {
     const ship = rest.sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1));
@@ -899,15 +947,18 @@ function render() {
   if (t) return renderThread(main, t);
   if (query.trim()) return renderSearch(main);
   ({ move: renderMove, flight: renderFlight, shipped: renderShipped, foundations: renderFoundations })[lens](main);
+  // An empty focused view must say so, or it reads as an idle factory.
+  const empty = lens !== "foundations" && !unscoped() && main.querySelector(".hero-empty");
+  if (empty) empty.append(el("p", {}, "Only the focused work is shown. ", Object.assign(el("button", { class: "linkbtn", textContent: "Show everything" }), { onclick: () => setScope({}) })));
 }
 
 function renderHeader() {
   $("#repo").textContent = state.repo || "…";
   if (state.repo) $("#repo").href = `https://github.com/${state.repo}`;
   if (state.projectUrl) { $("#project").href = state.projectUrl; $("#project").hidden = false; }
-  const threads = state.threads || [];
+  const threads = scopedThreads();
   const count = (id, n, alert, title = "") => { const c = $(id); c.textContent = n; c.classList.toggle("alert", alert); c.title = title; };
-  const moves = (state.move || []).length;
+  const moves = scopedMove().length;
   count("#c-move", moves, moves > 0, moves ? `${moves} waiting for you` : "");
   count("#c-flight", threads.filter((t) => t.step !== "done").length, false);
   const shipped = threads.filter((t) => t.step === "done").length;
@@ -915,8 +966,35 @@ function renderHeader() {
   const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
   count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} required to set up` : "");
   $("#t-foundations").hidden = !gone && lens !== "foundations";
+  renderScope();
   renderFactory();
   tick();
+}
+
+// The options change only when epics or people do: rebuilding them on every
+// refresh would close a select the person has open.
+function fill(select, options, value) {
+  const key = JSON.stringify(options);
+  if (select.dataset.key !== key) {
+    select.replaceChildren(...options.map(([v, text]) => el("option", { value: v, textContent: text })));
+    select.dataset.key = key;
+  }
+  select.value = value ?? "";
+  select.classList.toggle("on", Boolean(value));
+}
+function renderScope() {
+  const epics = [...(state.epics || [])].sort((a, b) => (a.state === "open" ? 0 : 1) - (b.state === "open" ? 0 : 1) || b.number - a.number);
+  fill($("#f-epic"), [["", "All epics"], ...epics.map((e) => [String(e.number), `Epic #${e.number} ${e.title}${e.state === "open" ? "" : " (closed)"}`])], scope?.epic ? String(scope.epic) : "");
+  $("#f-epic").hidden = !epics.length;
+  const others = [...new Set([...(state.threads || []).flatMap((t) => t.people || []), scope?.person].filter((p) => p && p !== "mine" && p !== state.viewer))].sort();
+  fill($("#f-person"), [["", "Everyone"], ["mine", state.viewer ? `Mine (@${state.viewer})` : "Mine"], ...others.map((p) => [p, `@${p}`])], scope?.person);
+}
+function setScope(next) {
+  scope = { epic: next.epic || null, person: next.person || null };
+  focus = null;
+  fetch(`${base}/api/scope`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(scope) }).catch(() => {});
+  render();
+  window.scrollTo({ top: 0 });
 }
 
 async function load() {
@@ -925,6 +1003,7 @@ async function load() {
   try { state = await (await fetch(`${base}/api/state`)).json(); } catch (e) { state = { error: String(e) }; }
   r.classList.remove("spin");
   if (!landed && state.landing) { landed = true; lens = state.landing; }
+  if (!scope && !state.error) scope = { epic: epicByNumber(state.scope?.epic) ? state.scope.epic : null, person: state.scope?.person || null };
   render();
 }
 
@@ -946,12 +1025,8 @@ function closeThread() {
   render();
 }
 function showEpic(n) {
-  lens = "flight";
-  focus = null;
   setQuery("");
-  const s = document.getElementById(`s-epic-${n}`);
-  if (s) { s.open = true; s.scrollIntoView({ block: "start" }); }
-  else toast(`Nothing of epic #${n} is in flight`);
+  setScope({ ...scope, epic: n });
 }
 function setQuery(v) {
   query = v;
@@ -968,6 +1043,8 @@ $("#search-icon").innerHTML = ICON.search;
 $("#search-icon").style.display = "inline-flex";
 $("#q-clear").innerHTML = ICON.close;
 document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setLens(b.dataset.lens)));
+$("#f-epic").onchange = (e) => setScope({ ...scope, epic: Number(e.target.value) || null });
+$("#f-person").onchange = (e) => setScope({ ...scope, person: e.target.value || null });
 $("#fstat").onclick = () => setLens("foundations");
 $("#refresh").onclick = load;
 $("#dispatch").onclick = (e) => act("dispatch", 0, e.currentTarget);

@@ -14,6 +14,9 @@ const YOURS = ["attention", "triage:agent", "triage:grill", "triage:spec", "tria
 
 export const isEpic = (i) => i.stage === "epic" || i.labels.includes("epic");
 
+// The coding agent assigns itself and authors its pull requests: it is no one to focus on.
+const humans = (logins) => [...new Set(logins.filter((l) => l && !/^(app\/)?copilot|\[bot\]$/i.test(l)))];
+
 export function threadsOf(state) {
   const closed = state.closed || {};
   const issues = [...(state.issues || []), ...(closed.issues || [])];
@@ -52,6 +55,7 @@ export function threadsOf(state) {
       epic: epicOf.get(i.number) ?? null,
       branch: spec ? (i.labels.includes("lane:local") ? `local/spec-${i.number}` : spec.branch) : null,
       step: stepOf(i, tickets, own),
+      people: humans([i, ...tickets.map((t) => issueOf.get(t.number))].flatMap((x) => x?.assignees || []).concat(all.map((p) => p.author))),
       tickets,
       pulls: own,
     };
@@ -59,10 +63,21 @@ export function threadsOf(state) {
 
   const move = [
     ...(state.issues || []).filter((i) => YOURS.includes(i.stage)).map((i) => ({ kind: i.stage, number: i.number, thread: rootOf(i.number), at: i.updated })),
-    ...(state.pulls || []).filter((p) => p.state === "open" && (p.gate === "pending" || p.gate === "failure"))
+    // A draft is the coding agent still working: its gate is not a decision yet.
+    ...(state.pulls || []).filter((p) => p.state === "open" && !p.draft && (p.gate === "pending" || p.gate === "failure"))
       .map((p) => ({ kind: "gate", number: p.number, thread: threadOfPull(p, rootOf), at: p.updated })),
+    // Unless the agent has stopped: a session that cannot edit the pull request leaves it a draft for good.
+    ...(state.pulls || []).filter((p) => p.state === "open" && p.draft && p.agentActive === false)
+      .map((p) => ({ kind: "draft", number: p.number, thread: threadOfPull(p, rootOf), at: p.updated })),
     ...(state.failedRuns || []).map((r) => ({ kind: "run", number: r.id, thread: null, at: r.at })),
   ].sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+
+  // A decision is its item's people's; failing that, its thread's; failing that, anyone's (people: []).
+  const threadPeople = new Map(threads.map((t) => [t.number, t.people]));
+  for (const m of move) {
+    const own = m.kind === "gate" || m.kind === "draft" ? [pulls.find((p) => p.number === m.number)?.author] : m.kind === "run" ? [] : issueOf.get(m.number)?.assignees || [];
+    m.people = humans(own).length ? humans(own) : threadPeople.get(m.thread) || [];
+  }
 
   const yours = new Set(move.map((m) => m.thread));
   for (const t of threads) t.owner = t.step === "done" ? null : yours.has(t.number) ? "you" : t.stage === "needs-info" ? "reporter" : "factory";

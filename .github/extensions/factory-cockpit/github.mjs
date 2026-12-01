@@ -93,11 +93,11 @@ const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 
 const dayAgo = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 19);
 
-// Cloud agent sessions started in the last 24 hours, counted as the dispatcher
-// does (sessions.cjs). Agent runs are "dynamic" events, so this skips the rest.
+// Cloud agent sessions started in the last 24 hours, as the dispatcher counts
+// them (sessions.cjs). Agent runs are "dynamic" events, so this skips the rest.
 async function agentSessions(repo) {
   const pages = await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/actions/runs?per_page=100&event=dynamic&created=>=${dayAgo()}`]);
-  return pages.flatMap((p) => p.workflow_runs || []).filter((r) => r.path?.startsWith(AGENT_RUN_PATH)).length;
+  return pages.flatMap((p) => p.workflow_runs || []).filter((r) => r.path?.startsWith(AGENT_RUN_PATH));
 }
 
 // Failed workflow runs of the last day that nothing has fixed since: only the
@@ -164,6 +164,7 @@ async function withTickets(repo, spec) {
       title: t.title,
       url: t.html_url,
       state: t.state,
+      reason: t.state_reason || null,
       labels: names(t.labels),
       blockedBy: t.issue_dependencies_summary?.blocked_by ?? 0,
     })),
@@ -302,12 +303,15 @@ export async function loadState(repo) {
   const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName, p.baseRefName)
     ? { ...p, comments: await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues/${p.number}/comments?per_page=100`]).then((x) => x.flat()).catch(() => []) }
     : p)));
+  // An agent's pull request: is a session still running on its branch? Unknown stays undefined.
+  const running = sessions && new Set(sessions.filter((r) => r.status !== "completed").map((r) => r.head_branch));
+  for (const p of pulls) if (running && p.head.startsWith("copilot/")) p.agentActive = running.has(p.head);
 
   return {
     repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
     failedRuns: runs,
     foundations: foundations || undefined,
-    factory: factoryOf(vars, openIssues, sessions),
+    factory: factoryOf(vars, openIssues, sessions?.length ?? null),
   };
 }
 
@@ -328,6 +332,7 @@ export const ACTIONS = {
   },
   wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "wontfix"]),
   "human-approve": (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "human-approved"]),
+  "ready-pr": (repo, n) => gh(["pr", "ready", String(n), "--repo", repo]),
   hold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "hold"]),
   unhold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--remove-label", "hold"]),
   // Failure recovery. retry-agent restarts the agent with a fresh retry budget.
