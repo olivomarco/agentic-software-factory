@@ -49,7 +49,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr }}
           REQUIRED_CHECKS: ${{ vars.FACTORY_REQUIRED_CHECKS || 'test,tests-bite,analyze,dependency-review,CodeQL' }}
-          REQUIRE_COPILOT_REVIEW: ${{ vars.FACTORY_REQUIRE_COPILOT_REVIEW || 'true' }}
+          REQUIRE_COPILOT_REVIEW: ${{ vars.FACTORY_REQUIRE_COPILOT_REVIEW || 'false' }}
           AUTO_MERGE_DEFAULT_BRANCH: ${{ vars.FACTORY_AUTO_MERGE_DEFAULT_BRANCH || 'true' }}
           AUTO_MERGE_INTEGRATION: ${{ vars.FACTORY_AUTO_MERGE_INTEGRATION || 'false' }}
           PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}

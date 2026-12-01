@@ -416,6 +416,14 @@ function copilotApproves(reviews, headSha) {
   return /^#+\s*\S*\s*Approval recommended/im.test(own.at(-1)?.body || "");
 }
 
+// The repository's top-level folders a ticket's brief names (`frontend/app.js`,
+// `backend/`). Tickets that share one edit the same files, so the dispatcher
+// runs them one at a time instead of letting their pull requests conflict.
+function ticketAreas(text, roots) {
+  const named = [...(text || "").matchAll(/(?<![\w.-])([\w.-]+)\//g)].map((m) => m[1]);
+  return [...new Set(named.filter((n) => roots.includes(n)))];
+}
+
 // Hidden marker the dispatcher puts in its fix-request comments.
 const FIX_REQUEST_RE = /<!-- factory:fix-request sha=([0-9a-f]{40}) round=(\d+) -->/;
 function parseFixRequest(body) {
@@ -924,6 +932,7 @@ module.exports = {
   isCopilotReviewerLogin,
   blockingThreads,
   copilotApproves,
+  ticketAreas,
   isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
