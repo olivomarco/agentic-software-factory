@@ -63,6 +63,8 @@ const {
   integrationSpec,
   copilotBusy,
   copilotApproves,
+  ticketAreas,
+  acceptancePasses,
   isCopilotReviewerLogin,
   isCopilotUnfinished,
   fixLoopAction,
@@ -102,6 +104,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const { owner, repo } = context.repo;
   const fullName = `${owner}/${repo}`;
   const maxActive = Number(process.env.MAX_ACTIVE || 10);
+  const requireCopilotReview = process.env.REQUIRE_COPILOT_REVIEW === "true";
   const maxFixRounds = Number(process.env.MAX_FIX_ROUNDS || 2);
   const customAgent = process.env.CUSTOM_AGENT || "factory-implementer";
   const maxAgentRetries = Number(process.env.MAX_AGENT_RETRIES ?? 2);
@@ -155,15 +158,21 @@ module.exports = async ({ github, bot = github, context, core }) => {
     if (!writers.has(login)) writers.set(login, await canWrite(login));
     return writers.get(login);
   };
-  async function hasCriteria(issue) {
+  // A ticket's acceptance criteria, and its text: the body and the trusted briefs.
+  async function ticketBrief(issue) {
     const raw = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
     const comments = [];
     for (const c of raw.filter((c) => /acceptance criteria/i.test(c.body || ""))) {
       const login = c.user?.login || "";
       comments.push({ body: c.body, ok: login === "github-actions[bot]" || (c.user?.type !== "Bot" && (await isWriter(login))) });
     }
-    return ticketCriteria({ body: issue.body, comments, trusted: (c) => c.ok }).length > 0;
+    const trusted = comments.filter((c) => c.ok);
+    return {
+      criteria: ticketCriteria({ body: issue.body, comments, trusted: (c) => c.ok }),
+      text: [issue.body || "", ...trusted.map((c) => c.body)].join("\n"),
+    };
   }
+  const hasCriteria = async (issue) => (await ticketBrief(issue)).criteria.length > 0;
 
   // Who added the label last? A maintainer, or this repo's own workflows (plan).
   async function labelledByTrustedActor(issue_number, label) {
@@ -486,6 +495,18 @@ module.exports = async ({ github, bot = github, context, core }) => {
     }
     core.info(`Foundations missing (${missing.join(", ")}): no tickets assigned`);
   }
+  // One ticket at a time per top-level folder: the in-progress tickets' folders are taken.
+  const roots = ready.length
+    ? (await attempt("repository folders", async () => [].concat((await github.rest.repos.getContent({ owner, repo, path: "" })).data).filter((e) => e.type === "dir").map((e) => e.name))) || []
+    : [];
+  const taken = new Map();
+  if (roots.length) {
+    for (const i of open.filter((i) => has(i, "status:in-progress"))) {
+      await attempt(`#${i.number} folders`, async () => {
+        for (const a of ticketAreas((await ticketBrief(i)).text, roots)) taken.set(a, i.number);
+      });
+    }
+  }
   for (const listed of missing?.length ? [] : ready) {
     const n = listed.number;
     if (active >= maxActive) {
@@ -535,13 +556,20 @@ module.exports = async ({ github, bot = github, context, core }) => {
         await removeLabel(n, "ready-for-agent");
         return "skipped";
       }
-      if (!(await hasCriteria(issue))) {
+      const { criteria, text } = await ticketBrief(issue);
+      if (!criteria.length) {
         await comment(
           n,
           "This ticket has no `## Acceptance criteria` list, in its description or in a brief from triage or a maintainer, so the factory cannot judge when it is done. Add the user-observable criteria as list items under that heading, then label it `ready-for-agent` again.",
         );
         await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["needs-info"] });
         await removeLabel(n, "ready-for-agent");
+        return "skipped";
+      }
+      const areas = ticketAreas(text, roots);
+      const clash = areas.find((a) => taken.has(a));
+      if (clash) {
+        core.info(`#${n} waits: #${taken.get(clash)} is changing ${clash}/, and both pull requests would conflict`);
         return "skipped";
       }
       const base = baseFor(parent);
@@ -560,6 +588,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
         );
       }
       await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ["status:in-progress"] });
+      for (const a of areas) taken.set(a, n);
       await removeLabel(n, "ready-for-agent");
       if (session) await github.rest.issues.addLabels({ owner, repo, issue_number: parent.number, labels: ["lane:session"] });
       await comment(n, `🚀 Assigned to the Copilot cloud agent (custom agent \`${customAgent}\`, base branch \`${base}\`${session ? `, building ${session.map((t) => `#${t}`).join(", ")} in one session` : ""}). [Dispatch run](${runUrl})`);
@@ -820,20 +849,27 @@ module.exports = async ({ github, bot = github, context, core }) => {
     // 5. Review fix loop on the cloud agent's and integration PRs. A ticket PR
     // into a spec branch gets one round, for failing checks and CodeQL only.
     const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: pr.number, per_page: 100 });
-    const analyzed = deferred && (await latestCheck(pr.head.sha, "analyze"));
-    const reviewedHead = deferred ? !!analyzed : reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === pr.head.sha);
+    const analyzed = await latestCheck(pr.head.sha, "analyze");
+    // Copilot code review is advisory unless REQUIRE_COPILOT_REVIEW: CodeQL and
+    // the acceptance review are the reviews a head waits for.
+    const copilotBlocks = !deferred && requireCopilotReview;
+    const reviewedHead = copilotBlocks ? reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === pr.head.sha) : !!analyzed;
     const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{body author{login}}} last:comments(last:1){nodes{author{login}}}}}}}}`;
     const unresolved = (await github.graphql(q, { owner, repo, number: pr.number })).repository.pullRequest.reviewThreads.nodes.filter((t) => !t.isResolved && !t.isOutdated);
     // The agent's reply is the last word on a thread it declined.
     const answered = (t) => isCopilot(t.last?.nodes?.[0]?.author) && !isCopilotReviewerLogin(t.last.nodes[0].author.login);
     const first = (list) => list.map((t) => t.comments.nodes[0] || {});
-    // Copilot's review of this head recommends approval: its own threads are settled.
-    const approved = !deferred && copilotApproves(reviews, pr.head.sha);
-    const isFinding = (c) => (!approved && isCopilotReviewerLogin(c.author?.login)) || isAcceptanceThread({ author: c.author?.login, body: c.body });
+    // Copilot's threads block only when its review is required and its review of
+    // this head does not recommend approval. A passing acceptance review settles its own.
+    const copilotFinding = (c) => copilotBlocks && !copilotApproves(reviews, pr.head.sha) && isCopilotReviewerLogin(c.author?.login);
+    const accepted = acceptancePasses(verdict?.conclusion);
+    const acceptanceFinding = (c) => !accepted && isAcceptanceThread({ author: c.author?.login, body: c.body });
     const threads = first(unresolved.filter((t) => !answered(t)));
-    const declined = first(unresolved.filter(answered)).filter(isFinding).length;
-    const copilotThreads = approved ? 0 : threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
-    const acceptanceThreads = threads.filter((c) => isAcceptanceThread({ author: c.author?.login, body: c.body })).length;
+    const declined = first(unresolved.filter(answered)).filter((c) => copilotFinding(c) || acceptanceFinding(c)).length;
+    const copilotThreads = threads.filter(copilotFinding).length;
+    // Advisory Copilot comments ride along in a round that runs anyway.
+    const copilotAdvice = copilotBlocks ? 0 : threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
+    const acceptanceThreads = threads.filter(acceptanceFinding).length;
     // A failed verdict blocks even when the review anchored no thread.
     const acceptance = Math.max(acceptanceThreads, verdict?.conclusion === "failure" ? 1 : 0);
     const acceptanceLink = verdict ? `[acceptance review](${verdict.html_url})` : "acceptance review";
@@ -850,6 +886,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       const asks = [
         ...failing,
         copilotThreads && `- ${copilotThreads} unresolved Copilot code review comment(s);`,
+        copilotAdvice && `- optional: ${copilotAdvice} Copilot code review comment(s); fix them if they hold, otherwise leave them;`,
         acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
         ...alerts.map((a) => `- CodeQL \`${a.rule?.id}\` (${a.rule?.security_severity_level || a.rule?.severity}) at \`${a.most_recent_instance?.location?.path}:${a.most_recent_instance?.location?.start_line}\`: ${a.most_recent_instance?.message?.text || a.rule?.description} ([alert](${a.html_url}))`),
       ].filter(Boolean);
