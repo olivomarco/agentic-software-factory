@@ -1,0 +1,31 @@
+{
+ "keys": {
+  "gate:size:lines": {
+   "hits": [
+    {
+     "pr": 215,
+     "at": "2026-12-01T16:16:17Z",
+     "clean": false
+    }
+   ]
+  },
+  "gate:path:ARCHITECTURE.md": {
+   "hits": [
+    {
+     "pr": 215,
+     "at": "2026-12-01T16:16:17Z",
+     "clean": false
+    }
+   ]
+  },
+  "gate:path:docs/adr/": {
+   "hits": [
+    {
+     "pr": 215,
+     "at": "2026-12-01T16:16:17Z",
+     "clean": false
+    }
+   ]
+  }
+ }
+}
