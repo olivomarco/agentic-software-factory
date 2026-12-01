@@ -91,8 +91,9 @@ what the factory is doing), the issue or spec, the tickets with their pull
 requests, checks and acceptance verdicts, and the pull request that ships it.
 `⌘`-click a title, or its arrow, to open it on GitHub instead.
 
-**Focus** narrows all three lenses to one epic, one person or both, with the two
-selects under the tabs (an epic chip sets the epic too). A person's work is what
+**Focus** narrows all three lenses to one epic, one person or both. Click an
+epic chip on any card to focus on that epic; a pill under the tabs shows it, and
+its ✕ clears it. The person select sits next to it. A person's work is what
 they are assigned or authored; **Mine** is yours plus what nobody owns yet. The
 focus is remembered per repository in `~/.copilot/factory-cockpit-scope.json`.
 The thread view and search ignore it.
