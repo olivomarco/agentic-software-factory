@@ -65,6 +65,7 @@ const {
   copilotApproves,
   ticketAreas,
   acceptancePasses,
+  samePullDiff,
   isCopilotReviewerLogin,
   isCopilotUnfinished,
   fixLoopAction,
@@ -729,7 +730,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
 
   // What keeps an agent PR from merging whatever the reviews say, as fix-round
   // asks: test checks that failed in a step (a job lost without one is the
-  // risk gate's to re-run) and a conflict with the base.
+  // risk gate's to re-run) and a conflict with the base (flagged as `conflict`).
   async function brokenHead(pr) {
     const asks = [];
     for (const name of ["test", "tests-bite"]) {
@@ -741,10 +742,42 @@ module.exports = async ({ github, bot = github, context, core }) => {
     }
     // pulls.list leaves mergeable_state out.
     const { data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
-    if (full.mergeable_state === "dirty") {
-      asks.push(`- the branch conflicts with \`${pr.base.ref}\`: merge \`${pr.base.ref}\` into it and resolve the conflicts, keeping what both sides meant;`);
-    }
-    return asks;
+    const conflict = full.mergeable_state === "dirty";
+    if (conflict) asks.push(`- the branch conflicts with \`${pr.base.ref}\`: merge \`${pr.base.ref}\` into it and resolve the conflicts, keeping what both sides meant;`);
+    return { asks, conflict };
+  }
+
+  // A head that only merges the base into an accepted head keeps its verdict:
+  // the pull request's own diff is unchanged, so a new review would judge the
+  // same change again. Any edit while merging (a conflict resolution) changes
+  // the diff and gets a review.
+  async function carryVerdict(pr) {
+    const { data: commit } = await bot.rest.repos.getCommit({ owner, repo, ref: pr.head.sha });
+    if (commit.parents?.length !== 2) return false;
+    const [mine, theirs] = commit.parents.map((p) => p.sha);
+    const prior = await latestCheck(mine, "acceptance");
+    if (!acceptancePasses(prior?.conclusion)) return false;
+    const { data: inBase } = await bot.rest.repos.compareCommits({ owner, repo, base: theirs, head: pr.base.ref });
+    if (!["ahead", "identical"].includes(inBase.status)) return false;
+    const diff = async (sha) => (await bot.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.base.ref}...${sha}` })).data.files;
+    if (!samePullDiff(await diff(mine), await diff(pr.head.sha))) return false;
+    await bot.rest.checks.create({
+      owner,
+      repo,
+      name: "acceptance",
+      head_sha: pr.head.sha,
+      status: "completed",
+      conclusion: prior.conclusion,
+      details_url: prior.details_url || prior.html_url,
+      output: {
+        title: prior.output?.title || prior.conclusion,
+        summary: `Carried over from ${mine.slice(0, 7)}: this head only merges \`${pr.base.ref}\`, and the pull request's own changes are the same.\n\n${prior.output?.summary || ""}`.slice(0, 65000),
+      },
+    });
+    // A check created by this token starts no workflow: wake the gate to merge.
+    await bot.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "risk-gate.yml", ref: defaultBranch, inputs: { pr: String(pr.number) } });
+    core.info(`#${pr.number}: carried the ${prior.conclusion} acceptance verdict of ${mine.slice(0, 7)} over to its merge of ${pr.base.ref}`);
+    return true;
   }
 
   // CodeQL alerts on the PR that neither its base nor the default branch has
@@ -814,12 +847,13 @@ module.exports = async ({ github, bot = github, context, core }) => {
     }
 
     // 4. The acceptance review of this head.
-    const failing = agentPr || integration ? await brokenHead(pr) : [];
+    const { asks: failing, conflict } = agentPr || integration ? await brokenHead(pr) : { asks: [], conflict: false };
     const verdict = deferred ? null : await latestCheck(pr.head.sha, "acceptance");
     if (!deferred && !verdict && !failing.length) {
       if (paused) return;
       const tests = await latestCheck(pr.head.sha, "test");
       if (tests?.conclusion !== "success") return;
+      if (await carryVerdict(pr)) return;
       const dispatches = mine.filter((c) => ACCEPTANCE_MARKER_RE.exec(c.body || "")?.[1] === pr.head.sha).map((c) => c.created_at);
       const action = acceptanceAction({ verdict: false, dispatches, now });
       if (action === "dispatch") {
@@ -876,13 +910,16 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const alerts = reviewedHead ? await newAlerts(pr) : [];
     const blocking = copilotThreads + acceptance + alerts.length;
     const requestedForHead = requests.some((r) => r.sha === pr.head.sha);
+    const rounds = requests.filter((r) => !r.conflict).length;
 
     const maxRounds = deferred ? Math.min(1, maxFixRounds) : maxFixRounds;
     const acceptanceVerdict = deferred ? "success" : verdict?.conclusion;
-    const action = fixLoopAction({ reviewedHead, acceptance: acceptanceVerdict, blocking, declined, humanGate: waitsOnHuman(labels), failing: failing.length, busy, requestedForHead, rounds: requests.length, maxRounds });
+    const action = fixLoopAction({ reviewedHead, acceptance: acceptanceVerdict, blocking, declined, humanGate: waitsOnHuman(labels), failing: failing.length, conflict, busy, requestedForHead, rounds, maxRounds });
     if (action === "request") {
       if (!mayStart(`PR #${pr.number} fix round`)) return;
-      const round = requests.length + 1;
+      // A conflict-only ask is outside the rounds (see fixLoopAction).
+      const conflictOnly = conflict && failing.length === 1 && blocking === 0;
+      const round = rounds + 1;
       const asks = [
         ...failing,
         copilotThreads && `- ${copilotThreads} unresolved Copilot code review comment(s);`,
@@ -890,7 +927,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
         acceptance && `- ${acceptance} blocking finding(s) of the ${acceptanceLink}: \`[Acceptance]\` threads and the criteria it marks missing or wrong;`,
         ...alerts.map((a) => `- CodeQL \`${a.rule?.id}\` (${a.rule?.security_severity_level || a.rule?.severity}) at \`${a.most_recent_instance?.location?.path}:${a.most_recent_instance?.location?.start_line}\`: ${a.most_recent_instance?.message?.text || a.rule?.description} ([alert](${a.html_url}))`),
       ].filter(Boolean);
-      const marker = `<!-- factory:fix-request sha=${pr.head.sha} round=${round} -->`;
+      const marker = `<!-- factory:fix-request sha=${pr.head.sha} round=${round}${conflictOnly ? " conflict" : ""} -->`;
       if (integration) {
         const { data: ticket } = await github.rest.issues.create({
           owner,
@@ -924,7 +961,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
             "",
             "Fix the valid ones, reply on each thread you decline with the reason, keep the description's Evidence and Merge Danger current, and run `npm test` again.",
             "",
-            `_Review fix round ${round} of ${maxRounds}. [Dispatch run](${runUrl})_`,
+            conflictOnly ? `_Base merge: not counted as a review fix round. [Dispatch run](${runUrl})_` : `_Review fix round ${round} of ${maxRounds}. [Dispatch run](${runUrl})_`,
             marker,
           ].join("\n"),
         );
@@ -933,7 +970,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
     } else if (action === "escalate") {
       await escalate(
         failing.length + blocking
-          ? `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${requests.length} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`
+          ? `${failing.length + blocking} blocking finding(s) remain (${failing.length} failing check(s) or conflict, ${copilotThreads} Copilot, ${acceptance} acceptance, ${alerts.length} CodeQL) after ${rounds} fix round(s), or Copilot left them unchanged: resolve or answer them, then approve`
           : `Copilot declined ${declined} finding(s) and replied why: resolve the threads whose reasons hold, or answer the rest`,
       );
     }

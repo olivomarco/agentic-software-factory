@@ -55,6 +55,7 @@ const {
   acceptanceCriteria,
   ticketCriteria,
   parseFixRequest,
+  samePullDiff,
   deploymentStatus,
   FOUNDATIONS,
   missingFoundations,
@@ -206,7 +207,8 @@ test("Copilot threads stop blocking once its review of the head recommends appro
 
 test("fix-request markers must be complete", () => {
   const sha = "a".repeat(40);
-  assert.deepStrictEqual(parseFixRequest(`x\n<!-- factory:fix-request sha=${sha} round=2 -->`), { sha, round: 2 });
+  assert.deepStrictEqual(parseFixRequest(`x\n<!-- factory:fix-request sha=${sha} round=2 -->`), { sha, round: 2, conflict: false });
+  assert.deepStrictEqual(parseFixRequest(`<!-- factory:fix-request sha=${sha} round=1 conflict -->`), { sha, round: 1, conflict: true });
   assert.strictEqual(parseFixRequest("<!-- factory:fix-request sha=abc round=1 -->"), null);
   assert.strictEqual(parseFixRequest(null), null);
 });
@@ -220,6 +222,22 @@ test("the fix loop asks Copilot at most maxRounds times, then escalates", () => 
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true, busy: true }), "none", "attempt still running");
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
+});
+
+test("a conflict alone is asked even after the last round, once per head", () => {
+  const conflict = { reviewedHead: false, blocking: 0, failing: 1, conflict: true, busy: false, requestedForHead: false, rounds: 2, maxRounds: 2 };
+  assert.strictEqual(fixLoopAction(conflict), "request");
+  assert.strictEqual(fixLoopAction({ ...conflict, requestedForHead: true }), "escalate", "the agent could not merge the base");
+  assert.strictEqual(fixLoopAction({ ...conflict, blocking: 1 }), "escalate", "other findings still count");
+  assert.strictEqual(fixLoopAction({ ...conflict, failing: 2 }), "escalate");
+});
+
+test("a pull request diff is the same when only its hunk positions moved", () => {
+  const f = (patch, filename = "a.js") => ({ filename, status: "modified", patch });
+  assert.ok(samePullDiff([f("@@ -1,2 +1,3 @@ x\n+y")], [f("@@ -9,2 +9,3 @@ x\n+y")]));
+  assert.ok(!samePullDiff([f("@@ -1 +1 @@\n+y")], [f("@@ -1 +1 @@\n+z")]), "a resolution edited a line");
+  assert.ok(!samePullDiff([f("@@ -1 +1 @@\n+y")], [f("@@ -1 +1 @@\n+y"), f("@@ -1 +1 @@\n+y", "b.js")]), "a file was added");
+  assert.ok(!samePullDiff([{ filename: "big.js", status: "modified" }], [{ filename: "big.js", status: "modified" }]), "no patch to compare");
 });
 
 test("findings the agent declined with a reason are not asked again; a human judges them", () => {

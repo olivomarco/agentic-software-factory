@@ -32,10 +32,11 @@ on:
 
 permissions:
   contents: read
-  # The workflow's own token starts acceptance.md and reads checks and CodeQL alerts.
+  # The workflow's own token starts acceptance.md and the risk gate, reads CodeQL
+  # alerts, and carries an acceptance check over to a head that only merges the base.
   actions: write
   security-events: read
-  checks: read
+  checks: write
 
 concurrency:
   group: factory-dispatch
