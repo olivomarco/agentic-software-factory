@@ -133,6 +133,13 @@ test("an integration PR's findings go to @copilot as a fix PR into the spec bran
   assert.deepStrictEqual(await sweep({ ...integration, openPrs: [pr, fix] }), [], "its fix PR is still open");
 });
 
+test("an integration PR's conflict with the default branch gets a sync PR, not @copilot", async () => {
+  const writes = await sweep({ head: "factory/spec-3", mergeable: "dirty", compare: { ahead_by: 2, files: [{ filename: "backend/app.js" }] } });
+  assert.ok(writes.some((w) => w.key === "pulls.create" && w.head === "main" && w.base === "factory/spec-3"), "opens the sync PR");
+  assert.ok(!writes.some((w) => /@copilot/.test(w.body || "")), "@copilot's fix PR would be stacked on this one: no CI, no merge");
+  assert.ok(!(await sweep({ head: "factory/spec-3", mergeable: "dirty", syncPrs: [{ number: 9 }] })).some((w) => w.key === "pulls.create"), "one sync PR at a time");
+});
+
 test("the integration PR lists the high-risk tickets merged into the spec branch", async () => {
   const spec = { number: 3, title: "Spec", state: "open", labels: [{ name: "spec:approved" }, { name: "spec" }], comments: [] };
   const merged = (number, labels) => ({ number, title: `t${number}`, merged_at: "2026-11-30T10:00:00Z", labels: labels.map((name) => ({ name })) });

@@ -163,7 +163,10 @@ reviews. Advisory findings never start a round.
 A ticket pull request into a spec branch gets one round, for failed checks,
 conflicts and new CodeQL alerts. On an integration pull request the agent
 opens a fix pull request into the spec branch; once it merges, the
-integration pull request is reviewed again.
+integration pull request is reviewed again. A conflict with the default
+branch is the exception: the dispatcher opens the sync pull request instead,
+because the agent's fix pull request would be stacked on the integration one
+and GitHub would run no checks on it.
 
 After two rounds (`FACTORY_MAX_FIX_ROUNDS`), or a round that produces no new
 commit, the pull request gets `needs-human`. The cap exists because each round
