@@ -1046,10 +1046,13 @@ function setScope(next) {
   window.scrollTo({ top: 0 });
 }
 
-async function load() {
+async function load(fresh = false) {
   const r = $("#refresh");
   r.classList.add("spin");
-  try { state = await (await fetch(`${base}/api/state`)).json(); } catch (e) { state = { error: String(e) }; }
+  // A click spins at least one turn, so a fast answer still shows it did something.
+  const turn = fresh && new Promise((ok) => setTimeout(ok, 800));
+  try { state = await (await fetch(`${base}/api/state${fresh ? "?fresh=1" : ""}`)).json(); } catch (e) { state = { error: String(e) }; }
+  await turn;
   r.classList.remove("spin");
   if (!landed && state.landing) { landed = true; lens = state.landing; }
   if (!scope && !state.error) scope = { epic: epicByNumber(state.scope?.epic) ? state.scope.epic : null, person: state.scope?.person || null };
@@ -1097,7 +1100,7 @@ document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setLens(b.da
 $("#f-epic").onchange = (e) => setScope({ ...scope, epic: Number(e.target.value) || null });
 $("#f-person").onchange = (e) => setScope({ ...scope, person: e.target.value || null });
 $("#fstat").onclick = () => setLens(state.foundations?.on === false && !state.factory?.paused ? "foundations" : "flight");
-$("#refresh").onclick = load;
+$("#refresh").onclick = () => load(true);
 $("#dispatch").onclick = (e) => act("dispatch", 0, e.currentTarget);
 $("#architecture").onclick = (e) => act("architecture-local", 0, e.currentTarget);
 const idea = $("#idea");
@@ -1138,7 +1141,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
-  if (e.key === "r") load();
+  if (e.key === "r") load(true);
   const lensKey = { 1: "move", 2: "flight", 3: "shipped", 4: "foundations" }[e.key];
   if (lensKey) setLens(lensKey);
 });

@@ -209,11 +209,12 @@ async function startServer(entry) {
     };
     // The random path segment keeps other local pages and sites from driving the cockpit.
     if (!req.url.startsWith(prefix)) return send(404, { message: "not found" });
-    const path = req.url.slice(prefix.length) || "/";
+    const [path, query] = (req.url.slice(prefix.length) || "/").split("?");
     try {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
       if (req.method === "GET" && path === "/api/state") {
-        const data = await stateFor(entry);
+        // The refresh button asks for fresh data; pushes and polls take the 10 s cache.
+        const data = await stateFor(entry, query === "fresh=1");
         return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab), viewer: entry.viewer, scope: (await readScopes())[entry.repo] || null });
       }
       if (req.method === "POST" && path === "/api/scope") {
