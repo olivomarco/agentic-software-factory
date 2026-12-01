@@ -1,4 +1,5 @@
 const listEl = document.getElementById("todo-list");
+const emptyStateEl = document.getElementById("empty-state");
 const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
 const dueInput = document.getElementById("new-due");
@@ -45,6 +46,8 @@ async function refresh() {
       return li;
     }),
   );
+  emptyStateEl.textContent = "Add your first todo using the input above.";
+  emptyStateEl.hidden = !showEmptyState(todos);
   summaryEl.textContent = summaryText(todos);
 }
 

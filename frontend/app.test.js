@@ -4,24 +4,31 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, fetch = async () => ({ json: async () => [] })) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+  for (const id of ["todo-list", "empty-state", "summary", "add-form", "new-title", "new-due", "theme-toggle"]) {
     elements[id] = {
       listeners: {},
       attributes: {},
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
+      replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children = children; },
     };
   }
+  elements["empty-state"].hidden = true;
   const document = {
     documentElement: { dataset: {} },
     getElementById: (id) => elements[id],
+    createElement: () => ({
+      listeners: {},
+      addEventListener(event, callback) { this.listeners[event] = callback; },
+      append(...children) { this.children = children; },
+    }),
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -44,10 +51,53 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   await new Promise(setImmediate);
   assert.equal(document.documentElement.dataset.theme, "light");
   assert.equal(elements["theme-toggle"].textContent, "Dark mode: off");
-  assert.equal(elements.summary.textContent, "No todos yet. Type one above and press Add.");
+  assert.equal(elements.summary.textContent, "0 items left");
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
+});
+
+test("empty state stays hidden until the first list response", async () => {
+  const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<p id="empty-state" hidden><\/p>/);
+  let resolveList;
+  const { elements, run, runHead } = page(() => null, () => new Promise((resolve) => { resolveList = resolve; }));
+  runHead();
+  run("app.js");
+  assert.equal(elements["empty-state"].hidden, true);
+  resolveList({ json: async () => [] });
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  assert.equal(elements["empty-state"].textContent, "Add your first todo using the input above.");
+  assert.equal(elements["todo-list"].children.length, 0);
+  assert.equal(elements.summary.textContent, "0 items left");
+});
+
+test("adding and deleting a todo updates the empty state without reloading", async () => {
+  let todos = [];
+  const fetch = async (url, options) => {
+    if (options.method === "POST") todos = [{ id: 1, title: "First", done: false }];
+    if (options.method === "DELETE") todos = [];
+    return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
+  };
+  const { elements, run, runHead } = page(() => null, fetch);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  elements["new-title"].value = "First";
+  elements["new-due"].value = "";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, true);
+  assert.equal(elements["todo-list"].children.length, 1);
+  assert.equal(elements.summary.textContent, "1 item left");
+  const remove = elements["todo-list"].children[0].children[3];
+  await remove.listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  assert.equal(elements["todo-list"].children.length, 0);
+  assert.equal(elements.summary.textContent, "0 items left");
 });
 
 test("saved dark theme is applied before the stylesheet loads", () => {
