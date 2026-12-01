@@ -1119,6 +1119,7 @@ function renderFoundations(main) {
       el("div", { class: "top" }, el("span", { class: "title", textContent: i.name }), el("span", { class: "hint", textContent: st })));
     if (i.missing?.length) card.append(el("div", { class: "hint", textContent: `Missing: ${i.missing.join(", ")}` }));
     if (i.pr) card.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `Open PR #${i.pr.number}` }));
+    if (i.name === "map-codebase") card.append(el("div", { class: "hint", textContent: i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
     const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
     if (picks) card.append(el("div", { class: "hint", textContent: `${picks[0]}: ${picks[1].length ? picks[1].join(", ") : "No presets in this repo"}` }));
     const choices = picks ? picks[1] : [];

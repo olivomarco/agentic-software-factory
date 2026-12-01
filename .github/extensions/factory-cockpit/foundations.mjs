@@ -2,6 +2,7 @@
 // The required files come from the policy module, the same list the dispatcher
 // uses, so the cockpit and the dispatcher cannot disagree. The UI only reads
 // the lock and its reason; this module decides them.
+import { RULE_FILES } from "./codebase.mjs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -37,6 +38,16 @@ export function foundationsOf(facts) {
     options,
     profiles: facts.profiles || [],
     pr: pr ? { number: pr.number, url: pr.url } : null,
+  });
+  const code = facts.code || {};
+  items.push({
+    name: "map-codebase",
+    applies: Boolean(code.hasCode),
+    required: false,
+    done: RULE_FILES.every((f) => files.has(f)),
+    existing: RULE_FILES.filter((f) => files.has(f)),
+    preset: code.preset || null,
+    shape: code.shape || null,
   });
   const locked = on && missing.length > 0;
   const foundations = { on, locked, missing, items };

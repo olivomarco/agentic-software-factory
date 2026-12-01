@@ -130,3 +130,13 @@ test("every prompt asks for one PR on foundations/<item> and asks before every p
 test("a stack with no presets still builds a prompt", () => {
   assert.match(foundationsPrompt("o/r", "stack", "", "apply"), /no presets in this repo/);
 });
+
+test("Map codebase applies only to a repo with code, and never locks", () => {
+  const item = (facts) => foundationsOf(facts).items.find((i) => i.name === "map-codebase");
+  assert.equal(item({}).applies, false);
+  const withCode = foundationsOf({ code: { hasCode: true, preset: "node", shape: "api-static-frontend" }, files: ["ARCHITECTURE.md"] });
+  const m = withCode.items.find((i) => i.name === "map-codebase");
+  assert.deepEqual([m.applies, m.required, m.done, m.preset], [true, false, false, "node"]);
+  assert.equal(withCode.locked, true);
+  assert.equal(withCode.reasons["map-codebase"], undefined);
+});
