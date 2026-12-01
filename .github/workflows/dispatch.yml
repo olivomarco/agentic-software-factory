@@ -55,6 +55,7 @@ jobs:
         env:
           FACTORY_FOUNDATIONS: ${{ vars.FACTORY_FOUNDATIONS || 'on' }}
           MAX_ACTIVE: ${{ vars.FACTORY_MAX_ACTIVE || '10' }}
+          REQUIRE_COPILOT_REVIEW: ${{ vars.FACTORY_REQUIRE_COPILOT_REVIEW || 'false' }}
           MAX_FIX_ROUNDS: ${{ vars.FACTORY_MAX_FIX_ROUNDS || '2' }}
           MAX_AGENT_RETRIES: ${{ vars.FACTORY_MAX_AGENT_RETRIES || '2' }}
           AUTO_READY_HOURS: ${{ vars.FACTORY_AUTO_READY_HOURS || '3' }}

@@ -7,6 +7,10 @@ function summaryText(todos) {
   return n === 1 ? "1 item left" : `${n} items left`;
 }
 
+function showEmptyState(todos) {
+  return todos.length === 0;
+}
+
 function titleText(todos) {
   return `Todo: ${summaryText(todos)}`;
 }
@@ -60,6 +64,7 @@ if (typeof module !== "undefined") module.exports = {
     msUntilNextMidnight,
     remainingCount,
     summaryText,
+    showEmptyState,
     titleText,
     loadTheme,
     saveTheme,

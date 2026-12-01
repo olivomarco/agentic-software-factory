@@ -18,9 +18,10 @@ function page(storage, overrides = {}) {
     };
   }
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "new-due", "theme-toggle", "shortcut-enabled"]) {
+  for (const id of ["todo-list", "empty-state", "summary", "add-form", "new-title", "new-due", "theme-toggle", "shortcut-enabled"]) {
     elements[id] = element();
   }
+  elements["empty-state"].hidden = true;
   const document = {
     documentElement: { dataset: {} },
     listeners: {},
@@ -111,6 +112,49 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   assert.equal(elements["shortcut-enabled"].checked, true);
   elements["shortcut-enabled"].checked = false;
   assert.doesNotThrow(() => elements["shortcut-enabled"].listeners.change());
+});
+
+test("empty state stays hidden until the first list response", async () => {
+  const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<p id="empty-state" hidden><\/p>/);
+  let resolveList;
+  const { elements, run, runHead } = page(() => null, { fetch: () => new Promise((resolve) => { resolveList = resolve; }) });
+  runHead();
+  run("app.js");
+  assert.equal(elements["empty-state"].hidden, true);
+  resolveList({ json: async () => [] });
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  assert.equal(elements["empty-state"].textContent, "Add your first todo using the input above.");
+  assert.equal(elements["todo-list"].children.length, 0);
+  assert.equal(elements.summary.textContent, "0 items left");
+});
+
+test("adding and deleting a todo updates the empty state without reloading", async () => {
+  let todos = [];
+  const fetch = async (url, options) => {
+    if (options.method === "POST") todos = [{ id: 1, title: "First", done: false }];
+    if (options.method === "DELETE") todos = [];
+    return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
+  };
+  const { elements, run, runHead } = page(() => null, { fetch });
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  elements["new-title"].value = "First";
+  elements["new-due"].value = "";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, true);
+  assert.equal(elements["todo-list"].children.length, 1);
+  assert.equal(elements.summary.textContent, "1 item left");
+  const remove = elements["todo-list"].children[0].children[3];
+  await remove.listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(elements["empty-state"].hidden, false);
+  assert.equal(elements["todo-list"].children.length, 0);
+  assert.equal(elements.summary.textContent, "0 items left");
 });
 
 test("the page title follows loading, adding, checking, unchecking, and deleting", async () => {

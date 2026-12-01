@@ -43,6 +43,7 @@ const {
   autoReady,
   blockingThreads,
   copilotApproves,
+  ticketAreas,
   isAcceptanceThread,
   skippedSafeOutputs,
   fixLoopAction,
@@ -702,4 +703,11 @@ test("a fresh small spec is built in one session; a started or large one is not"
   assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent", "status:in-progress"])], 4), null, "already started");
   assert.strictEqual(specSession([t(1), t(2, ["ready-for-human"])], 4), null, "a ticket for a human");
   assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent"], "closed")], 4), null, "a ticket already done");
+});
+
+test("ticketAreas: the top-level folders a brief names, once each", () => {
+  const roots = ["frontend", "backend", "docs"];
+  assert.deepEqual(ticketAreas("Edit `frontend/app.js`, frontend/logic.js and backend/.", roots), ["frontend", "backend"]);
+  assert.deepEqual(ticketAreas("Touch node_modules/x and my-frontend/y", roots), []);
+  assert.deepEqual(ticketAreas(null, roots), []);
 });
