@@ -16,7 +16,8 @@ test("counts only incomplete todos", () => {
 
 test("summary text pluralises", () => {
   assert.equal(summaryText([{ done: false }]), "1 item left");
-  assert.equal(summaryText([]), "0 items left");
+  assert.equal(summaryText([]), "No todos yet. Type one above and press Add.");
+  assert.equal(summaryText([{ done: true }]), "0 items left");
 });
 
 test("overdue only for incomplete todos with a past due date", () => {
