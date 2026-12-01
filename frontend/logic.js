@@ -41,6 +41,10 @@ function focusIndexAfterDelete(index, count) {
   return Math.min(index, count - 2);
 }
 
+function isFocusShortcut({ key, ctrlKey, metaKey, altKey }, isEditable) {
+  return key === "/" && !ctrlKey && !metaKey && !altKey && !isEditable;
+}
+
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
@@ -50,4 +54,5 @@ if (typeof module !== "undefined") module.exports = {
     toggleTheme,
     themeButtonText,
     focusIndexAfterDelete,
+    isFocusShortcut,
   };

@@ -42,6 +42,7 @@ const {
   triageRetry,
   autoReady,
   blockingThreads,
+  copilotApproves,
   isAcceptanceThread,
   skippedSafeOutputs,
   fixLoopAction,
@@ -106,6 +107,15 @@ test("the agent is busy between work_started and work_finished, or right after a
   assert.strictEqual(copilotBusy(done, { now, requestedAt: ["2026-01-01T11:00:00Z"] }), false, "stale request");
   assert.strictEqual(copilotBusy(done, { now, requestedAt: ["2026-01-01T10:10:00Z"] }), false, "already handled");
   assert.strictEqual(copilotBusy([ev("copilot_work_started", "2026-01-01T08:00:00Z")], { now }), false, "a session that never finished");
+  // A session that pushed and replied but was never recorded as finished.
+  const ghost = [
+    ev("copilot_work_started", "2026-01-01T11:20:00Z"),
+    { event: "committed", committer: { date: "2026-01-01T11:25:00Z" } },
+    { event: "commented", created_at: "2026-01-01T11:50:00Z", performed_via_github_app: { slug: "copilot-swe-agent" } },
+  ];
+  assert.strictEqual(copilotBusy(ghost, { now }), true, "10 minutes after its reply");
+  assert.strictEqual(copilotBusy(ghost.slice(0, 2), { now }), false, "idle for 35 minutes after its push");
+  assert.strictEqual(copilotBusy(ghost.slice(0, 1), { now }), true, "nothing pushed yet: may still be working");
 });
 
 test("agent health: stuck, failed and closed work is noticed, slow work is not", () => {
@@ -177,6 +187,20 @@ test("acceptance threads stop blocking once the acceptance check passed", () => 
   assert.ok(!isAcceptanceThread(spoof), "only the workflow's own threads");
   assert.strictEqual(blockingThreads([acc, spoof]).length, 2);
   assert.deepStrictEqual(blockingThreads([acc, spoof], { acceptancePassed: true }).map((t) => t.author), ["mallory"]);
+});
+
+test("Copilot threads stop blocking once its review of the head recommends approval", () => {
+  const head = "b".repeat(40);
+  const review = (body, commit_id = head, login = "copilot-pull-request-reviewer[bot]") => ({ user: { login, type: "Bot" }, commit_id, body });
+  const approve = "<!-- ccr-overview-v2 -->\n\n### 🟢 Approval recommended\n\nNo active issues.";
+  const changes = "### 🟡 Changes recommended\n\nOne issue.";
+  assert.ok(copilotApproves([review(changes), review(approve)], head));
+  assert.ok(!copilotApproves([review(approve), review(changes)], head), "the last review of the head decides");
+  assert.ok(!copilotApproves([review(approve, "c".repeat(40))], head), "an older head");
+  assert.ok(!copilotApproves([{ ...review(approve), user: { login: "copilot-pull-request-reviewer", type: "User" } }], head), "only the bot");
+  const copilot = { isResolved: false, isOutdated: false, author: "copilot-pull-request-reviewer" };
+  const human = { isResolved: false, isOutdated: false, author: "ann" };
+  assert.deepStrictEqual(blockingThreads([copilot, human], { copilotApproved: true }).map((t) => t.author), ["ann"]);
 });
 
 test("fix-request markers must be complete", () => {

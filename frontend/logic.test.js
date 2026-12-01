@@ -9,6 +9,7 @@ const {
   toggleTheme,
   themeButtonText,
   focusIndexAfterDelete,
+  isFocusShortcut,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -78,4 +79,15 @@ test("focus after delete moves to the next row, the previous one for the last ro
   assert.equal(focusIndexAfterDelete(1, 3), 1);
   assert.equal(focusIndexAfterDelete(2, 3), 1);
   assert.equal(focusIndexAfterDelete(0, 1), -1);
+});
+
+test("the focus shortcut requires / without modifiers outside editable controls", () => {
+  const plain = { key: "/", ctrlKey: false, metaKey: false, altKey: false };
+  assert.equal(isFocusShortcut(plain, false), true);
+  assert.equal(isFocusShortcut({ ...plain, shiftKey: true }, false), true);
+  assert.equal(isFocusShortcut(plain, true), false);
+  assert.equal(isFocusShortcut({ ...plain, key: "a" }, false), false);
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(isFocusShortcut({ ...plain, [modifier]: true }, false), false);
+  }
 });

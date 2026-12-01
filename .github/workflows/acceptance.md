@@ -147,6 +147,12 @@ Give it one verdict:
 - **missing**: nothing implements it;
 - **wrong**: the code does something else.
 
+A criterion about the pull request rather than the app (how its description
+looks, embedded screenshots, the form of its evidence) is never blocking:
+the agent cannot upload images, and CI posts before and after screenshots of
+every pull request that touches `frontend/` or `backend/`. Mention a gap
+under **Possible**.
+
 ## 3. Read it as a user would
 
 Walk the changed behaviour as a user of the app: empty, error and loading
