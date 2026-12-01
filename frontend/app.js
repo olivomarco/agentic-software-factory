@@ -60,6 +60,7 @@ async function refresh() {
   emptyStateEl.textContent = "Add your first todo using the input above.";
   emptyStateEl.hidden = !showEmptyState(todos);
   summaryEl.textContent = summaryText(todos);
+  document.title = titleText(todos);
 }
 
 form.addEventListener("submit", async (event) => {

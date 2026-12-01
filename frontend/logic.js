@@ -11,6 +11,10 @@ function showEmptyState(todos) {
   return todos.length === 0;
 }
 
+function titleText(todos) {
+  return `Todo: ${summaryText(todos)}`;
+}
+
 function isOverdue(todo, today) {
   return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
 }
@@ -48,6 +52,7 @@ if (typeof module !== "undefined") module.exports = {
     remainingCount,
     summaryText,
     showEmptyState,
+    titleText,
     loadTheme,
     saveTheme,
     toggleTheme,
