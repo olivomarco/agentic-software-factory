@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { acceptanceOf } from "./github.mjs";
+import { acceptanceOf, codeFacts } from "./github.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -15,4 +15,34 @@ test("acceptance shows the check's verdict, reviewing once started on this head,
   assert.equal(acceptanceOf(pr("copilot/fix-1"), { state: "in_progress" }).verdict, "reviewing");
   const fixes = [`<!-- factory:fix-request sha=${OLD} round=1 -->`, `<!-- factory:fix-request sha=${HEAD} round=2 -->`, "looks good"];
   assert.equal(acceptanceOf(pr("copilot/fix-1", fixes), { state: "success" }).rounds, 2);
+});
+
+const b64 = (s) => ({ content: Buffer.from(s).toString("base64") });
+const fakeApi = (tree, files = {}) => async ([, url]) => {
+  if (url.includes("/git/trees/")) {
+    if (!tree) throw new Error("boom");
+    return { tree };
+  }
+  const path = url.split("/contents/")[1];
+  if (!(path in files)) throw new Error("404");
+  return files[path];
+};
+
+test("code facts read the tree, keep blobs and decode manifests", async () => {
+  const tree = [
+    { type: "blob", path: "package.json" },
+    { type: "tree", path: "backend" },
+    { type: "blob", path: "backend/app.js" },
+    { type: "blob", path: ".github/package.json" },
+  ];
+  const api = fakeApi(tree, { "package.json": b64('{"dependencies":{}}') });
+  assert.deepEqual(await codeFacts("o/r", api), { hasCode: true, preset: "node", shape: "Layered Node app, zero dependencies" });
+  const withDep = fakeApi(tree, { "package.json": b64('{"dependencies":{"a":"1"}}') });
+  assert.equal((await codeFacts("o/r", withDep)).preset, null);
+});
+
+test("code facts report an unreadable tree as failed, and an unreadable manifest as no preset", async () => {
+  assert.deepEqual(await codeFacts("o/r", fakeApi(null)), { failed: true });
+  const facts = await codeFacts("o/r", fakeApi([{ type: "blob", path: "package.json" }]));
+  assert.deepEqual([facts.hasCode, facts.preset], [true, null]);
 });

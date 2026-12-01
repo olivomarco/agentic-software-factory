@@ -13,7 +13,7 @@ const inOwnRepo = existsSync("package.json") && JSON.parse(readFileSync("package
 test("this repo is node with the API and static frontend shape", { skip: !inOwnRepo }, () => {
   const repo = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter(Boolean);
   const got = detectPreset(repo, (p) => readFileSync(p, "utf8"));
-  assert.deepEqual(got, { preset: "node", shape: "api-static-frontend" });
+  assert.deepEqual(got, { preset: "node", shape: SHAPES.node });
   assert.equal(repoHasCode(repo), true);
 });
 
@@ -94,6 +94,12 @@ test("invalid package manifests return none and read failures surface", () => {
   }), /read failed/);
 });
 
+test("a dependency-free manifest with empty dependency maps selects node", () => {
+  const read = () => '{"dependencies":{},"devDependencies":{}}';
+  assert.equal(detectPreset(["package.json"], read).preset, "node");
+  assert.equal(detectPreset(["package.json"], () => '{"dependencies":{"a":"1"}}').preset, null);
+});
+
 test("repo has code only outside the factory layer and root Markdown", () => {
   assert.equal(repoHasCode([".github/a.yml", ".devcontainer/d.json", "scripts/b.sh", "docs/x/y.png", "README.md", "AGENTS.md"]), false);
   assert.equal(repoHasCode(["README.md", "docs/a.md", "src/a.js"]), true);
@@ -103,7 +109,10 @@ test("repo has code only outside the factory layer and root Markdown", () => {
 const presets = ".github/factory/presets";
 test("every detectable preset is a catalogue folder", { skip: !existsSync(presets) }, () => {
   const folders = readdirSync(presets);
-  for (const name of Object.keys(SHAPES)) assert.ok(folders.includes(name), name);
+  for (const name of Object.keys(SHAPES)) {
+    assert.ok(folders.includes(name), name);
+    assert.equal(SHAPES[name], JSON.parse(readFileSync(`${presets}/${name}/manifest.json`, "utf8")).architecture.name, name);
+  }
 });
 
 test("the prompt names the skill, the detection, ask_user and asking before push", () => {

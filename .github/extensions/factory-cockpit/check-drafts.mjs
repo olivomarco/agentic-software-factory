@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -7,19 +7,23 @@ const PLACEHOLDER = /\[ASK USER\]|\bTODO\b|\bTBD\b/;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s/;
 const GLOSSARY_ENTRY = /^\s*\*\*.+?\*\*:\s*/;
 const HEADING = /^\s*#{1,6}\s/;
-const PATH = /[^\s`'"()<>,;]*(?:\/|\.(?:mjs|cjs|js|json|md|html|css|ya?ml|sh))[^\s`'"()<>,;]*/g;
+const TOKEN = /[^\s`'"()<>,;]+/g;
 
+// Every token that could name a file; the filesystem decides which do.
 const cited = (line) =>
-  (line.match(PATH) ?? [])
+  (line.match(TOKEN) ?? [])
     .filter((t) => !t.includes("://"))
     .map((t) => t.replace(/[.,!?]+$/, "").replace(/:\d+(?:-\d+)?$/, "").replace(/[.:!?]+$/, ""))
     .filter(Boolean);
 
+const isFile = (p) => existsSync(p) && statSync(p).isFile();
+
 const hasExistingCitation = (root, text) =>
   cited(text).some((path) => {
+    if (isAbsolute(path)) return false;
     const candidate = resolve(root, path);
     const fromRoot = relative(root, candidate);
-    return fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot) && existsSync(candidate);
+    return fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot) && isFile(candidate);
   });
 
 // Returns [{ file, line, message }] for every failing draft line.
@@ -37,7 +41,7 @@ export function checkDrafts(root, files = FILES) {
       const line = i + 1;
       if (PLACEHOLDER.test(text)) failures.push({ file, line, message: "leftover placeholder" });
       if (BULLET.test(text) && !hasExistingCitation(root, text)) {
-        const paths = cited(text);
+        const paths = cited(text).filter((t) => /[/.]/.test(t));
         failures.push({ file, line, message: paths.length ? `cites no existing path (${paths.join(", ")})` : "cites no repo path" });
       }
       if (file === "GLOSSARY.md" && GLOSSARY_ENTRY.test(text)) {

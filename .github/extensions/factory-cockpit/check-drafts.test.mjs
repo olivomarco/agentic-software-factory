@@ -52,6 +52,19 @@ test("missing drafts and invalid roots are reported", () => {
   assert.equal(checkDrafts(join(root, "missing-root")).length, 3);
 });
 
+test("root files with or without an extension count as citations", () => {
+  const root = repo(good);
+  for (const name of ["main.py", "main.go", "Cargo.toml", "Makefile"]) writeFileSync(join(root, name), "");
+  writeFileSync(join(root, "ARCHITECTURE.md"), "- Entry is `main.py`.\n- Module in go: main.go.\n- Crate: Cargo.toml.\n- Build: `Makefile`.\n");
+  assert.deepEqual(checkDrafts(root), []);
+});
+
+test("a directory or an absolute path is not a citation", () => {
+  const root = repo(good);
+  writeFileSync(join(root, "ARCHITECTURE.md"), `- Code in \`backend/\`.\n- See ${join(root, "backend/app.js")}.\n`);
+  assert.deepEqual(checkDrafts(root).map((f) => f.line), [1, 2]);
+});
+
 test("citations outside the repository do not count", () => {
   const root = repo(good);
   const outside = join(root, "..", `${basename(root)}-outside.js`);

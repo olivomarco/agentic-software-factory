@@ -131,6 +131,11 @@ test("a stack with no presets still builds a prompt", () => {
   assert.match(foundationsPrompt("o/r", "stack", "", "apply"), /no presets in this repo/);
 });
 
+test("a failed code detection shows Map codebase as unavailable", () => {
+  const m = foundationsOf({ code: { failed: true } }).items.find((i) => i.name === "map-codebase");
+  assert.deepEqual([m.applies, m.failed], [true, true]);
+});
+
 test("Map codebase applies only to a repo with code, and never locks", () => {
   const item = (facts) => foundationsOf(facts).items.find((i) => i.name === "map-codebase");
   assert.equal(item({}).applies, false);

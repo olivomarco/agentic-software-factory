@@ -42,7 +42,8 @@ export function foundationsOf(facts) {
   const code = facts.code || {};
   items.push({
     name: "map-codebase",
-    applies: Boolean(code.hasCode),
+    applies: Boolean(code.hasCode || code.failed),
+    failed: Boolean(code.failed),
     required: false,
     done: RULE_FILES.every((f) => files.has(f)),
     existing: RULE_FILES.filter((f) => files.has(f)),

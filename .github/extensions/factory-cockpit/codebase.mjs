@@ -2,15 +2,16 @@
 // preset recommends, and whether there is any code to map at all.
 // Pure: callers pass the tracked file list and a `read(path)` for file text.
 
-// Shape names are those proposed in the preset catalogue spec (#88).
+// Shape names are the preset manifests' architecture names (the catalogue test
+// checks each against its manifest).
 export const SHAPES = {
-  node: "api-static-frontend",
-  "node-typescript": "api-static-frontend",
-  dotnet: "api-application-domain",
-  "java-spring-boot": "controller-service-repository",
-  python: "api-services-domain",
-  go: "cmd-internal",
-  rust: "binary-over-library",
+  node: "Layered Node app, zero dependencies",
+  "node-typescript": "Layered Node app compiled by tsc, dev dependencies only",
+  dotnet: "Layered .NET app",
+  "java-spring-boot": "Layered Spring Boot app, package-by-layer",
+  python: "Layered Python app",
+  go: "Go app: cmd/ entry points, internal/ packages",
+  rust: "Binary crate over a library crate",
 };
 
 const FACTORY_LAYER = /^(\.github|\.devcontainer|scripts|docs)\//;
@@ -40,7 +41,7 @@ export function detectPreset(files, read = () => "") {
       }
       if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) continue;
       if (files.includes(path.replace(/package\.json$/, "tsconfig.json"))) return "node-typescript";
-      if (!pkg.dependencies && !pkg.devDependencies) node = true;
+      if (!Object.keys(pkg.dependencies ?? {}).length && !Object.keys(pkg.devDependencies ?? {}).length) node = true;
     }
     return node ? "node" : null;
   })();
