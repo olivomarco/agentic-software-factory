@@ -164,7 +164,7 @@ test("adding and deleting a todo updates the empty state without reloading", asy
 
 test("a filter with no matches does not show the first todo prompt", async () => {
   const todos = [{ id: 1, title: "Done", done: true }];
-  const { elements, filterButtons, run, runHead } = page(() => null, async () => ({ json: async () => todos }));
+  const { elements, filterButtons, run, runHead } = page(() => null, { fetch: async () => ({ json: async () => todos }) });
   runHead();
   run("app.js");
   await new Promise(setImmediate);
@@ -174,6 +174,41 @@ test("a filter with no matches does not show the first todo prompt", async () =>
   assert.equal(elements["empty-state"].hidden, true);
   assert.equal(filterButtons[1].attributes["aria-pressed"], "true");
   assert.equal(elements.summary.textContent, "0 items left");
+});
+
+test("filter buttons select visible todos and keep the selection on refresh", async () => {
+  const todos = [
+    { id: 1, title: "Active", done: false },
+    { id: 2, title: "Done", done: true },
+    { id: 3, title: "Also active", done: false },
+  ];
+  const { context, elements, filterButtons, run, runHead } = page(() => null, {
+    fetch: async () => ({ json: async () => todos }),
+  });
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+
+  for (const [index, titles] of [
+    [1, ["Active", "Also active"]],
+    [2, ["Done"]],
+    [0, ["Active", "Done", "Also active"]],
+  ]) {
+    filterButtons[index].listeners.click();
+    await new Promise(setImmediate);
+    for (let refresh = 0; refresh < 2; refresh++) {
+      if (refresh) await context.refresh();
+      assert.deepEqual(elements["todo-list"].children.map((li) => li.children[1].textContent), titles);
+      assert.deepEqual(filterButtons.map((button) => button.attributes["aria-pressed"]),
+        filterButtons.map((_, i) => String(i === index)));
+      assert.equal(elements.summary.textContent, "2 items left");
+    }
+  }
+});
+
+test("filter controls start with All selected above the list", () => {
+  const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<div id="filters"[^>]*>[\s\S]*?<button type="button" data-filter="all" aria-pressed="true">All<\/button>[\s\S]*?<button type="button" data-filter="active" aria-pressed="false">Active<\/button>[\s\S]*?<button type="button" data-filter="completed" aria-pressed="false">Completed<\/button>[\s\S]*?<\/div>\s*<ul id="todo-list">/);
 });
 
 test("the page title follows loading, adding, checking, unchecking, and deleting", async () => {
