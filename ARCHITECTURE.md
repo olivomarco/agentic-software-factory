@@ -24,7 +24,8 @@ Rules:
 - `createApp()` returns a server without listening, and each call has its
   own state, so tests can run isolated instances.
 
-Drift: the store lives inside `createApp()` as an array.
+The store is passed into `createApp(store)`; `backend/store.js` has the
+in-memory default and a JSON-file store.
 
 ## HTTP API contract
 
@@ -52,9 +53,9 @@ There is no deployment target yet. Today the app runs locally, in a
 Codespace and in CI, so code assumes no cloud, container or host.
 
 - One Node process. State lives in that process, so the app runs as a single
-  instance: no replicas, no load balancing, data lost on restart.
+  instance: no replicas, no load balancing, todos persist to a JSON file (`TODOS_FILE`, default `todos.json`).
 - Configuration comes only from environment variables, read in
-  `backend/server.js` (`PORT` today); `createApp()` takes what it needs as
+  `backend/server.js` (`PORT` and `TODOS_FILE`); `createApp()` takes what it needs as
   arguments. A new setting gets a working default so `npm start` needs no
   setup.
 - The deployment decision is recorded in
@@ -73,9 +74,9 @@ Codespace and in CI, so code assumes no cloud, container or host.
   `backend/app.test.js`.
 - Todo validation or rules (title length, ordering, filtering): a pure
   function the route calls; frontend display rules go in `frontend/logic.js`.
-- Persistence (issue #8): `backend/store.js` exporting `list`, `create`,
-  `update` and `remove`, passed into `createApp()`; the in-memory store stays
-  the default for tests.
+- Persistence: `backend/store.js` (`list`, `get`, `create`, `update`, `remove`),
+  passed into `createApp()`; the in-memory store stays the default for tests.
+  See [ADR 0002](docs/adr/0002-persist-todos-in-a-json-file.md).
 - New page behaviour: DOM wiring in `frontend/app.js`, the logic behind it in
   `frontend/logic.js` with a test.
 - New static file: add it to `STATIC_FILES` and load it from `index.html`.
