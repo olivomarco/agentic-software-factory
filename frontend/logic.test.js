@@ -2,6 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   isOverdue,
+  reminderCue,
+  msUntilNextMidnight,
   remainingCount,
   summaryText,
   showEmptyState,
@@ -80,6 +82,21 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("reminder cue: due today, overdue, or none", () => {
+  const today = "2026-05-10";
+  assert.equal(reminderCue({ done: false, dueDate: today }, today), "Due today");
+  assert.equal(reminderCue({ done: false, dueDate: "2026-05-09" }, today), "Overdue");
+  assert.equal(reminderCue({ done: false, dueDate: "2026-05-11" }, today), "");
+  assert.equal(reminderCue({ done: false, dueDate: null }, today), "");
+  assert.equal(reminderCue({ done: true, dueDate: today }, today), "");
+  assert.equal(reminderCue({ done: true, dueDate: "2026-05-09" }, today), "");
+});
+
+test("midnight refresh delay counts down to the next local midnight", () => {
+  assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 0)), 60000);
+  assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 59)), 1000);
 });
 
 test("titleText uses the summary wording for incomplete todos", () => {
