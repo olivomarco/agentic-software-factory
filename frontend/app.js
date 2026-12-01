@@ -86,6 +86,7 @@ async function refresh() {
   );
   renderedRows = rows;
   summaryEl.textContent = summaryText(todos);
+  document.title = titleText(todos);
   if (focusTarget) {
     const ids = todos.map((todo) => todo.id);
     const id = [focusTarget.id, ...focusTarget.alternatives].find((candidate) => ids.includes(candidate));

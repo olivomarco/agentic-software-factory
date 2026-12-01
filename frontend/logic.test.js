@@ -4,6 +4,7 @@ const {
   isOverdue,
   remainingCount,
   summaryText,
+  titleText,
   loadTheme,
   saveTheme,
   toggleTheme,
@@ -79,6 +80,13 @@ test("focus after delete moves to the next row, the previous one for the last ro
   assert.equal(focusIndexAfterDelete(1, 3), 1);
   assert.equal(focusIndexAfterDelete(2, 3), 1);
   assert.equal(focusIndexAfterDelete(0, 1), -1);
+});
+
+test("titleText uses the summary wording for incomplete todos", () => {
+  assert.equal(titleText([]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: true }]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: false }, { done: true }]), "Todo: 1 item left");
+  assert.equal(titleText([{ done: false }, { done: true }, { done: false }]), "Todo: 2 items left");
 });
 
 test("the focus shortcut requires / without modifiers outside editable controls", () => {
