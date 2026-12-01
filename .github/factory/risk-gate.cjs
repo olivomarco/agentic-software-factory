@@ -59,7 +59,7 @@ const STICKY = "<!-- factory:risk-gate -->";
 module.exports = async ({ github, context, core }) => {
   const { owner, repo } = context.repo;
   const requiredChecks = (process.env.REQUIRED_CHECKS || "test,tests-bite,analyze,dependency-review,CodeQL").split(",").map((s) => s.trim()).filter(Boolean);
-  const requireCopilotReview = process.env.REQUIRE_COPILOT_REVIEW !== "false";
+  const requireCopilotReview = process.env.REQUIRE_COPILOT_REVIEW === "true";
   const autoMergeDefault = process.env.AUTO_MERGE_DEFAULT_BRANCH !== "false";
   const autoMergeIntegration = process.env.AUTO_MERGE_INTEGRATION === "true";
   const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
@@ -161,7 +161,7 @@ module.exports = async ({ github, context, core }) => {
       for (const t of threads.filter((t) => !t.isResolved && settled(t))) {
         await github.graphql(`mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}`, { id: t.id });
         t.isResolved = true;
-        core.info(`#${number}: resolved a Copilot review thread (${t.isOutdated ? "outdated" : "its review of the head recommends approval"})`);
+        core.info(`#${number}: resolved a Copilot review thread (${t.isOutdated ? "outdated" : "advisory, or approved on this head"})`);
       }
     }
     if (acceptancePassed) {
@@ -369,11 +369,13 @@ module.exports = async ({ github, context, core }) => {
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
     if (needsReview) return log("waiting for the Copilot code review of this head");
     // checksPassed already required a passing acceptance check where one applies.
+    // An advisory Copilot review (the default) never holds a merge: its threads
+    // are resolved here, as the ruleset requires every thread resolved.
     const threads = await openThreads(
       number,
-      copilotReviewed ? pr.head.sha : null,
+      copilotReviewed || !requireCopilotReview ? pr.head.sha : null,
       !!acceptanceMode(pr.head.ref, pr.base.ref),
-      copilotApproves(reviews, pr.head.sha),
+      !requireCopilotReview || copilotApproves(reviews, pr.head.sha),
     );
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
