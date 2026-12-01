@@ -49,7 +49,7 @@ test("toggles and deletes a todo", async () => {
 test("serves the frontend", async () => {
   const res = await fetch(base + "/");
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /<title>Todo/);
+  assert.match(await res.text(), /<title>My todos<\/title>/);
 });
 
 test("due date is optional and defaults to null", async () => {
