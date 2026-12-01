@@ -94,13 +94,19 @@ The search box jumps: type `#123` (an issue, ticket or pull request) and press
 ticket titles match.
 
 **Foundations** appears as a fourth lens while a required foundation file is
-missing, and the cockpit opens on it. Otherwise the status pill opens it.
+missing, and the cockpit opens on it. Once every required file is in place the
+tab goes away and the checklist button in the header opens it (so does the
+**Foundations off** pill). It is a checklist: required items, then optional
+ones (stack, map codebase, deployment), each with what it is for, its files
+linked on GitHub, its open `foundations/` pull request, and **Set up** or
+**Redo**.
 
 ## Read the state
 
 - **Factory status**, the pill in the header: tickets on the cloud agent against
   `FACTORY_MAX_ACTIVE`, and agent sessions started in the last 24 hours against
-  `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap). It reads
+  `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap); it opens
+  In flight. It reads
   **Paused** while `FACTORY_PAUSED` is true. Without write access to the
   repository variables it shows the defaults.
 - **Idle time**: rows waiting for a person show how long they have had no

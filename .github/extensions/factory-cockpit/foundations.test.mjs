@@ -145,3 +145,20 @@ test("Map codebase applies only to a repo with code, and never locks", () => {
   assert.equal(withCode.locked, true);
   assert.equal(withCode.reasons["map-codebase"], undefined);
 });
+
+test("every item carries its open foundations/ PR, matched by a slug of its name", () => {
+  const f = foundationsOf(facts({ pulls: [{ number: 9, url: "u9", head: "foundations/coding-standards" }, { number: 3, url: "u3", head: "foundations/constitution" }] }));
+  const pr = (name) => f.items.find((i) => i.name === name).pr;
+  assert.deepEqual(pr("coding standards"), { number: 9, url: "u9" });
+  assert.deepEqual(pr("constitution"), { number: 3, url: "u3" });
+  assert.equal(pr("agents"), null);
+});
+
+test("deployment is an optional item, done once an accepted ADR states an outcome", () => {
+  const dep = (deployment) => foundationsOf(facts({ deployment })).items.find((i) => i.name === "deployment");
+  assert.equal(dep(undefined).applies, false, "unreadable: not shown");
+  assert.deepEqual([dep({ state: "missing" }).done, dep({ state: "missing" }).required], [false, false]);
+  assert.equal(dep({ state: "target", name: "Azure" }).done, true);
+  assert.equal(dep({ state: "target", name: "Azure" }).outcome, "target Azure");
+  assert.equal(dep({ state: "deferred" }).outcome, "deferred");
+});

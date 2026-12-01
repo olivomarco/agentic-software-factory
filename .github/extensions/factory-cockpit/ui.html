@@ -59,7 +59,7 @@
   .tabs { display: flex; gap: 2px; padding: 3px; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 9px; }
   .tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
   .tab:hover { color: var(--fg); }
-  .tab[hidden] { display: none; }
+  [hidden] { display: none !important; }
   .tab.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow), 0 0 0 1px var(--line-soft); }
   .count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--line-soft); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
   .count.alert { background: var(--bad); color: #fff; }
@@ -216,6 +216,24 @@
   .tickets .pr-line .verdict { margin-top: 0; }
 
   /* States */
+  .flist { display: flex; flex-direction: column; margin-bottom: 14px; background: var(--card); border: 1px solid var(--line-soft); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .flist + h3 { margin-top: 4px; }
+  .fhead { margin: 2px 2px 12px; font-size: 13px; color: var(--muted); }
+  .fhead b { color: var(--fg); }
+  .fgroup { margin: 0 2px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .frow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; padding: 10px 12px; }
+  .frow + .frow { border-top: 1px solid var(--line-soft); }
+  .frow > .mark { display: grid; place-items: center; height: 20px; }
+  .frow .name { font-weight: 600; line-height: 20px; }
+  .frow .why { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .frow .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 12px; color: var(--subtle); }
+  .frow .meta a { color: var(--accent); text-decoration: none; }
+  .frow .meta a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .frow .meta .gone { color: var(--bad); }
+  .frow .meta .outcome { color: var(--fg); }
+  .frow .do { display: flex; align-items: center; gap: 6px; }
+  .frow .do select { height: 26px; max-width: 160px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; }
+  @media (max-width: 520px) { .frow { grid-template-columns: 18px minmax(0, 1fr); } .frow .do { grid-column: 2; } .frow .do .ghost { margin-left: -10px; } }
   .empty { display: flex; align-items: center; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--subtle); font-size: 12.5px; }
   .hero-empty { text-align: center; padding: 48px 20px; color: var(--muted); }
   .hero-empty .big { font-size: 34px; margin-bottom: 8px; }
@@ -253,6 +271,7 @@
     <div class="tools">
       <button id="fstat" class="fstat" type="button" hidden></button>
       <a id="project" class="icon-btn" target="_blank" rel="noopener" title="Project board" hidden></a>
+      <button id="foundations" class="icon-btn" title="Foundations: every required file is in place" hidden></button>
       <button id="architecture" class="icon-btn" title="Architecture review in this Copilot CLI session"></button>
       <button id="dispatch" class="icon-btn" title="Run the dispatcher now"></button>
       <button id="refresh" class="icon-btn" title="Refresh (r)"></button>
@@ -307,6 +326,7 @@ const ICON = {
   refresh: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>',
   play: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg>',
   arch: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.75 1h4.5c.966 0 1.75.784 1.75 1.75v4.5A1.75 1.75 0 0 1 6.25 9h-4.5A1.75 1.75 0 0 1 0 7.25v-4.5C0 1.784.784 1 1.75 1Zm0 1.5a.25.25 0 0 0-.25.25v4.5c0 .138.112.25.25.25h4.5a.25.25 0 0 0 .25-.25v-4.5a.25.25 0 0 0-.25-.25ZM9.75 7h4.5c.966 0 1.75.784 1.75 1.75v4.5A1.75 1.75 0 0 1 14.25 15h-4.5A1.75 1.75 0 0 1 8 13.25v-4.5C8 7.784 8.784 7 9.75 7Zm0 1.5a.25.25 0 0 0-.25.25v4.5c0 .138.112.25.25.25h4.5a.25.25 0 0 0 .25-.25v-4.5a.25.25 0 0 0-.25-.25ZM10 2.75a.75.75 0 0 1 .75-.75h2.5A1.75 1.75 0 0 1 15 3.75v1.5a.75.75 0 0 1-1.5 0v-1.5a.25.25 0 0 0-.25-.25h-2.5a.75.75 0 0 1-.75-.75ZM1.75 10.5a.75.75 0 0 1 .75.75v1.5c0 .138.112.25.25.25h2.5a.75.75 0 0 1 0 1.5h-2.5A1.75 1.75 0 0 1 1 12.75v-1.5a.75.75 0 0 1 .75-.75Z"/></svg>',
+  checklist: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5l1.5 1.5L6 3M2 11l1.5 1.5L6 9.5M8.5 5h5.5M8.5 11.5h5.5"/></svg>',
   board: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.75 0h12.5C15.216 0 16 .784 16 1.75v12.5A1.75 1.75 0 0 1 14.25 16H1.75A1.75 1.75 0 0 1 0 14.25V1.75C0 .784.784 0 1.75 0ZM1.5 1.75v12.5c0 .138.112.25.25.25H4.5v-13H1.75a.25.25 0 0 0-.25.25ZM6 14.5h4v-13H6Zm5.5-13v13h2.75a.25.25 0 0 0 .25-.25V1.75a.25.25 0 0 0-.25-.25Z"/></svg>',
   search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 1 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg>',
   chev: '<svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.749.749 0 0 1 1.06 0Z"/></svg>',
@@ -642,31 +662,59 @@ function tick() {
   $("#live").className = `live${state.error ? " err" : stale ? " stale" : ""}`;
 }
 
-// Each item with its state and missing files. Pickers list what the repo offers; Apply and Redo send a prompt to this session.
+// A checklist: what each item is for, its files on GitHub, its open PR, and
+// Set up or Redo, which send a prompt to this session.
+const FOUNDATION_COPY = {
+  constitution: ["Constitution", "The principles behind every rule. Agents decide by it when no rule covers a case."],
+  agents: ["Agent instructions", "Commands, conventions and boundaries every agent reads first."],
+  "coding standards": ["Coding standards", "The rules code is written and reviewed against."],
+  architecture: ["Architecture", "Modules, routes and dependencies, and where new code goes."],
+  "product & design": ["Product & design", "Who the users are, and the design system frontend work follows."],
+  stack: ["Stack", "The preset that drives test detection and sensitive paths."],
+  "map-codebase": ["Map codebase", "Draft the rule files from the code this repo already has."],
+  deployment: ["Deployment", "Where the app runs, recorded as an accepted ADR."],
+};
 function renderFoundations(main) {
   const f = state.foundations;
   if (!f) return main.append(el("div", { class: "empty", textContent: "Foundations could not be read." }));
   const stack = f.items.find((i) => i.name === "stack");
-  const list = el("div", { class: "grid" });
-  for (const i of f.items.filter((x) => x.applies)) {
-    const st = i.done ? "done" : i.required ? "missing" : "optional";
-    const color = { done: "var(--ok)", missing: "var(--bad)", optional: "var(--gray)" }[st];
-    const card = el("article", { class: "card", style: `--c:${color}` },
-      el("div", { class: "top" }, el("span", { class: "title", textContent: i.name }), el("span", { class: "hint", textContent: st })));
-    if (i.missing?.length) card.append(el("div", { class: "hint", textContent: `Missing: ${i.missing.join(", ")}` }));
-    if (i.pr) card.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `Open PR #${i.pr.number}` }));
-    if (i.name === "map-codebase") card.append(el("div", { class: "hint", textContent: i.failed ? "Could not read the repository's files: code detection failed. It retries on the next refresh." : i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
+  const shown = f.items.filter((x) => x.applies);
+  const required = shown.filter((i) => i.required);
+  const gone = required.filter((i) => !i.done).length;
+  main.append(el("p", { class: "fhead" }, ...(gone
+    ? [el("b", { textContent: `${gone} of ${required.length} required missing.` }), f.on ? " Specs and agent work wait until they are merged." : " The lock is off, so work runs anyway."]
+    : [el("b", { textContent: "All required foundations are in place." }), " The factory can build."])));
+  const blob = (path) => `https://github.com/${state.repo}/${path.endsWith("/") ? "tree" : "blob"}/HEAD/${path.replace(/\/$/, "")}`;
+  const row = (i) => {
+    const [name, why] = FOUNDATION_COPY[i.name] || [i.name, ""];
+    const mark = i.done ? ICON.check : i.required ? ICON.x : ICON.pending;
+    const meta = el("div", { class: "meta" });
+    const files = i.name === "stack" ? [".github/factory/stack.json"] : i.name === "map-codebase" ? ["ARCHITECTURE.md", "CODING_STANDARDS.md", "GLOSSARY.md"] : i.files || [];
+    for (const p of files) {
+      const there = !(i.missing || []).includes(p) && (i.done || i.name === "deployment" || (i.existing || []).includes(p));
+      meta.append(there && state.repo ? el("a", { class: "mono", href: blob(p), target: "_blank", rel: "noopener", textContent: p }) : el("span", { class: `mono${i.required ? " gone" : ""}`, textContent: p, title: "Not in the repository yet" }));
+    }
+    if (i.name === "stack" && i.done && i.chosen) meta.append(el("span", { class: "outcome", textContent: `Preset: ${i.chosen}` }));
+    if (i.name === "deployment" && i.outcome) meta.append(el("span", { class: "outcome", textContent: `Decision: ${i.outcome}` }));
+    if (i.name === "map-codebase" && !i.done) meta.append(el("span", { textContent: i.failed ? "Could not read the repository's files; it retries on the next refresh." : i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
+    if (i.pr) meta.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `PR #${i.pr.number} open` }));
     const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
-    if (picks) card.append(el("div", { class: "hint", textContent: `${picks[0]}: ${picks[1].length ? picks[1].join(", ") : "No presets in this repo"}` }));
-    const choices = picks ? picks[1] : [];
+    const choices = picks && !i.done ? picks[1] : [];
     const choose = choices.length ? el("select", { "aria-label": picks[0] }, ...choices.map((c) => el("option", { value: c, textContent: c }))) : null;
-    if (choose) card.append(choose);
-    const go = el("button", { class: "btn", textContent: i.done ? "Redo" : "Apply" });
+    const go = el("button", {
+      class: i.done ? "btn ghost" : i.required ? "btn primary" : "btn",
+      textContent: i.done ? "Redo" : "Set up",
+      title: i.done ? `Opens a PR that updates ${files.join(", ")} in place, keeping this repo's decisions` : picks && !choices.length ? "No presets in this repo: the agent interviews you, then opens a PR" : `Opens a PR that adds ${files.join(", ")}`,
+    });
     go.onclick = () => act("foundations", 0, go, "", { item: i.name, choice: choose?.value || "", mode: i.done ? "redo" : "apply" });
-    if (!i.failed) card.append(go);
-    list.append(card);
-  }
-  main.append(list);
+    return el("div", { class: "frow" },
+      el("span", { class: "mark", html: mark, title: i.done ? "Done" : i.required ? "Missing" : "Not set up" }),
+      el("div", {}, el("div", { class: "name", textContent: name }), el("div", { class: "why", textContent: why }), meta),
+      el("div", { class: "do" }, ...(choose ? [choose] : []), ...(i.failed || i.pr ? [] : [go])));
+  };
+  const optional = shown.filter((i) => !i.required);
+  main.append(el("h3", { class: "fgroup", textContent: "Required" }), el("div", { class: "flist" }, ...required.map(row)));
+  if (optional.length) main.append(el("h3", { class: "fgroup", textContent: "Optional" }), el("div", { class: "flist" }, ...optional.map(row)));
 }
 
 // Every piece of work moves idea → shape → build → ship → done (threads.mjs).
@@ -966,6 +1014,7 @@ function renderHeader() {
   const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
   count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} required to set up` : "");
   $("#t-foundations").hidden = !gone && lens !== "foundations";
+  $("#foundations").hidden = !state.foundations || gone > 0;
   renderScope();
   renderFactory();
   tick();
@@ -1038,6 +1087,8 @@ function setQuery(v) {
 $("#refresh").innerHTML = ICON.refresh;
 $("#dispatch").innerHTML = ICON.play;
 $("#architecture").innerHTML = ICON.arch;
+$("#foundations").innerHTML = ICON.checklist;
+$("#foundations").onclick = () => setLens("foundations");
 $("#project").innerHTML = ICON.board;
 $("#search-icon").innerHTML = ICON.search;
 $("#search-icon").style.display = "inline-flex";
@@ -1045,7 +1096,7 @@ $("#q-clear").innerHTML = ICON.close;
 document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setLens(b.dataset.lens)));
 $("#f-epic").onchange = (e) => setScope({ ...scope, epic: Number(e.target.value) || null });
 $("#f-person").onchange = (e) => setScope({ ...scope, person: e.target.value || null });
-$("#fstat").onclick = () => setLens("foundations");
+$("#fstat").onclick = () => setLens(state.foundations?.on === false && !state.factory?.paused ? "foundations" : "flight");
 $("#refresh").onclick = load;
 $("#dispatch").onclick = (e) => act("dispatch", 0, e.currentTarget);
 $("#architecture").onclick = (e) => act("architecture-local", 0, e.currentTarget);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { acceptanceOf, codeFacts } from "./github.mjs";
+import { acceptanceOf, codeFacts, deploymentFacts } from "./github.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -45,4 +45,20 @@ test("code facts report an unreadable tree as failed, and an unreadable manifest
   assert.deepEqual(await codeFacts("o/r", fakeApi(null)), { failed: true });
   const facts = await codeFacts("o/r", fakeApi([{ type: "blob", path: "package.json" }]));
   assert.deepEqual([facts.hasCode, facts.preset], [true, null]);
+});
+
+test("the deployment decision is read from the ADR that ARCHITECTURE.md links", async () => {
+  const b64 = (t) => ({ content: Buffer.from(t).toString("base64") });
+  const files = {
+    "ARCHITECTURE.md": "# A\n\n## Runtime and deployment\n\nSee docs/adr/0002-deploy.md.\n",
+    "docs/adr/0002-deploy.md": "Status: accepted\nDeployment: target Azure\n",
+  };
+  const api = async ([, path]) => {
+    const f = files[path.replace("repos/o/r/contents/", "")];
+    if (!f) throw new Error("404");
+    return b64(f);
+  };
+  assert.deepEqual(await deploymentFacts("o/r", api), { state: "target", name: "Azure" });
+  delete files["docs/adr/0002-deploy.md"];
+  assert.deepEqual(await deploymentFacts("o/r", api), { state: "missing" });
 });
