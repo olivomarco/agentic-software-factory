@@ -140,6 +140,7 @@ async function perform(entry, action, number, text, extra = {}) {
     if (!["apply", "redo"].includes(mode)) throw new CanvasError("bad_input", "Mode is apply or redo");
     if (item === "map-codebase") {
       const found = state.foundations.items.find((i) => i.name === item);
+      if (found.failed) throw new CanvasError("unavailable", "Code detection failed: the repository's files could not be read. Try again after the next refresh.");
       return `Map codebase ${await startSession(session, "Map codebase", mapCodebasePrompt(entry.repo, found, found.existing))}`;
     }
     const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
