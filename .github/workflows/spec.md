@@ -18,6 +18,8 @@ tools:
   github:
     toolsets: [issues]
 safe-outputs:
+  # The agent token (Contents write) pushes an empty commit so the PR starts CI.
+  environment: copilot-agent
   update-issue:
     body:
     target: triggering
@@ -31,6 +33,7 @@ safe-outputs:
   add-comment:
     max: 1
   create-pull-request:
+    github-token-for-extra-empty-commit: ${{ secrets.GH_AW_AGENT_TOKEN }}
     title-prefix: "[docs] "
     labels: [documentation]
     draft: true

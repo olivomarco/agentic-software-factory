@@ -204,6 +204,8 @@ Metadata and read/write on Actions, Contents, Issues and Pull requests, and
 store it only in the `copilot-agent` environment. `dispatch.yml` uses it to
 assign Copilot, create `factory/spec-*` branches and open integration PRs (so
 CI runs on them; events caused by `GITHUB_TOKEN` start no workflows). The
+gh-aw workflows that open PRs (`/spec` docs, retro) push an empty commit with
+it so those PRs start CI too. The
 gh-aw workflows themselves bill through `copilot-requests: write`.
 
 ### The Project board
@@ -230,11 +232,14 @@ minutes (for the risk gate's and labeler's PR labels). It only writes what chang
 The project's built-in workflows (auto-add, item closed) are not needed; leave
 them off so they do not fight the sync over Status.
 
-The sync needs `FACTORY_PROJECT_TOKEN` in the `copilot-agent` environment: a
-**classic** token with the `project` scope (add `repo` for a private
-repository). Fine-grained tokens and GitHub Apps cannot write user-owned
-projects; for an organization project, a GitHub App token with Projects
-read/write works too.
+The sync writes the board with a token from the `copilot-agent` environment:
+
+- **Organization board:** the agent token, once you add the organization's
+  Projects read/write permission to it. Nothing else to create.
+- **User board:** `FACTORY_PROJECT_TOKEN`, a **classic** token with the
+  `project` scope (add `repo` for a private repository). Fine-grained tokens
+  and GitHub Apps cannot write user-owned projects. When set, it wins over
+  the agent token.
 
 ### Deployment decision (optional Foundations item)
 
@@ -469,15 +474,11 @@ off for team repositories.
   actor `Copilot`) also wait for approval; ignore them: the gate's status
   comes from its other runs.
 - There are no repository-level secrets. The gh-aw workflows authenticate with
-  the run's own token (`copilot-requests: write`), and both tokens live in the
-  `copilot-agent` environment. A `COPILOT_GITHUB_TOKEN` repository secret left
-  from older gh-aw versions is unused: delete it. One optional exception:
-  PRs opened by a workflow token do not start CI, so retro PRs cannot pass the
-  risk gate on their own. A `GH_AW_CI_TRIGGER_TOKEN` repository secret (a
-  fine-grained token for this repository with Contents read and write) makes
-  gh-aw push an empty commit that starts CI; `scripts/setup-repo.sh` stores
-  it when `GH_AW_CI_TRIGGER_TOKEN` is set. It is readable from any branch, so
-  only use it with the `workflows: admins only` ruleset.
+  the run's own token (`copilot-requests: write`), and every token lives in the
+  `copilot-agent` environment. Leftover `COPILOT_GITHUB_TOKEN` and
+  `GH_AW_CI_TRIGGER_TOKEN` repository secrets from older setups are unused:
+  delete them. The gh-aw PR workflows enter the environment only in their
+  scripted `safe_outputs` and `conclusion` jobs, never in the agent's job.
 - Copilot's PRs show the token owner as author. GitHub does not let authors
   approve their own PRs, which is why `human-approved` exists. When a writer
   adds it, the gate records a `factory/human-approval` status on that exact
@@ -536,9 +537,6 @@ off for team repositories.
   itself: it starts from open tickets assigned to Copilot and closes one only
   when a merged PR from a `copilot/*` branch of this repository into that
   ticket's own base (its spec branch, or the default branch) says `Fixes #n`.
-- Pull requests opened by gh-aw (retro PRs, the docs PR from `/spec`) start
-  CI only when the `GH_AW_CI_TRIGGER_TOKEN` secret is set (see "Security");
-  without it, push a commit or close and reopen them.
 - Merge queues need an organization-owned repository.
 - The factory does not use Copilot's Agent Merge (**Watch and fix**): it is
   enabled per user in the UI, bills that user and ignores `FACTORY_PAUSED`,

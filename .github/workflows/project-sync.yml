@@ -36,7 +36,7 @@ jobs:
   sync:
     if: vars.FACTORY_PROJECT_URL != ''
     runs-on: ubuntu-latest
-    # Holds FACTORY_PROJECT_TOKEN; usable from the default branch only.
+    # Holds the board token; usable from the default branch only.
     environment: copilot-agent
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +45,11 @@ jobs:
       - uses: actions/github-script@v9
         env:
           PROJECT_URL: ${{ vars.FACTORY_PROJECT_URL }}
-          PROJECT_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN }}
+          # A user-owned board needs a classic token; an organization's accepts the agent token.
+          PROJECT_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN || secrets.GH_AW_AGENT_TOKEN }}
           BACKFILL: ${{ inputs.backfill || 'false' }}
         with:
           script: |
-            if (!process.env.PROJECT_TOKEN) return core.setFailed("FACTORY_PROJECT_TOKEN is missing in the copilot-agent environment (classic token, project scope). See docs/factory.md.");
+            if (!process.env.PROJECT_TOKEN) return core.setFailed("No board token in the copilot-agent environment: FACTORY_PROJECT_TOKEN (classic, project scope) or GH_AW_AGENT_TOKEN for an organization's board. See docs/factory.md.");
             const sync = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/project-sync.cjs`);
             await sync({ github, project: getOctokit(process.env.PROJECT_TOKEN), context, core });

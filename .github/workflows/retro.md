@@ -28,7 +28,10 @@ tools:
   edit:
   bash: ["git:*", "npm test", "node --test:*", "ls", "find", "cat", "grep", "wc", "head"]
 safe-outputs:
+  # The agent token (Contents write) pushes an empty commit so the PR starts CI.
+  environment: copilot-agent
   create-pull-request:
+    github-token-for-extra-empty-commit: ${{ secrets.GH_AW_AGENT_TOKEN }}
     labels: [retro]
     draft: false
     max: 3
