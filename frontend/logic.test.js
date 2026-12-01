@@ -14,6 +14,7 @@ const {
   toggleTheme,
   themeButtonText,
   isFocusShortcut,
+  focusTargetAfterDelete,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -144,4 +145,11 @@ test("the focus shortcut requires / without modifiers outside editable controls"
   for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
     assert.equal(isFocusShortcut({ ...plain, [modifier]: true }, false), false);
   }
+});
+
+test("focus after delete: first, middle, last and only", () => {
+  assert.deepEqual(focusTargetAfterDelete(0, 3), { type: "todo", index: 0 });
+  assert.deepEqual(focusTargetAfterDelete(1, 3), { type: "todo", index: 1 });
+  assert.deepEqual(focusTargetAfterDelete(2, 3), { type: "todo", index: 1 });
+  assert.deepEqual(focusTargetAfterDelete(0, 1), { type: "input" });
 });
