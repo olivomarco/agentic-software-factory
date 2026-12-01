@@ -307,6 +307,9 @@
   .frow .meta a:hover { text-decoration: underline; text-underline-offset: 2px; }
   .frow .meta .gone { color: var(--bad); }
   .frow .meta .outcome { color: var(--fg); }
+  .frow .meta .ok { color: var(--ok); }
+  .frow > .mark b { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; }
+  .fstart { border-color: color-mix(in srgb, var(--accent) 35%, var(--line-soft)); }
   .frow .do { display: flex; align-items: center; gap: 6px; }
   .frow .do select { height: 26px; max-width: 160px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; }
   @media (max-width: 520px) { .frow { grid-template-columns: 18px minmax(0, 1fr); } .frow .do { grid-column: 2; } .frow .do .ghost { margin-left: -10px; } }
@@ -757,20 +760,23 @@ function tick() {
 // A checklist: what each item is for, its files on GitHub, its open PR, and
 // Set up or Redo, which send a prompt to this session.
 const FOUNDATION_COPY = {
+  setup: ["Connect the factory", "Labels, variables, the agent's environment and token, and Actions: what scripts/setup-repo.sh sets up. Without them nothing gets triaged or built."],
   constitution: ["Constitution", "The principles behind every rule. Agents decide by it when no rule covers a case."],
   agents: ["Agent instructions", "Commands, conventions and boundaries every agent reads first."],
   "coding standards": ["Coding standards", "The rules code is written and reviewed against."],
   architecture: ["Architecture", "Modules, routes and dependencies, and where new code goes."],
   "product & design": ["Product & design", "Who the users are, and the design system frontend work follows."],
   stack: ["Stack", "The preset that drives test detection and sensitive paths."],
-  "map-codebase": ["Map codebase", "Draft the rule files from the code this repo already has."],
+  "map-codebase": ["Map codebase", "Draft the rule files from the code this repo already has, in one pass. The required items then start from your code."],
   deployment: ["Deployment", "Where the app runs, recorded as an accepted ADR."],
 };
 function renderFoundations(main) {
   const f = state.foundations;
   if (!f) return main.append(el("div", { class: "empty", textContent: "Foundations could not be read." }));
   const stack = f.items.find((i) => i.name === "stack");
-  const shown = f.items.filter((x) => x.applies);
+  // Start here: connect the factory, then (with code) map it; both leave the lists below once done.
+  const first = f.items.filter((i) => i.applies && !i.done && (i.name === "setup" || (i.name === "map-codebase" && !i.failed)));
+  const shown = f.items.filter((x) => x.applies && !first.includes(x) && !(x.name === "setup" && x.done));
   const required = shown.filter((i) => i.required);
   const gone = required.filter((i) => !i.done).length;
   main.append(el("p", { class: "fhead" }, ...(gone
@@ -788,23 +794,27 @@ function renderFoundations(main) {
     }
     if (i.name === "stack" && i.done && i.chosen) meta.append(el("span", { class: "outcome", textContent: `Preset: ${i.chosen}` }));
     if (i.name === "deployment" && i.outcome) meta.append(el("span", { class: "outcome", textContent: `Decision: ${i.outcome}` }));
+    for (const c of i.checks || []) meta.append(el("span", { class: c.ok ? "ok" : c.ok === false ? "gone" : "", textContent: `${c.ok ? "✓" : c.ok === false ? "✗" : "?"} ${c.text}`, title: c.ok == null ? "Could not be read (needs admin rights)" : c.detail || "" }));
     if (i.name === "map-codebase" && !i.done) meta.append(el("span", { textContent: i.failed ? "Could not read the repository's files; it retries on the next refresh." : i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
     if (i.pr) meta.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `PR #${i.pr.number} open` }));
     const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
     const choices = picks && !i.done ? picks[1] : [];
     const choose = choices.length ? el("select", { "aria-label": picks[0] }, ...choices.map((c) => el("option", { value: c, textContent: c }))) : null;
+    const detected = f.items.find((x) => x.name === "map-codebase")?.preset;
+    if (choose && i.name === "stack" && choices.includes(detected)) choose.value = detected;
     const go = el("button", {
-      class: i.done ? "btn ghost" : i.required ? "btn primary" : "btn",
-      textContent: i.done ? "Redo" : "Set up",
-      title: i.done ? `Opens a PR that updates ${files.join(", ")} in place, keeping this repo's decisions` : picks && !choices.length ? "No presets in this repo: the agent interviews you, then opens a PR" : `Opens a PR that adds ${files.join(", ")}`,
+      class: i.done ? "btn ghost" : first.includes(i) || (i.required && !first.length) ? "btn primary" : "btn",
+      textContent: i.done ? "Redo" : i.name === "setup" ? "Run setup" : "Set up",
+      title: i.name === "setup" ? "The agent explains scripts/setup-repo.sh, asks for your options and runs it; you set the token yourself" : i.done ? `Opens a PR that updates ${files.join(", ")} in place, keeping this repo's decisions` : picks && !choices.length ? "No presets in this repo: the agent interviews you, then opens a PR" : `Opens a PR that adds ${files.join(", ")}`,
     });
     go.onclick = () => act("foundations", 0, go, "", { item: i.name, choice: choose?.value || "", mode: i.done ? "redo" : "apply" });
     return el("div", { class: "frow" },
-      el("span", { class: "mark", html: mark, title: i.done ? "Done" : i.required ? "Missing" : "Not set up" }),
+      el("span", { class: "mark", html: first.includes(i) ? `<b>${first.indexOf(i) + 1}</b>` : mark, title: i.done ? "Done" : i.required ? "Missing" : "Not set up" }),
       el("div", {}, el("div", { class: "name", textContent: name }), el("div", { class: "why", textContent: why }), meta),
       el("div", { class: "do" }, ...(choose ? [choose] : []), ...(i.failed || i.pr ? [] : [go])));
   };
   const optional = shown.filter((i) => !i.required);
+  if (first.length) main.append(el("h3", { class: "fgroup", textContent: "Start here" }), el("div", { class: "flist fstart" }, ...first.map(row)));
   main.append(el("h3", { class: "fgroup", textContent: "Required" }), el("div", { class: "flist" }, ...required.map(row)));
   if (optional.length) main.append(el("h3", { class: "fgroup", textContent: "Optional" }), el("div", { class: "flist" }, ...optional.map(row)));
 }
@@ -1123,6 +1133,18 @@ function momentum() {
     stat(coding, "agent coding", "flight", "Tickets the cloud agent is working on"));
 }
 
+// Required foundations plus the factory connection: what still stands before the factory can build.
+const toSetUp = () => (state.foundations?.items || []).filter((i) => (i.required || i.name === "setup") && i.applies && !i.done).length;
+function setupFirst() {
+  const go = el("button", { class: "btn primary", type: "button", textContent: "Open Foundations" });
+  go.onclick = () => setLens("foundations");
+  const n = toSetUp();
+  return el("div", { class: "hero-empty" },
+    el("div", { class: "big", textContent: "🧱" }),
+    el("strong", { textContent: "Set up the factory first" }),
+    el("p", { textContent: `${n} ${n === 1 ? "step stands" : "steps stand"} before the factory can build. You can capture ideas meanwhile; specs and agent work wait.` }),
+    go);
+}
 function allClear() {
   const building = scopedThreads().filter((t) => t.step !== "done").length;
   const watch = el("button", { class: "btn", type: "button", textContent: "Watch them" });
@@ -1137,7 +1159,7 @@ function allClear() {
 function renderMove(main) {
   const list = queue();
   main.append(momentum());
-  if (!list.length) return main.append(allClear());
+  if (!list.length) return main.append(toSetUp() ? setupFirst() : allClear());
   const [next, ...rest] = list;
   const total = list.reduce((n, d) => n + d.m.minutes, 0);
   const key = (k) => el("kbd", { textContent: k });
@@ -1355,8 +1377,8 @@ function renderHeader() {
   count("#c-flight", threads.filter((t) => t.step !== "done").length, false);
   const shipped = threads.filter((t) => t.step === "done").length;
   count("#c-shipped", `${shipped}${state.closed && state.closed.issues.length >= state.closed.limit ? "+" : ""}`, false);
-  const gone = (state.foundations?.items || []).filter((i) => i.required && i.applies && !i.done).length;
-  count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} required to set up` : "");
+  const gone = toSetUp();
+  count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} to set up` : "");
   $("#t-foundations").hidden = !gone && lens !== "foundations";
   $("#foundations").hidden = !state.foundations || gone > 0;
   renderScope();

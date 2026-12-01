@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { acceptanceOf, codeFacts, deploymentFacts } from "./github.mjs";
+import { acceptanceOf, codeFacts, deploymentFacts, presetFacts, setupFacts } from "./github.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -61,4 +61,24 @@ test("the deployment decision is read from the ADR that ARCHITECTURE.md links", 
   assert.deepEqual(await deploymentFacts("o/r", api), { state: "target", name: "Azure" });
   delete files["docs/adr/0002-deploy.md"];
   assert.deepEqual(await deploymentFacts("o/r", api), { state: "missing" });
+});
+
+test("presets are the catalogue's folders, profiles the constitution folder's files", async () => {
+  const api = async ([, path]) => ({
+    "repos/o/r/contents/.github/factory/presets": [{ name: "node", type: "dir" }, { name: "go", type: "dir" }, { name: "constitution", type: "dir" }, { name: "README.md", type: "file" }],
+    "repos/o/r/contents/.github/factory/presets/constitution": [{ name: "strict.md", type: "file" }, { name: "prototype.md", type: "file" }],
+  })[path];
+  assert.deepEqual(await presetFacts("o/r", api), { presets: ["node", "go"], profiles: ["strict", "prototype"] });
+  assert.deepEqual(await presetFacts("o/r", async () => { throw new Error("HTTP 404"); }), { presets: [], profiles: [] });
+});
+
+test("setup facts: a 404 environment is missing, a 403 is unknown", async () => {
+  const fail = (code) => Object.assign(new Error("gh"), { stderr: `gh: Not Found (HTTP ${code})` });
+  const api = (code) => async (args) => {
+    if (args[0] === "label") return [{ name: "needs-triage" }];
+    if (args[1].endsWith("/actions/permissions")) return { enabled: false };
+    throw fail(code);
+  };
+  assert.deepEqual(await setupFacts("o/r", api(404)), { labels: ["needs-triage"], environment: false, secrets: null, actions: false });
+  assert.equal((await setupFacts("o/r", api(403))).environment, null);
 });

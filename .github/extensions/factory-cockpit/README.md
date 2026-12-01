@@ -76,7 +76,8 @@ Epics are not threads: they group their features in In flight.
   ready, Re-run all, Retry all, Re-triage all, Approve all for agent) when two
   or more of its rows qualify; approving a head is never batched. A decision you
   act on leaves the queue at once while the factory catches up. An empty queue
-  says All clear. The count turns red when it is not empty. A row for a ticket or a pull request names the thread it
+  says All clear, or **Set up the factory first** while Foundations has steps
+  left. The count turns red when it is not empty. A row for a ticket or a pull request names the thread it
   belongs to. A draft pull request is the agent still working, so it is not your
   move until no agent session runs on its branch.
 - **In flight**: a board with a column per step (Idea, Shape, Build, Ship). A
@@ -102,12 +103,24 @@ The search box jumps: type `#123` (an issue, ticket or pull request) and press
 ticket titles match.
 
 **Foundations** appears as a fourth lens while a required foundation file is
-missing, and the cockpit opens on it. Once every required file is in place the
-tab goes away and the checklist button in the header opens it (so does the
-**Foundations off** pill). It is a checklist: required items, then optional
-ones (stack, map codebase, deployment), each with what it is for, its files
-linked on GitHub, its open `foundations/` pull request, and **Set up** or
-**Redo**.
+missing or the factory is not connected, and the cockpit opens on it. Once both
+are done the tab goes away and the checklist button in the header opens it (so
+does the **Foundations off** pill). It is a checklist:
+
+- **Start here**, while pending: **Connect the factory** checks what
+  `scripts/setup-repo.sh` sets up (labels, variables, the `copilot-agent`
+  environment, `GH_AW_AGENT_TOKEN`, Actions; `?` when it cannot be read without
+  admin rights). **Run setup** has the agent explain the script, ask for its
+  options and run it; you set the token yourself, never in the chat. Then, in a
+  repo with code, **Map codebase** drafts three rule files in one pass.
+- **Required** items, then **Optional** ones (stack, deployment), each with what
+  it is for, its files linked on GitHub, its open `foundations/` pull request,
+  and **Set up** or **Redo**. The stack picker lists the catalogue's presets
+  (`.github/factory/presets/<id>/`), the detected one first; the constitution
+  picker its profiles (`presets/constitution/`).
+
+**Capture** works before setup: when `needs-triage` does not exist yet, the
+cockpit creates it and files the idea.
 
 ## Read the state
 

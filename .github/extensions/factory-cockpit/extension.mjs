@@ -81,7 +81,13 @@ async function createIssue(repo, text) {
   if (!idea) throw new CanvasError("bad_input", "Write the idea first");
   const first = idea.split("\n")[0].trim();
   const title = first.length > 80 ? `${first.slice(0, 79).trimEnd()}…` : first;
-  const url = (await gh(["issue", "create", "--repo", repo, "--title", title, "--body", idea, "--label", "needs-triage"])).trim();
+  const file = () => gh(["issue", "create", "--repo", repo, "--title", title, "--body", idea, "--label", "needs-triage"]);
+  // Before setup-repo.sh has run the label does not exist yet: create it, so the first idea is not lost.
+  const url = (await file().catch(async (e) => {
+    if (!/'needs-triage' not found/.test(e.stderr || e.message)) throw e;
+    await gh(["label", "create", "needs-triage", "--repo", repo, "--color", "ededed", "--description", "A maintainer needs to evaluate this", "--force"]);
+    return file();
+  })).trim();
   return Number(url.split("/").pop());
 }
 
@@ -144,7 +150,8 @@ async function perform(entry, action, number, text, extra = {}) {
       return `Map codebase ${await startSession(session, "Map codebase", mapCodebasePrompt(entry.repo, found, found.existing))}`;
     }
     const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
-    await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest) });
+    const checks = state.foundations.items.find((i) => i.name === item).checks;
+    await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest, checks) });
     return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
   }
   if (action === "capture" || action === "grill-new") {
