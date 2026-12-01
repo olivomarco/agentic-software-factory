@@ -41,6 +41,7 @@ const {
   copilotBusy,
   isCopilotReviewerLogin,
   blockingThreads,
+  copilotApproves,
   isAcceptanceThread,
   parseFixRequest,
   isInfraFailure,
@@ -142,7 +143,9 @@ module.exports = async ({ github, context, core }) => {
   // acceptancePassed: the acceptance check passed on the head, so its earlier
   // `[Acceptance]` threads are fixed. The review cannot resolve them itself:
   // gh-aw's safe-output token lacks the access.
-  async function openThreads(number, reviewedSha, acceptancePassed) {
+  // copilotApproved: Copilot's review of the head recommends approval, so its
+  // own earlier threads are settled too.
+  async function openThreads(number, reviewedSha, acceptancePassed, copilotApproved) {
     const q = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){headRefOid reviewThreads(first:100){nodes{id isResolved isOutdated comments(first:1){nodes{author{login} body}}}}}}}`;
     const r = await github.graphql(q, { owner, repo, number });
     const { headRefOid } = r.repository.pullRequest;
@@ -154,10 +157,11 @@ module.exports = async ({ github, context, core }) => {
       body: t.comments.nodes[0]?.body,
     }));
     if (reviewedSha && reviewedSha === headRefOid) {
-      for (const t of threads.filter((t) => !t.isResolved && t.isOutdated && isCopilotReviewerLogin(t.author))) {
+      const settled = (t) => (t.isOutdated || copilotApproved) && isCopilotReviewerLogin(t.author);
+      for (const t of threads.filter((t) => !t.isResolved && settled(t))) {
         await github.graphql(`mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}`, { id: t.id });
         t.isResolved = true;
-        core.info(`#${number}: resolved an outdated Copilot review thread`);
+        core.info(`#${number}: resolved a Copilot review thread (${t.isOutdated ? "outdated" : "its review of the head recommends approval"})`);
       }
     }
     if (acceptancePassed) {
@@ -167,7 +171,7 @@ module.exports = async ({ github, context, core }) => {
         core.info(`#${number}: resolved an [Acceptance] thread the passing review no longer raises`);
       }
     }
-    return blockingThreads(threads, { acceptancePassed }).length;
+    return blockingThreads(threads, { acceptancePassed, copilotApproved: copilotApproved && reviewedSha === headRefOid }).length;
   }
 
   // Fix requests only count from writers (the dispatcher posts them with the
@@ -337,30 +341,40 @@ module.exports = async ({ github, context, core }) => {
       await upsertSticky(number, comments, `${done}\n\n[Gate run](${runUrl})`, { create: false });
     }
 
+    // The ruleset has Copilot review a pull request once, when it is ready;
+    // every later head is asked for here once the agent's session is over, so a
+    // session that pushes several commits gets one review, and high-risk pull
+    // requests get theirs for the fix loop too.
+    const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
+    const needsReview = requireCopilotReview && !pr.draft && !sync && !reviewDeferred(pr.head.ref, pr.base.ref) && !copilotReviewed;
+    const busy = !pr.draft && (await agentBusy(number, comments));
+    const requested = (pr.requested_reviewers || []).some((u) => /copilot/i.test(u.login));
+    if (needsReview && !busy && !requested && process.env.PAUSED !== "true") {
+      await github.rest.pulls
+        .requestReviewers({ owner, repo, pull_number: number, reviewers: [COPILOT_REVIEWER] })
+        .then(() => log("requested a Copilot review of this head"))
+        .catch((e) => log(`could not request a Copilot review (${e.message})`));
+    }
+
     if (state !== "success" || pr.draft) return;
     if (process.env.PAUSED === "true") return log("factory paused (FACTORY_PAUSED): not merging");
     if (pr.base.ref === repoInfo.default_branch && !autoMergeDefault) return log("auto-merge into the default branch is off");
     if (!isSpecBranch(pr.base.ref) && pr.base.ref !== repoInfo.default_branch) return log(`base ${pr.base.ref} is not managed by the factory`);
 
-    if (await agentBusy(number, comments)) return log("the Copilot cloud agent is working on this pull request");
+    if (busy) return log("the Copilot cloud agent is working on this pull request");
     // A session that died before its wrap-up leaves "[WIP]": the squash commit
     // would carry it and the description is unfinished. The dispatcher retries.
     if (isCopilotUnfinished(pr)) return log("the agent has not finished: the title still starts with [WIP]");
     const missing = await checksPassed(pr);
     if (missing.length) return log(`waiting for checks: ${missing.join(", ")}`);
-    const copilotReviewed = reviews.some((r) => isCopilotReview(r) && r.commit_id === pr.head.sha);
-    if (requireCopilotReview && !sync && !reviewDeferred(pr.head.ref, pr.base.ref) && !copilotReviewed) {
-      const requested = (pr.requested_reviewers || []).some((u) => /copilot/i.test(u.login));
-      if (!requested) {
-        await github.rest.pulls
-          .requestReviewers({ owner, repo, pull_number: number, reviewers: [COPILOT_REVIEWER] })
-          .then(() => log("requested a Copilot review of this head"))
-          .catch((e) => log(`could not request a Copilot review (${e.message})`));
-      }
-      return log("waiting for the Copilot code review of this head");
-    }
+    if (needsReview) return log("waiting for the Copilot code review of this head");
     // checksPassed already required a passing acceptance check where one applies.
-    const threads = await openThreads(number, copilotReviewed ? pr.head.sha : null, !!acceptanceMode(pr.head.ref, pr.base.ref));
+    const threads = await openThreads(
+      number,
+      copilotReviewed ? pr.head.sha : null,
+      !!acceptanceMode(pr.head.ref, pr.base.ref),
+      copilotApproves(reviews, pr.head.sha),
+    );
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
       // when a review lands (its own schedule catches the rest).

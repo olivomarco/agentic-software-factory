@@ -10,6 +10,7 @@ const {
   saveTheme,
   toggleTheme,
   themeButtonText,
+  isFocusShortcut,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -86,4 +87,15 @@ test("reminder cue: due today, overdue, or none", () => {
 test("midnight refresh delay counts down to the next local midnight", () => {
   assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 0)), 60000);
   assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 59)), 1000);
+});
+
+test("the focus shortcut requires / without modifiers outside editable controls", () => {
+  const plain = { key: "/", ctrlKey: false, metaKey: false, altKey: false };
+  assert.equal(isFocusShortcut(plain, false), true);
+  assert.equal(isFocusShortcut({ ...plain, shiftKey: true }, false), true);
+  assert.equal(isFocusShortcut(plain, true), false);
+  assert.equal(isFocusShortcut({ ...plain, key: "a" }, false), false);
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(isFocusShortcut({ ...plain, [modifier]: true }, false), false);
+  }
 });

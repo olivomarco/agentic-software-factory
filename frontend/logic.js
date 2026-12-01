@@ -46,6 +46,10 @@ function themeButtonText(theme) {
   return theme === "dark" ? "Dark mode: on" : "Dark mode: off";
 }
 
+function isFocusShortcut({ key, ctrlKey, metaKey, altKey }, isEditable) {
+  return key === "/" && !ctrlKey && !metaKey && !altKey && !isEditable;
+}
+
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
     reminderCue,
@@ -56,4 +60,5 @@ if (typeof module !== "undefined") module.exports = {
     saveTheme,
     toggleTheme,
     themeButtonText,
+    isFocusShortcut,
   };

@@ -259,7 +259,7 @@ does not check it.
 | `FACTORY_START_CMD` | `npm start` | Command the Evidence workflow starts the app with (it sets `PORT`) |
 | `FACTORY_EVIDENCE_PATHS` | `/` | Comma-separated pages the Evidence workflow captures |
 | `FACTORY_TEST_CMD` | unused | `tests-bite` runs `testOne` from `.github/factory/stack.json` (default `node --test {file}`) |
-| `FACTORY_REQUIRE_COPILOT_REVIEW` | `true` | Wait for a Copilot review of the current head |
+| `FACTORY_REQUIRE_COPILOT_REVIEW` | `true` | Wait for a Copilot review of the current head (its open threads stop blocking once that review recommends approval) |
 | `FACTORY_AUTO_MERGE_DEFAULT_BRANCH` | `true` | Allow automatic merges into the default branch |
 | `FACTORY_AUTO_MERGE_INTEGRATION` | `false` | Treat integration PRs like any other PR (`scripts/setup-repo.sh --auto-merge-integration on` sets it) |
 | `FACTORY_SPEC_SESSION_TICKETS` | 4 | A fresh approved spec with 2 to this many tickets, all `ready-for-agent`, is built in one cloud agent session: the first ticket's agent builds them all, in issue order, in one PR into the spec branch, and the spec gets `lane:session`. The merge closes every ticket the PR lists; one the session missed, or all of them if it fails, go back to one session per ticket. The session gets the 90-minute limit once per ticket. `0` = one session per ticket |
@@ -392,7 +392,10 @@ review (CODEOWNERS covers the factory's code that runs and the constitution;
 agent-readable text has no owner, so the risk gate decides on it), the `test`,
 `tests-bite`, `analyze`, `dependency-review` and `factory/risk-gate` checks and
 no new CodeQL alerts at or above high severity (`code_scanning` rule). The
-default branch also enables automatic Copilot code review. On
+default branch also enables automatic Copilot code review, once when a pull
+request is ready (`review_on_push` is off): the risk gate asks for a review of
+each later head once the agent's session is over, so a fix round that pushes
+several commits gets one review. On
 `factory/**` the checks are not enforced on branch creation
 (`do_not_enforce_on_create`); otherwise the dispatcher cannot create
 `factory/spec-N` (422 "Reference update failed"). No

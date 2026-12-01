@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState, presetManifest } from "./github.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, lastUpdate, loadState, presetManifest } from "./github.mjs";
 import { mapCodebasePrompt } from "./codebase.mjs";
 import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
 import { threadsOf } from "./threads.mjs";
@@ -213,10 +213,11 @@ async function startServer(entry) {
     try {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
       if (req.method === "GET" && path === "/api/state") {
-        // The refresh button asks for fresh data; pushes and polls take the 10 s cache.
+        // The refresh button and a moved pulse ask for fresh data; pushes and the minute poll take the 10 s cache.
         const data = await stateFor(entry, query === "fresh=1");
         return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab), viewer: entry.viewer, scope: (await readScopes())[entry.repo] || null });
       }
+      if (req.method === "GET" && path === "/api/pulse") return send(200, { at: await lastUpdate(entry.repo) });
       if (req.method === "POST" && path === "/api/scope") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
         return send(200, await saveScope(entry.repo, JSON.parse(await readBody(req))));
