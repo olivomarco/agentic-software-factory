@@ -534,8 +534,9 @@ function ago(iso) {
 // How long a card waiting for a person has had no activity: amber after 2 days, red after 7.
 function idle(iso) {
   const days = (Date.now() - new Date(iso)) / 86400000;
-  if (!iso || days < 1 / 24) return iso ? el("span", { class: "item", textContent: ago(iso) }) : null;
-  const b = badge(`idle ${ago(iso).replace(/ ago$/, "")}`, days >= 7 ? "bad" : days >= 2 ? "warn" : "neutral");
+  if (!iso) return null;
+  const a = ago(iso);
+  const b = badge(a === "just now" ? a : `idle ${a.replace(/ ago$/, "")}`, days >= 7 ? "bad" : days >= 2 ? "warn" : "neutral");
   b.title = `No activity since ${new Date(iso).toLocaleString()}`;
   return b;
 }
