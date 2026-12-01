@@ -157,8 +157,14 @@ if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_CI
 fi
 
 # CodeQL and dependency review need GitHub Code Security on private repositories;
-# without it their checks can never pass, so nothing may require them.
+# without it their checks can never pass, so nothing may require them and their workflows go off.
 code_security="$(gh api "repos/$repo" --jq '.visibility == "public" or .security_and_analysis.code_security.status == "enabled" or .security_and_analysis.advanced_security.status == "enabled"')"
+for w in codeql.yml dependency-review.yml; do
+  if $code_security; then gh workflow enable "$w" --repo "$repo" >/dev/null 2>&1 || true
+  elif gh workflow disable "$w" --repo "$repo" >/dev/null 2>&1; then
+    echo "  $w turned off: no Code Security on this private repository (turn it on, then re-run setup)"
+  fi
+done
 
 if $ruleset; then
   echo "== Branch rulesets"

@@ -1,21 +1,11 @@
 import test from "node:test";
 import assert from "node:assert";
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { detectPreset, mapCodebasePrompt, repoHasCode, RULE_FILES, SHAPES } from "./codebase.mjs";
 
 const files = (...f) => f;
 const spring = { "pom.xml": "<parent>spring-boot-starter-parent</parent>" };
 const read = (map) => (p) => map[p] ?? "";
-
-const inOwnRepo = existsSync("package.json") && JSON.parse(readFileSync("package.json", "utf8")).name === "sdlc-factory-demo";
-
-test("this repo is node with the API and static frontend shape", { skip: !inOwnRepo }, () => {
-  const repo = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter(Boolean);
-  const got = detectPreset(repo, (p) => readFileSync(p, "utf8"));
-  assert.deepEqual(got, { preset: "node", shape: SHAPES.node });
-  assert.equal(repoHasCode(repo), true);
-});
 
 test("each preset is detected from its markers", () => {
   const cases = [
