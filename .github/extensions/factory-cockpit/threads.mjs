@@ -15,7 +15,7 @@ const YOURS = ["attention", "triage:agent", "triage:grill", "triage:spec", "tria
 export const isEpic = (i) => i.stage === "epic" || i.labels.includes("epic");
 
 // The coding agent assigns itself and authors its pull requests: it is no one to focus on.
-const humans = (logins) => [...new Set(logins.filter((l) => l && !/^(app\/)?copilot|\[bot\]$/i.test(l)))];
+const humans = (logins) => [...new Set(logins.filter((l) => l && !/^(?:(?:app\/)?copilot.*|.*\[bot\])$/i.test(l)))];
 
 export function threadsOf(state) {
   const closed = state.closed || {};
