@@ -17,6 +17,8 @@ function page(storage) {
   }
   const document = {
     documentElement: { dataset: {} },
+    listeners: {},
+    addEventListener(event, callback) { this.listeners[event] = callback; },
     getElementById: (id) => elements[id],
   };
   const context = vm.createContext({
@@ -85,4 +87,18 @@ test("dark theme keeps overdue dates and the date focus indicator visible", () =
   const css = readFileSync(path.join(__dirname, "styles.css"), "utf8");
   assert.match(css, /:root\[data-theme="dark"\] \.overdue \.due\s*\{[^}]*color:\s*#ff9aab\s*;/);
   assert.match(css, /:root\[data-theme="dark"\] #new-due:focus-visible,[^{]*\{[^}]*outline-color:\s*#cfbfff\s*;/);
+});
+
+test("pressing / focuses the new todo input", async () => {
+  const { document, elements, run } = page(() => ({ getItem: () => null, setItem() {} }));
+  let focused = false;
+  elements["new-title"].focus = () => { focused = true; };
+  run("logic.js");
+  run("app.js");
+  let prevented = false;
+  document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+  assert.ok(focused && prevented);
+  focused = false;
+  document.listeners.keydown({ key: "/", target: { tagName: "INPUT" }, preventDefault() {} });
+  assert.equal(focused, false);
 });

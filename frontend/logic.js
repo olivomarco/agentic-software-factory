@@ -35,6 +35,13 @@ function themeButtonText(theme) {
   return theme === "dark" ? "Dark mode: on" : "Dark mode: off";
 }
 
+function isFocusShortcut(event) {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const target = event.target;
+  if (!target) return true;
+  return !(target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+}
+
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
@@ -43,4 +50,5 @@ if (typeof module !== "undefined") module.exports = {
     saveTheme,
     toggleTheme,
     themeButtonText,
+    isFocusShortcut,
   };

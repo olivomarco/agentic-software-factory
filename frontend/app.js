@@ -59,6 +59,12 @@ form.addEventListener("submit", async (event) => {
   refresh();
 });
 
+document.addEventListener("keydown", (event) => {
+  if (!isFocusShortcut(event)) return;
+  event.preventDefault();
+  input.focus();
+});
+
 const themeButton = document.getElementById("theme-toggle");
 let theme = document.documentElement.dataset.theme;
 
