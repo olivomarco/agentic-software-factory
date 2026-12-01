@@ -302,7 +302,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
     if (!assignedAt && !issue.assignees.some(isCopilot)) return;
     const since = Math.max(assignedAt || readyAt, lastTime(markers));
     const open = prs.filter((p) => p.state === "open").pop();
-    const closedPr = open ? null : prs.filter((p) => p.state === "closed" && !p.merged_at).pop();
+    // Only a PR closed during this attempt failed it: a Retry starts after the last one closed.
+    const closedPr = open ? null : prs.filter((p) => p.state === "closed" && !p.merged_at && Date.parse(p.closed_at) > since).pop();
     const pr = open ? { title: open.title, draft: open.draft, timeline: await timelineOf(open.number) } : null;
     const session = await sessionOf(parent);
     // A session building a whole spec gets the time of one per ticket.

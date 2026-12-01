@@ -263,6 +263,20 @@ test("a pull request that only mentions a ticket is not taken for its agent pull
   assert.ok(!writes.some((w) => w.issue_number === 73 || w.pull_number === 73), "#73 is left alone");
 });
 
+test("a retried ticket is not failed again by the pull request closed before the retry", async () => {
+  // #4: Retry assigned the agent, and 26 s later its old closed PR #77 failed it again.
+  const ref = { event: "cross-referenced", source: { issue: { number: 77, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-27T10:00:00Z" };
+  const old = { number: 77, state: "closed", merged_at: null, closed_at: "2026-11-30T15:53:24Z", body: "Fixes #4", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const now = new Date().toISOString();
+  const timeline = [ref, { event: "labeled", label: { name: "ready-for-agent" }, created_at: now }, { event: "assigned", assignee: { login: "Copilot" }, created_at: now }];
+  const ticket = { number: 4, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline };
+  const writes = await sweep({ tickets: [ticket], ticketPrs: [old], openPrs: [] });
+  assert.ok(!writes.some((w) => w.key === "issues.addLabels" && w.labels.includes("agent:failed")), "the new attempt runs");
+  const closedLater = { ...old, closed_at: new Date(Date.now() + 1000).toISOString() };
+  const again = await sweep({ tickets: [ticket], ticketPrs: [closedLater], openPrs: [] });
+  assert.ok(again.some((w) => w.key === "issues.addLabels" && w.labels.includes("agent:failed")), "a PR closed during this attempt still fails it");
+});
+
 test("a ticket whose pull request waits on a human frees its agent slot", async () => {
   const waiting = { number: 1, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline: [{ event: "assigned", assignee: { login: "Copilot" }, created_at: new Date().toISOString() }] };
   const next = { number: 2, labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
