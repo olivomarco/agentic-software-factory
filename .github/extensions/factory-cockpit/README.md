@@ -65,18 +65,26 @@ Epics are not threads: they group their features in In flight.
 
 ## Three lenses
 
-- **Your move**: every decision waiting for a person, oldest first, each led by
-  its verb (Approve for agent, Grill, Spec it, Approve spec, Approve head,
-  Mark ready, Recover, Re-run…) with its buttons inline. The count turns red
-  when it is not empty. A row for a ticket or a pull request names the thread it
+- **Your move**: every decision waiting for a person, as a queue. A strip on top
+  says what the factory did since you last looked (shipped, in review, agent
+  coding). The next decision fills a card with its verb (Approve for agent,
+  Grill, Spec it, Approve spec, Approve head, Mark ready, Recover, Re-run…), why,
+  a time estimate, and its buttons; Skip sends it to the end. The rest fold into
+  three groups, in this order: **Ship it** (merges and drafts), **Unstick it**
+  (failures and hand-offs) and **Shape it** (ideas to settle), quickest first
+  within each, then oldest. A group offers one-confirmation batches (Mark all
+  ready, Re-run all, Retry all, Re-triage all, Approve all for agent) when two
+  or more of its rows qualify; approving a head is never batched. A decision you
+  act on leaves the queue at once while the factory catches up. An empty queue
+  says All clear. The count turns red when it is not empty. A row for a ticket or a pull request names the thread it
   belongs to. A draft pull request is the agent still working, so it is not your
   move until no agent session runs on its branch.
-- **In flight**: one row per open thread with its step, ticket count, the pull
-  request that ships it and its checks, and whose move it is (you, the factory,
-  or the reporter). Epics are headings with their shipped count; the rest is
-  listed closest to done first.
-- **Shipped**: threads closed among the 50 most recently closed issues, shipped
-  first, then dropped.
+- **In flight**: a board with a column per step (Idea, Shape, Build, Ship). A
+  card shows its ticket count, the pull request checks and its epic; a card
+  whose next move is yours has a red border, and each column header counts
+  them.
+- **Shipped**: a timeline by day of the threads closed among the 50 most
+  recently closed issues. Dropped ones fold away below.
 
 Click a title to open its **thread view**: the step track, your move on it (or
 what the factory is doing), the issue or spec, the tickets with their pull
@@ -129,7 +137,7 @@ in flight and the shipped ones; `show` switches the lens or opens a thread;
 deliberately not exposed to it: approving a spec, starting the agent and
 approving a risky PR stay a human click.
 
-Keyboard: `/` jumps, `r` refreshes, `1` `2` `3` `4` switch lenses, `Esc` clears the search or leaves the thread. Rarely used actions
+Keyboard: `/` jumps, `r` refreshes, `j` `k` move between decisions, `Enter` takes the focused one's main action, `s` skips the next one, `1` `2` `3` `4` switch lenses, `Esc` clears the search or leaves the thread. Rarely used actions
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 
