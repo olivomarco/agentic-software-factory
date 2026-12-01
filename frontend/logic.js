@@ -64,6 +64,11 @@ function isFocusShortcut({ key, ctrlKey, metaKey, altKey }, isEditable) {
   return key === "/" && !ctrlKey && !metaKey && !altKey && !isEditable;
 }
 
+function focusTargetAfterDelete(index, length) {
+  if (length <= 1) return { type: "input" };
+  return { type: "todo", index: index < length - 1 ? index : index - 1 };
+}
+
 if (typeof module !== "undefined") module.exports = {
   isOverdue,
   reminderCue,
@@ -78,4 +83,5 @@ if (typeof module !== "undefined") module.exports = {
   toggleTheme,
   themeButtonText,
   isFocusShortcut,
+  focusTargetAfterDelete,
 };

@@ -35,7 +35,7 @@ async function api(path, options) {
 
 let midnightTimer;
 
-async function refresh() {
+async function refresh(focusTarget) {
   clearTimeout(midnightTimer);
   midnightTimer = setTimeout(refresh, msUntilNextMidnight(new Date()) + 1000);
   const todos = await api("/api/todos");
@@ -43,8 +43,9 @@ async function refresh() {
     btn.setAttribute("aria-pressed", String(btn.dataset.filter === currentFilter)),
   );
   const today = new Date().toLocaleDateString("en-CA");
+  const visible = filterTodos(todos, currentFilter);
   listEl.replaceChildren(
-    ...filterTodos(todos, currentFilter).map((todo) => {
+    ...visible.map((todo, index) => {
       const li = document.createElement("li");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -71,7 +72,7 @@ async function refresh() {
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
         await api(`/api/todos/${todo.id}`, { method: "DELETE" });
-        refresh();
+        refresh(focusTargetAfterDelete(index, visible.length));
       });
       li.append(checkbox, label, due, ...(cueText ? [cue] : []), remove);
       return li;
@@ -81,6 +82,12 @@ async function refresh() {
   emptyStateEl.hidden = !showEmptyState(todos);
   summaryEl.textContent = summaryText(todos);
   document.title = titleText(todos);
+  if (focusTarget) {
+    const el = focusTarget.type === "input"
+      ? input
+      : listEl.children[focusTarget.index].querySelector("button");
+    el.focus();
+  }
 }
 
 form.addEventListener("submit", async (event) => {

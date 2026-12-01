@@ -15,6 +15,8 @@ function page(storage, overrides = {}) {
       setAttribute(name, value) { this.attributes[name] = value; },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
+      querySelector(selector) { return this.children.find((c) => c.tagName === selector.toUpperCase()); },
+      focus() { document.activeElement = this; },
     };
   }
   const elements = {};
@@ -27,6 +29,7 @@ function page(storage, overrides = {}) {
   }));
   elements["empty-state"].hidden = true;
   const document = {
+    activeElement: null,
     documentElement: { dataset: {} },
     listeners: {},
     addEventListener(event, callback) { this.listeners[event] = callback; },
@@ -397,4 +400,30 @@ test("the shortcut can be disabled, restored and saved", () => {
   second.elements["new-title"].focus = () => { focused = true; };
   second.document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() {} });
   assert.equal(focused, true);
+});
+
+test("deleting a todo moves focus to the next, previous or new-todo control", async () => {
+  let todos = [1, 2, 3].map((id) => ({ id, title: `T${id}`, done: false, dueDate: null }));
+  const { document, elements, run, runHead } = page(() => null, {
+    fetch: async (url, options) => {
+      if (options?.method === "DELETE") {
+        todos = todos.filter((t) => t.id !== Number(url.split("/").pop()));
+        return { status: 204 };
+      }
+      return { json: async () => todos.map((t) => ({ ...t })) };
+    },
+  });
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  const remove = (i) => elements["todo-list"].children[i].children.find((c) => c.tagName === "BUTTON");
+  const del = async (i) => { await remove(i).listeners.click(); await new Promise(setImmediate); };
+
+  await del(1);
+  assert.equal(document.activeElement, remove(1));
+  assert.equal(elements["todo-list"].children[1].children[1].textContent, "T3");
+  await del(1);
+  assert.equal(document.activeElement, remove(0));
+  await del(0);
+  assert.equal(document.activeElement, elements["new-title"]);
 });
