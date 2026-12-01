@@ -43,7 +43,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
       get: (_, fn) => {
         const key = `${ns}.${fn}`;
         const f = async (a) => {
-          if (/^(create|add|update)/.test(fn)) writes.push({ key, ...a });
+          if (/^(create|add|update)|^removeAssignees$/.test(fn)) writes.push({ key, ...a });
           const d = data[key];
           return { data: typeof d === "function" ? d(a) : d ?? [] };
         };
@@ -275,6 +275,18 @@ test("a retried ticket is not failed again by the pull request closed before the
   const closedLater = { ...old, closed_at: new Date(Date.now() + 1000).toISOString() };
   const again = await sweep({ tickets: [ticket], ticketPrs: [closedLater], openPrs: [] });
   assert.ok(again.some((w) => w.key === "issues.addLabels" && w.labels.includes("agent:failed")), "a PR closed during this attempt still fails it");
+});
+
+test("a failed ticket unassigns the agent by its bot login, and a Retry counts from its ready-for-agent label", async () => {
+  // #4: removing "Copilot" is a silent no-op, so the old assignment stayed and judged every Retry.
+  const ref = { event: "cross-referenced", source: { issue: { number: 77, pull_request: {}, repository: { full_name: "o/r" } } }, created_at: "2026-11-27T10:00:00Z" };
+  const old = { number: 77, state: "closed", merged_at: null, closed_at: "2026-11-30T15:53:24Z", body: "Fixes #4", head: { ref: "copilot/x", repo: { full_name: "o/r" } }, base: { ref: "main" } };
+  const assigned = { event: "assigned", assignee: { login: "Copilot" }, created_at: "2026-11-27T09:00:00Z" };
+  const ticket = (timeline) => ({ number: 4, labels: [{ name: "status:in-progress" }], assignees: [{ login: "Copilot" }], timeline });
+  const failed = await sweep({ tickets: [ticket([assigned, ref])], ticketPrs: [old], openPrs: [] });
+  assert.deepStrictEqual(failed.find((w) => w.key === "issues.removeAssignees")?.assignees, ["copilot-swe-agent[bot]", "copilot-swe-agent"]);
+  const retried = await sweep({ tickets: [ticket([assigned, ref, { event: "labeled", label: { name: "ready-for-agent" }, created_at: new Date().toISOString() }])], ticketPrs: [old], openPrs: [] });
+  assert.ok(!retried.some((w) => w.key === "issues.addLabels" && w.labels.includes("agent:failed")), "the Retry runs");
 });
 
 test("a ticket whose pull request waits on a human frees its agent slot", async () => {

@@ -254,10 +254,10 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const sessionNote = (spec, tickets) =>
     `This ticket starts spec #${spec}. In this one session and pull request, build all of its open tickets in this order: ${tickets.map((t) => `#${t}`).join(", ")}. Read each issue, make one commit per ticket and run \`npm test\` after each. Start the pull request body with one closing line per ticket: ${tickets.map((t) => `"Fixes #${t}"`).join(", ")}.`;
   const baseFor = (parent) => (parent && parent.labels.some((l) => (l.name || l) === "spec:approved") ? specBranch(parent.number) : defaultBranch);
-  const unassignAgent = (issue) => {
-    const logins = issue.assignees.filter(isCopilot).map((a) => a.login);
-    return logins.length ? github.rest.issues.removeAssignees({ owner, repo, issue_number: issue.number, assignees: logins }) : null;
-  };
+  // The issue shows the agent as "Copilot", but only its bot login unassigns it:
+  // removing "Copilot" is a silent no-op.
+  const unassignAgent = (issue) =>
+    issue.assignees.some(isCopilot) ? github.rest.issues.removeAssignees({ owner, repo, issue_number: issue.number, assignees: COPILOT_LOGINS }) : null;
 
   async function cancelAgentRuns(branch) {
     const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { owner, repo, branch, status: "in_progress", per_page: 100 });
@@ -300,7 +300,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const assignedAt = lastTime(timeline.filter((e) => e.event === "assigned" && isCopilot(e.assignee)));
     // Only tickets the agent was given: a human may mark their own work in progress.
     if (!assignedAt && !issue.assignees.some(isCopilot)) return;
-    const since = Math.max(assignedAt || readyAt, lastTime(markers));
+    // A Retry (ready-for-agent again) starts a new attempt even if the assignment did not change.
+    const since = Math.max(assignedAt, readyAt, lastTime(markers));
     const open = prs.filter((p) => p.state === "open").pop();
     // Only a PR closed during this attempt failed it: a Retry starts after the last one closed.
     const closedPr = open ? null : prs.filter((p) => p.state === "closed" && !p.merged_at && Date.parse(p.closed_at) > since).pop();
@@ -550,6 +551,8 @@ module.exports = async ({ github, bot = github, context, core }) => {
       }
       if (!mayStart(`#${n}`)) return "skipped";
       const session = base !== defaultBranch && specSessionTickets > 0 ? specSession(await subIssues(parent.number), specSessionTickets) : null;
+      // A leftover assignment (a ticket retried by hand) would make this one a no-op: no session starts.
+      await unassignAgent(issue);
       if (!(await assignAgent(n, base, session && sessionNote(parent.number, session)))) {
         throw new Error(
           `could not assign the Copilot cloud agent. Check that the cloud agent is enabled and that GH_AW_AGENT_TOKEN in the copilot-agent environment is a user token (see docs/factory.md).`,
