@@ -18,7 +18,8 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 // vars: [{ name, value }] or null when unreadable, stack: parsed stack.json or
 // null, presets: preset ids, profiles: constitution profile names,
 // pulls: [{ number, url, head }], deployment: { state, name? } from
-// policy.deploymentStatus, or undefined when unreadable }
+// policy.deploymentStatus, or undefined when unreadable, setup: setupFacts
+// (labels, environment, secrets, actions; each null when unreadable) }
 export function foundationsOf(facts) {
   const files = new Set(facts.files || []);
   const frontend = Boolean(facts.frontend);
@@ -51,6 +52,8 @@ export function foundationsOf(facts) {
     preset: code.preset || null,
     shape: code.shape || null,
   });
+  const checks = setupChecks(facts.setup || {}, facts.vars);
+  items.unshift({ name: "setup", applies: true, required: false, done: checks.every((c) => c.ok !== false), checks });
   const dep = facts.deployment;
   items.push({
     name: "deployment",
@@ -70,6 +73,20 @@ export function foundationsOf(facts) {
   return foundations;
 }
 
+// A sample of what setup-repo.sh creates: the labels the cockpit and the
+// dispatcher write first, and a variable it always sets.
+const SETUP_LABELS = ["needs-triage", "ready-for-agent", "status:in-progress", "spec:approved", "risk:low", "risk:high"];
+function setupChecks({ labels, environment, secrets, actions }, vars) {
+  const missing = labels && SETUP_LABELS.filter((l) => !labels.includes(l));
+  return [
+    { name: "labels", text: "Factory labels", ok: missing ? !missing.length : null, detail: missing?.length ? `missing ${missing.join(", ")}` : "" },
+    { name: "variables", text: "Factory variables", ok: Array.isArray(vars) ? vars.some((v) => v.name === "FACTORY_MAX_ACTIVE") : null },
+    { name: "environment", text: "copilot-agent environment", ok: environment ?? null },
+    { name: "token", text: "Agent token (GH_AW_AGENT_TOKEN)", ok: secrets ? secrets.includes("GH_AW_AGENT_TOKEN") : environment === false ? false : null },
+    { name: "actions", text: "GitHub Actions on", ok: actions ?? null },
+  ];
+}
+
 // Why an action is refused, or null when it is allowed.
 export function lockReason(foundations, action) {
   if (!foundations?.locked || !LOCKED_ACTIONS.includes(action)) return null;
@@ -81,7 +98,7 @@ export function lockReason(foundations, action) {
 // a required item is missing (whatever FACTORY_FOUNDATIONS says), else Your move.
 export function landingTab(foundations, explicit) {
   if (explicit) return explicit;
-  return foundations?.missing?.length ? "foundations" : "move";
+  return foundations?.missing?.length || foundations?.items?.some((i) => i.name === "setup" && !i.done) ? "foundations" : "move";
 }
 
 const APP_FILES = ["ARCHITECTURE.md", "PRODUCT.md", "DESIGN.md"];
@@ -92,7 +109,8 @@ const PRESETS_DIR = ".github/factory/presets";
 // is a preset or profile id ("" when the item has none); manifest is the
 // preset's parsed JSON ({ files, architecture, invariantsTest }) when the repo
 // has one. Nothing here runs anything: the agent does the work, and asks first.
-export function foundationsPrompt(repo, item, choice, mode, manifest = null) {
+export function foundationsPrompt(repo, item, choice, mode, manifest = null, checks = []) {
+  if (item === "setup") return setupPrompt(repo, checks);
   const found = FOUNDATIONS.find((f) => f.name === item);
   const files = found ? found.files : item === "stack" ? ["stack.json"] : [item];
   const redo = mode === "redo";
@@ -100,11 +118,11 @@ export function foundationsPrompt(repo, item, choice, mode, manifest = null) {
   if (choice && item === "stack") {
     const list = manifest ? [...(manifest.files || []), manifest.architecture, manifest.invariantsTest].filter(Boolean) : [];
     lines.push(
-      `Chosen preset: ${choice}, in the folder ${PRESETS_DIR}/${choice}/ with its manifest ${PRESETS_DIR}/${choice}.json.`,
+      `Chosen preset: ${choice}, in the folder ${PRESETS_DIR}/${choice}/ with its manifest ${PRESETS_DIR}/${choice}/manifest.json.`,
       list.length ? `The manifest names these files: ${list.join(", ")}. Cover every one.` : "Read the manifest for its files, architecture and invariantsTest, and cover every one.",
     );
   } else if (choice) {
-    lines.push(`Chosen profile: ${choice}, the file ${PRESETS_DIR}/${choice}.`);
+    lines.push(`Chosen profile: ${choice}, the file ${PRESETS_DIR}/constitution/${choice}.md.`);
   } else {
     lines.push(`There is nothing to pick from${item === "stack" ? " (no presets in this repo)" : ""}: interview me, one question at a time with the ask_user tool, and write ${files.join(", ")} from my answers.`);
   }
@@ -117,10 +135,25 @@ export function foundationsPrompt(repo, item, choice, mode, manifest = null) {
       ? "Read the current files and update them in place, keeping this repo's own decisions. Do not re-render them from the preset."
       : "Render and adjust the files for this repo.",
   );
-  if (item === "stack") lines.push("Write stack.json from the manifest.");
+  if (item === "stack") lines.push(`Write .github/factory/stack.json from the manifest, with "preset": "${choice}".`);
   lines.push(
     `Work on branch foundations/${item}. Open one pull request into the default branch, with a body written with the pr skill and \`**Door:** ${ONE_WAY.includes(item) ? "one-way" : "two-way"}\`.`,
     "Ask me before every push.",
   );
   return lines.join("\n");
+}
+
+// Connect the factory: scripts/setup-repo.sh, run by the agent with the person
+// watching. Tokens never pass through the chat.
+function setupPrompt(repo, checks) {
+  const gaps = checks.filter((c) => c.ok === false).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
+  return [
+    `Connect ${repo} to the software factory with scripts/setup-repo.sh --repo ${repo}. Read the script's header and the "Setup" section of docs/factory.md first.`,
+    gaps.length ? `The cockpit found these missing: ${gaps.join("; ")}.` : "The cockpit could not read every setting (no admin rights?): check them as you go.",
+    "Tell me in a few lines what the script changes, then ask me, with the ask_user tool, whether to run it and with which options: --owner (my handle for CODEOWNERS, a local edit to commit through a pull request) and --project (needs `gh auth refresh -s project`).",
+    "Never ask me to paste a token into the chat. When GH_AW_AGENT_TOKEN is missing after the script has created the copilot-agent environment, explain the token it needs (docs/factory.md, \"The agent token\") and tell me to run `gh secret set GH_AW_AGENT_TOKEN --repo " + repo + " --env copilot-agent` myself in a terminal: gh asks for the value.",
+    "If the rulesets cannot be applied (a private repository on a free plan), stop and offer to re-run with --no-ruleset, saying what that gives up.",
+    `If GitHub Actions are off, ask me before turning them on with \`gh api -X PUT repos/${repo}/actions/permissions -F enabled=true\`.`,
+    "End with the manual steps the script cannot do (docs/factory.md Setup, steps 4 to 6) as a checklist.",
+  ].join("\n");
 }

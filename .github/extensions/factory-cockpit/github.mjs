@@ -231,7 +231,7 @@ function factoryOf(vars, issues, sessions) {
 const contents = (repo, path, api = ghJson) => api(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
 
 export async function presetManifest(repo, choice) {
-  const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}.json`);
+  const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}/manifest.json`);
   try {
     return JSON.parse(Buffer.from(f.content, "base64").toString("utf8"));
   } catch {
@@ -268,12 +268,41 @@ export async function deploymentFacts(repo, api = ghJson) {
   return deploymentStatus(architecture, (p) => adrs[p] ?? null);
 }
 
+// The catalogue: one folder per stack preset (presets/<id>/manifest.json) and
+// the constitution profiles as files in presets/constitution/.
+export async function presetFacts(repo, api = ghJson) {
+  const [dir, profiles] = await Promise.all([
+    contents(repo, ".github/factory/presets", api),
+    contents(repo, ".github/factory/presets/constitution", api),
+  ]);
+  const list = (x) => (Array.isArray(x) ? x : []);
+  return {
+    presets: list(dir).filter((f) => f.type === "dir" && f.name !== "constitution").map((f) => f.name),
+    profiles: list(profiles).filter((f) => f.type === "file" && f.name.endsWith(".md")).map((f) => f.name.slice(0, -3)),
+  };
+}
+
+// What scripts/setup-repo.sh sets up. Each fact is null when it cannot be read
+// (no admin rights), so only a known gap shows as missing.
+export async function setupFacts(repo, api = ghJson) {
+  const known = (p) => p.catch(() => null);
+  const exists = (path) => api(["api", path]).then(() => true, (e) => (/HTTP 404/.test(e.stderr || e.message) ? false : null));
+  const [labels, environment, secrets, actions] = await Promise.all([
+    known(api(["label", "list", "--repo", repo, "--limit", "500", "--json", "name"]).then((l) => l.map((x) => x.name))),
+    exists(`repos/${repo}/environments/copilot-agent`),
+    known(api(["api", `repos/${repo}/environments/copilot-agent/secrets`]).then((x) => x.secrets.map((s) => s.name))),
+    known(api(["api", `repos/${repo}/actions/permissions`]).then((x) => x.enabled)),
+  ]);
+  return { labels, environment, secrets, actions };
+}
+
 async function foundationFacts(repo, vars, prs) {
-  const [root, stackFile, presetFiles, deployment] = await Promise.all([
+  const [root, stackFile, catalogue, deployment, setup] = await Promise.all([
     contents(repo, ""),
     contents(repo, ".github/factory/stack.json"),
-    contents(repo, ".github/factory/presets"),
+    presetFacts(repo),
     deploymentFacts(repo).catch(() => undefined),
+    setupFacts(repo),
   ]);
   if (!Array.isArray(root)) throw new Error("repository root unreadable");
   const names = root.map((f) => f.name);
@@ -281,16 +310,15 @@ async function foundationFacts(repo, vars, prs) {
   try {
     stack = JSON.parse(Buffer.from(stackFile.content, "base64").toString("utf8"));
   } catch {}
-  const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
   return {
     files: names,
     code: await codeFacts(repo),
     frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
     vars,
     stack,
-    presets: preset.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)),
-    profiles: preset.filter((n) => !n.endsWith(".json")),
+    ...catalogue,
     deployment,
+    setup,
     pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
   };
 }

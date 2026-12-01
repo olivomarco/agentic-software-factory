@@ -5,7 +5,9 @@ import { foundationsPrompt, foundationsOf, landingTab, lockReason, LOCKED_ACTION
 
 const { FOUNDATIONS, missingFoundations } = createRequire(import.meta.url)("../../factory/policy.cjs");
 const ALL = FOUNDATIONS.flatMap((f) => f.files);
-const facts = (over = {}) => ({ files: ALL, frontend: true, vars: [], stack: null, presets: [], profiles: [], pulls: [], ...over });
+// A repo setup-repo.sh has connected, unless a test says otherwise.
+const facts = (over = {}) => ({ files: ALL, frontend: true, vars: [{ name: "FACTORY_MAX_ACTIVE", value: "10" }], stack: null, presets: [], profiles: [], pulls: [], ...over });
+const setupOf = (f) => f.items.find((i) => i.name === "setup");
 const without = (...gone) => ALL.filter((f) => !gone.includes(f));
 
 test("a missing CONSTITUTION.md locks the cockpit and names the file", () => {
@@ -161,4 +163,35 @@ test("deployment is an optional item, done once an accepted ADR states an outcom
   assert.equal(dep({ state: "target", name: "Azure" }).done, true);
   assert.equal(dep({ state: "target", name: "Azure" }).outcome, "target Azure");
   assert.equal(dep({ state: "deferred" }).outcome, "deferred");
+});
+
+test("a fresh repo (no labels, variables, environment or token) needs setup and lands on Foundations", () => {
+  const f = foundationsOf(facts({ vars: [], setup: { labels: ["bug"], environment: false, secrets: null, actions: true } }));
+  const setup = setupOf(f);
+  assert.equal(setup.done, false);
+  assert.deepEqual(setup.checks.map((c) => [c.name, c.ok]), [["labels", false], ["variables", false], ["environment", false], ["token", false], ["actions", true]]);
+  assert.match(setup.checks[0].detail, /needs-triage/);
+  assert.equal(landingTab(f), "foundations");
+  assert.equal(f.locked, false, "setup alone does not lock: the files do");
+});
+
+test("setup facts nobody could read are unknown, not missing", () => {
+  const setup = setupOf(foundationsOf(facts({ vars: null, setup: { labels: null, environment: null, secrets: null, actions: null } })));
+  assert.equal(setup.done, true);
+  assert.ok(setup.checks.every((c) => c.ok === null));
+});
+
+test("the setup prompt names the gaps and keeps tokens out of the chat", () => {
+  const p = foundationsPrompt("o/r", "setup", "", "apply", null, [{ text: "Factory labels", ok: false, detail: "missing needs-triage" }, { text: "GitHub Actions on", ok: true }]);
+  assert.match(p, /scripts\/setup-repo\.sh --repo o\/r/);
+  assert.match(p, /Factory labels \(missing needs-triage\)/);
+  assert.doesNotMatch(p, /GitHub Actions on\b.*missing/);
+  assert.match(p, /Never ask me to paste a token/);
+  assert.match(p, /gh secret set GH_AW_AGENT_TOKEN --repo o\/r --env copilot-agent/);
+});
+
+test("preset and profile prompts point at the catalogue's real paths", () => {
+  assert.match(foundationsPrompt("o/r", "stack", "node", "apply"), /presets\/node\/manifest\.json/);
+  assert.match(foundationsPrompt("o/r", "stack", "node", "apply"), /"preset": "node"/);
+  assert.match(foundationsPrompt("o/r", "constitution", "strict", "apply"), /presets\/constitution\/strict\.md/);
 });
