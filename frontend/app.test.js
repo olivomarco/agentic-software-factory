@@ -4,7 +4,7 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, todos = []) {
   const elements = {};
   for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
     elements[id] = {
@@ -18,10 +18,11 @@ function page(storage) {
   const document = {
     documentElement: { dataset: {} },
     getElementById: (id) => elements[id],
+    createElement: () => ({ addEventListener() {}, append() {} }),
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch: async () => ({ json: async () => todos }),
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -48,6 +49,14 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
+});
+
+test("the page title shows the remaining count", async () => {
+  const { document, run, runHead } = page(() => ({ getItem: () => null }), [{ done: false }, { done: true }, { done: false }]);
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  assert.equal(document.title, "(2) Todo");
 });
 
 test("saved dark theme is applied before the stylesheet loads", () => {

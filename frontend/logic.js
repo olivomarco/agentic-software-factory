@@ -7,6 +7,11 @@ function summaryText(todos) {
   return n === 1 ? "1 item left" : `${n} items left`;
 }
 
+function titleText(todos) {
+  const n = remainingCount(todos);
+  return n === 0 ? "Todo" : `(${n}) Todo`;
+}
+
 function isOverdue(todo, today) {
   return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
 }
@@ -39,6 +44,7 @@ if (typeof module !== "undefined") module.exports = {
     isOverdue,
     remainingCount,
     summaryText,
+    titleText,
     loadTheme,
     saveTheme,
     toggleTheme,

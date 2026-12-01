@@ -4,6 +4,7 @@ const {
   isOverdue,
   remainingCount,
   summaryText,
+  titleText,
   loadTheme,
   saveTheme,
   toggleTheme,
@@ -69,4 +70,10 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("titleText shows the active count, and plain title at zero", () => {
+  assert.equal(titleText([]), "Todo");
+  assert.equal(titleText([{ done: true }]), "Todo");
+  assert.equal(titleText([{ done: false }, { done: true }, { done: false }]), "(2) Todo");
 });
