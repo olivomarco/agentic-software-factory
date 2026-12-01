@@ -9,6 +9,7 @@ const {
   saveTheme,
   toggleTheme,
   themeButtonText,
+  isFocusShortcut,
 } = require("./logic");
 
 test("counts only incomplete todos", () => {
@@ -98,4 +99,15 @@ test("toggleTheme flips and the label reflects the mode", () => {
   assert.equal(toggleTheme("dark"), "light");
   assert.equal(themeButtonText("dark"), "Dark mode: on");
   assert.equal(themeButtonText("light"), "Dark mode: off");
+});
+
+test("the focus shortcut requires / without modifiers outside editable controls", () => {
+  const plain = { key: "/", ctrlKey: false, metaKey: false, altKey: false };
+  assert.equal(isFocusShortcut(plain, false), true);
+  assert.equal(isFocusShortcut({ ...plain, shiftKey: true }, false), true);
+  assert.equal(isFocusShortcut(plain, true), false);
+  assert.equal(isFocusShortcut({ ...plain, key: "a" }, false), false);
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.equal(isFocusShortcut({ ...plain, [modifier]: true }, false), false);
+  }
 });

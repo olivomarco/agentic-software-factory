@@ -6,8 +6,10 @@ import { createRequire } from "node:module";
 
 // Shared with the dispatcher and the project sync, so the queue and the board agree.
 const require = createRequire(import.meta.url);
-const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
+const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE, deploymentStatus } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
+import { detectPreset, repoHasCode } from "./codebase.mjs";
+import { foundationsOf } from "./foundations.mjs";
 
 // Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
 // so the cockpit can lead with the matching action.
@@ -74,7 +76,7 @@ function gateOf(rollup) {
 // steps 4-5): the verdict on this head, or "reviewing" once the dispatcher
 // started it, and how many fix rounds it asked for.
 export function acceptanceOf(p, check) {
-  const mode = acceptanceMode(p.headRefName);
+  const mode = acceptanceMode(p.headRefName, p.baseRefName);
   if (!mode) return null;
   const bodies = (p.comments || []).map((c) => c.body || "");
   const started = bodies.some((b) => ACCEPTANCE_MARKER_RE.exec(b)?.[1] === p.headRefOid);
@@ -83,7 +85,7 @@ export function acceptanceOf(p, check) {
     mode,
     verdict: concluded ? check.state : check || started ? "reviewing" : null,
     url: check?.url || null,
-    rounds: mode === "ticket" ? bodies.filter((b) => parseFixRequest(b)).length : 0,
+    rounds: bodies.filter((b) => parseFixRequest(b)).length,
   };
 }
 
@@ -91,11 +93,11 @@ const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 
 const dayAgo = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 19);
 
-// Cloud agent sessions started in the last 24 hours, counted as the dispatcher
-// does (sessions.cjs). Agent runs are "dynamic" events, so this skips the rest.
+// Cloud agent sessions started in the last 24 hours, as the dispatcher counts
+// them (sessions.cjs). Agent runs are "dynamic" events, so this skips the rest.
 async function agentSessions(repo) {
   const pages = await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/actions/runs?per_page=100&event=dynamic&created=>=${dayAgo()}`]);
-  return pages.flatMap((p) => p.workflow_runs || []).filter((r) => r.path?.startsWith(AGENT_RUN_PATH)).length;
+  return pages.flatMap((p) => p.workflow_runs || []).filter((r) => r.path?.startsWith(AGENT_RUN_PATH));
 }
 
 // Failed workflow runs of the last day that nothing has fixed since: only the
@@ -162,6 +164,7 @@ async function withTickets(repo, spec) {
       title: t.title,
       url: t.html_url,
       state: t.state,
+      reason: t.state_reason || null,
       labels: names(t.labels),
       blockedBy: t.issue_dependencies_summary?.blocked_by ?? 0,
     })),
@@ -215,12 +218,88 @@ function factoryOf(vars, issues, sessions) {
   return {
     paused: v.FACTORY_PAUSED === "true",
     active: issues.filter((i) => i.labels.includes("status:in-progress")).length,
-    maxActive: Number(v.FACTORY_MAX_ACTIVE || 3),
+    maxActive: Number(v.FACTORY_MAX_ACTIVE || 10),
     sessions,
-    maxSessions: Number(v.FACTORY_MAX_SESSIONS_PER_DAY || 20),
+    maxSessions: Number(v.FACTORY_MAX_SESSIONS_PER_DAY || 120),
     maxFixRounds: Number(v.FACTORY_MAX_FIX_ROUNDS || 2),
     known: Boolean(vars),
   };
+}
+
+// Foundations facts from the default branch (the contents API reads it when no
+// ref is given). A missing path reads as nothing.
+const contents = (repo, path, api = ghJson) => api(["api", `repos/${repo}/contents/${path}`]).catch(() => null);
+
+export async function presetManifest(repo, choice) {
+  const f = await contents(repo, `.github/factory/presets/${encodeURIComponent(choice)}.json`);
+  try {
+    return JSON.parse(Buffer.from(f.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// Whether the repo has code, and the preset and shape detected from the
+// default branch's tracked files (manifests read through the contents API).
+// An unreadable tree is { failed: true }, not "no code".
+export async function codeFacts(repo, api = ghJson) {
+  const tree = await api(["api", `repos/${repo}/git/trees/HEAD?recursive=1`]).catch(() => null);
+  if (!tree?.tree) return { failed: true };
+  const paths = tree.tree.filter((t) => t.type === "blob").map((t) => t.path);
+  const manifests = paths.filter((p) => /(?:^|\/)(package\.json|pom\.xml|build\.gradle.*)$/.test(p) && !/^(\.github|\.devcontainer|scripts|docs)\//.test(p));
+  const text = {};
+  await Promise.all(manifests.map(async (p) => {
+    const f = await contents(repo, p, api);
+    text[p] = f?.content ? Buffer.from(f.content, "base64").toString("utf8") : "";
+  }));
+  return { hasCode: repoHasCode(paths), ...detectPreset(paths, (p) => text[p] || "") };
+}
+
+// The deployment decision: the ADRs linked from ARCHITECTURE.md, judged by
+// policy.deploymentStatus. Unreadable reads as undefined (not shown).
+export async function deploymentFacts(repo, api = ghJson) {
+  const text = (f) => (f?.content ? Buffer.from(f.content, "base64").toString("utf8") : null);
+  const arch = await contents(repo, "ARCHITECTURE.md", api);
+  if (!arch) return { state: "missing" };
+  const architecture = text(arch);
+  if (architecture == null) return undefined;
+  const links = [...new Set(architecture.match(/docs\/adr\/[\w.-]+\.md/g) || [])];
+  const adrs = Object.fromEntries(await Promise.all(links.map(async (p) => [p, text(await contents(repo, p, api))])));
+  return deploymentStatus(architecture, (p) => adrs[p] ?? null);
+}
+
+async function foundationFacts(repo, vars, prs) {
+  const [root, stackFile, presetFiles, deployment] = await Promise.all([
+    contents(repo, ""),
+    contents(repo, ".github/factory/stack.json"),
+    contents(repo, ".github/factory/presets"),
+    deploymentFacts(repo).catch(() => undefined),
+  ]);
+  if (!Array.isArray(root)) throw new Error("repository root unreadable");
+  const names = root.map((f) => f.name);
+  let stack = null;
+  try {
+    stack = JSON.parse(Buffer.from(stackFile.content, "base64").toString("utf8"));
+  } catch {}
+  const preset = Array.isArray(presetFiles) ? presetFiles.filter((f) => f.type === "file").map((f) => f.name) : [];
+  return {
+    files: names,
+    code: await codeFacts(repo),
+    frontend: root.some((f) => f.name === "frontend" && f.type === "dir"),
+    vars,
+    stack,
+    presets: preset.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)),
+    profiles: preset.filter((n) => !n.endsWith(".json")),
+    deployment,
+    pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
+  };
+}
+
+// When any issue or pull request last changed: one call, so the cockpit can
+// poll it often and reload in full (some 50 calls) only when it moves.
+export async function lastUpdate(repo) {
+  const [latest] = await ghJson(["api", `repos/${repo}/issues?state=all&sort=updated&direction=desc&per_page=1`]);
+  return latest?.updated_at ?? null;
 }
 
 export async function loadState(repo) {
@@ -235,6 +314,7 @@ export async function loadState(repo) {
     agentSessions(repo).catch(() => null),
     loadClosed(repo).catch(() => null),
   ]);
+  const foundations = await foundationFacts(repo, vars, prs).then(foundationsOf).catch(() => null);
   const projectUrl = vars?.find((x) => x.name === "FACTORY_PROJECT_URL")?.value || "";
 
   const openIssues = await Promise.all(
@@ -243,14 +323,18 @@ export async function loadState(repo) {
   const specs = await Promise.all(openIssues.filter(isSpec).map((s) => withTickets(repo, s)));
   // Comments only where the acceptance review runs, over REST: it keeps the
   // GraphQL PR list light.
-  const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName)
+  const pulls = await Promise.all(prs.map(async (p) => pullOf(acceptanceMode(p.headRefName, p.baseRefName)
     ? { ...p, comments: await ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues/${p.number}/comments?per_page=100`]).then((x) => x.flat()).catch(() => []) }
     : p)));
+  // An agent's pull request: is a session still running on its branch? Unknown stays undefined.
+  const running = sessions && new Set(sessions.filter((r) => r.status !== "completed").map((r) => r.head_branch));
+  for (const p of pulls) if (running && p.head.startsWith("copilot/")) p.agentActive = running.has(p.head);
 
   return {
     repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
     failedRuns: runs,
-    factory: factoryOf(vars, openIssues, sessions),
+    foundations: foundations || undefined,
+    factory: factoryOf(vars, openIssues, sessions?.length ?? null),
   };
 }
 
@@ -271,6 +355,7 @@ export const ACTIONS = {
   },
   wontfix: (repo, n) => gh(["issue", "edit", String(n), "--repo", repo, "--remove-label", LEAVE_TRIAGE, "--add-label", "wontfix"]),
   "human-approve": (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "human-approved"]),
+  "ready-pr": (repo, n) => gh(["pr", "ready", String(n), "--repo", repo]),
   hold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--add-label", "hold"]),
   unhold: (repo, n) => gh(["pr", "edit", String(n), "--repo", repo, "--remove-label", "hold"]),
   // Failure recovery. retry-agent restarts the agent with a fresh retry budget.

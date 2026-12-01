@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
 const {
   issueStage,
   PROJECT_FIELDS,
@@ -8,6 +10,7 @@ const {
   closingRefs,
   isCopilotDone,
   ticketGate,
+  specSession,
   scorecard,
   scorecardTable,
   frictionKeys,
@@ -39,13 +42,21 @@ const {
   triageRetry,
   autoReady,
   blockingThreads,
+  copilotApproves,
+  isAcceptanceThread,
+  skippedSafeOutputs,
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,
   parseFixRequest,
+  deploymentStatus,
+  FOUNDATIONS,
+  missingFoundations,
 } = require("./policy.cjs");
 
 const file = (filename, additions = 10, deletions = 0) => ({ filename, additions, deletions });
@@ -53,6 +64,15 @@ const file = (filename, additions = 10, deletions = 0) => ({ filename, additions
 test("small change outside sensitive paths is low risk", () => {
   const r = classifyRisk({ files: [file("frontend/app.js", 40, 5), file("frontend/logic.test.js", 30)] });
   assert.deepStrictEqual([r.risk, r.lines], ["low", 75]);
+});
+
+test("design system files are sensitive and high risk", () => {
+  for (const f of ["DESIGN.md", "PRODUCT.md", ".impeccable/design.json"]) {
+    const v = classifyRisk({ files: [file(f, 1)] });
+    assert.strictEqual(v.risk, "high", f);
+    assert.match(v.reasons[0], new RegExp(`sensitive paths: ${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  }
+  assert.strictEqual(classifyRisk({ files: [file("frontend/styles.css", 1)] }).risk, "low");
 });
 
 test("size, file count, sensitive paths, renames and hold make it high risk", () => {
@@ -87,6 +107,15 @@ test("the agent is busy between work_started and work_finished, or right after a
   assert.strictEqual(copilotBusy(done, { now, requestedAt: ["2026-01-01T11:00:00Z"] }), false, "stale request");
   assert.strictEqual(copilotBusy(done, { now, requestedAt: ["2026-01-01T10:10:00Z"] }), false, "already handled");
   assert.strictEqual(copilotBusy([ev("copilot_work_started", "2026-01-01T08:00:00Z")], { now }), false, "a session that never finished");
+  // A session that pushed and replied but was never recorded as finished.
+  const ghost = [
+    ev("copilot_work_started", "2026-01-01T11:20:00Z"),
+    { event: "committed", committer: { date: "2026-01-01T11:25:00Z" } },
+    { event: "commented", created_at: "2026-01-01T11:50:00Z", performed_via_github_app: { slug: "copilot-swe-agent" } },
+  ];
+  assert.strictEqual(copilotBusy(ghost, { now }), true, "10 minutes after its reply");
+  assert.strictEqual(copilotBusy(ghost.slice(0, 2), { now }), false, "idle for 35 minutes after its push");
+  assert.strictEqual(copilotBusy(ghost.slice(0, 1), { now }), true, "nothing pushed yet: may still be working");
 });
 
 test("agent health: stuck, failed and closed work is noticed, slow work is not", () => {
@@ -109,6 +138,7 @@ test("agent health: stuck, failed and closed work is noticed, slow work is not",
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done) }), "ok");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { draft: true, title: "[WIP] Wrap titles" }) }), "stalled", "gave up as WIP");
   assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[WIP] Wrap titles" }) }), "stalled", "marked ready, wrap-up never ran");
+  assert.strictEqual(status({ since: at("09:59"), pr: pr(done, { title: "[Blocked] Wrap titles" }) }), "blocked", "the ticket conflicts with a rule");
 });
 
 test("recovery retries once, but never overrides a human", () => {
@@ -117,6 +147,7 @@ test("recovery retries once, but never overrides a human", () => {
   assert.strictEqual(recoveryAction({ status: "stalled" }, { retries: 1 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "closed" }, { retries: 0 }), "handoff");
   assert.strictEqual(recoveryAction({ status: "unassigned" }, { retries: 0 }), "handoff");
+  assert.strictEqual(recoveryAction({ status: "blocked" }, { retries: 0 }), "handoff", "a retry would hit the same conflict");
 });
 
 test("CI failures without a failing step count as infrastructure", () => {
@@ -148,6 +179,30 @@ test("outdated Copilot threads stop blocking, human threads do not", () => {
   assert.deepStrictEqual(blockingThreads(threads).map((t) => t.author), ["copilot-pull-request-reviewer", "ann"]);
 });
 
+test("acceptance threads stop blocking once the acceptance check passed", () => {
+  const acc = { isResolved: false, isOutdated: false, author: "github-actions[bot]", body: "\\[Acceptance\\] \"criterion\" is **missing**" };
+  const spoof = { isResolved: false, isOutdated: false, author: "mallory", body: "[Acceptance] fake" };
+  assert.ok(isAcceptanceThread(acc), "gh-aw escapes the brackets");
+  assert.ok(isAcceptanceThread({ ...acc, body: "[Acceptance] plain" }));
+  assert.ok(!isAcceptanceThread(spoof), "only the workflow's own threads");
+  assert.strictEqual(blockingThreads([acc, spoof]).length, 2);
+  assert.deepStrictEqual(blockingThreads([acc, spoof], { acceptancePassed: true }).map((t) => t.author), ["mallory"]);
+});
+
+test("Copilot threads stop blocking once its review of the head recommends approval", () => {
+  const head = "b".repeat(40);
+  const review = (body, commit_id = head, login = "copilot-pull-request-reviewer[bot]") => ({ user: { login, type: "Bot" }, commit_id, body });
+  const approve = "<!-- ccr-overview-v2 -->\n\n### 🟢 Approval recommended\n\nNo active issues.";
+  const changes = "### 🟡 Changes recommended\n\nOne issue.";
+  assert.ok(copilotApproves([review(changes), review(approve)], head));
+  assert.ok(!copilotApproves([review(approve), review(changes)], head), "the last review of the head decides");
+  assert.ok(!copilotApproves([review(approve, "c".repeat(40))], head), "an older head");
+  assert.ok(!copilotApproves([{ ...review(approve), user: { login: "copilot-pull-request-reviewer", type: "User" } }], head), "only the bot");
+  const copilot = { isResolved: false, isOutdated: false, author: "copilot-pull-request-reviewer" };
+  const human = { isResolved: false, isOutdated: false, author: "ann" };
+  assert.deepStrictEqual(blockingThreads([copilot, human], { copilotApproved: true }).map((t) => t.author), ["ann"]);
+});
+
 test("fix-request markers must be complete", () => {
   const sha = "a".repeat(40);
   assert.deepStrictEqual(parseFixRequest(`x\n<!-- factory:fix-request sha=${sha} round=2 -->`), { sha, round: 2 });
@@ -164,6 +219,13 @@ test("the fix loop asks Copilot at most maxRounds times, then escalates", () => 
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true }), "escalate", "attempt ended without a new commit");
   assert.strictEqual(fixLoopAction({ ...base, requestedForHead: true, busy: true }), "none", "attempt still running");
   assert.strictEqual(fixLoopAction({ ...base, reviewedHead: false }), "none");
+});
+
+test("findings the agent declined with a reason are not asked again; a human judges them", () => {
+  const base = { reviewedHead: true, acceptance: "success", blocking: 0, declined: 2, busy: false, requestedForHead: true, rounds: 1 };
+  assert.strictEqual(fixLoopAction(base), "escalate", "nobody else would see the replies");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true }), "none", "the approver judges them");
+  assert.strictEqual(fixLoopAction({ ...base, humanGate: true, blocking: 1, requestedForHead: false }), "request", "other findings still get a round");
 });
 
 test("a really failing test goes back to the agent without waiting for reviews", () => {
@@ -183,28 +245,54 @@ test("triage:agent starts on its own once it stood unvetoed for the window", () 
   assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
 });
 
-test("the fix loop waits for both reviews and gives advisory findings one round", () => {
+test("triage:spec gets its spec written at once, unless vetoed, and only once", () => {
+  const base = { labels: ["enhancement", "needs-triage", "triage:spec"], labelledAt: "2026-01-01T00:00:00Z", now: Date.parse("2026-01-01T00:05:00Z"), hours: 3, label: "triage:spec" };
+  assert.strictEqual(autoReady(base), true, "a human approves the spec, so no veto window");
+  assert.strictEqual(autoReady({ ...base, hours: 0 }), false, "0 turns it off");
+  assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "hold"] }), false, "vetoed");
+  assert.strictEqual(autoReady({ ...base, labels: [...base.labels, "spec"] }), false, "spec already written");
+  assert.strictEqual(autoReady({ ...base, label: "triage:agent" }), false, "a spec issue is not a task");
+});
+
+test("the fix loop waits for both reviews and never runs on advisory findings", () => {
   const base = { reviewedHead: true, acceptance: "success", blocking: 1, busy: false, requestedForHead: false, rounds: 0 };
   assert.strictEqual(fixLoopAction({ ...base, acceptance: null }), "none", "acceptance verdict not in yet");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "request");
-  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral", rounds: 1 }), "none", "advisory never escalates");
+  assert.strictEqual(fixLoopAction({ ...base, blocking: 0, acceptance: "neutral" }), "none");
 });
 
-test("an advisory verdict lets an agent PR merge only after its fix round was asked for", () => {
-  assert.strictEqual(acceptancePasses({ conclusion: "success", mode: "ticket", fixRounds: 0 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 0 }), false, "the dispatcher has not asked yet");
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "ticket", fixRounds: 1 }), true);
-  assert.strictEqual(acceptancePasses({ conclusion: "neutral", mode: "spec", fixRounds: 0 }), true, "no agent to fix a spec PR");
-  assert.strictEqual(acceptancePasses({ conclusion: "failure", mode: "ticket", fixRounds: 2 }), false);
-  assert.strictEqual(acceptancePasses({ conclusion: undefined, mode: "spec", fixRounds: 0 }), false);
+test("an advisory acceptance verdict does not block the merge", () => {
+  assert.strictEqual(acceptancePasses("success"), true);
+  assert.strictEqual(acceptancePasses("neutral"), true);
+  assert.strictEqual(acceptancePasses("failure"), false);
+  assert.strictEqual(acceptancePasses(undefined), false);
 });
 
-test("acceptance reviews agent, integration and local-lane PRs only", () => {
-  assert.strictEqual(acceptanceMode("copilot/fix-12"), "ticket");
-  assert.strictEqual(acceptanceMode("factory/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("local/spec-7"), "spec");
-  assert.strictEqual(acceptanceMode("retro/drop-rule"), null);
-  assert.strictEqual(acceptanceMode("feat/cockpit"), null);
+test("ticket PRs into a spec branch leave the reviews to the integration PR", () => {
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "main"), "ticket");
+  assert.strictEqual(acceptanceMode("copilot/fix-12", "factory/spec-7"), null);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "factory/spec-7"), true);
+  assert.strictEqual(reviewDeferred("copilot/fix-12", "main"), false);
+  assert.strictEqual(reviewDeferred("factory/spec-7", "main"), false);
+  assert.strictEqual(acceptanceMode("factory/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("local/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("integrate/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("retro/drop-rule", "main"), null);
+  assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
+});
+
+test("a large, one-way or agent-text ticket inside a spec waits for the integration PR's human, unless it changes code that runs", () => {
+  const base = { risk: "high", sensitive: [], headRef: "copilot/fix-1", baseRef: "factory/spec-3", fork: false, labels: [] };
+  assert.strictEqual(riskDeferred(base), true, "size or one-way door");
+  const text = [".github/skills/tdd/SKILL.md", ".github/skills/impeccable/reference/craft-floor.md", ".github/agents/factory-implementer.agent.md", "AGENTS.md", "docs/adr/0003-x.md"];
+  assert.strictEqual(riskDeferred({ ...base, sensitive: text }), true, "text agents read");
+  for (const runs of [".github/workflows/ci.yml", ".github/factory/dispatch.cjs", ".github/skills/x/scripts/run.sh", ".github/CODEOWNERS", "CONSTITUTION.md", "scripts/bootstrap.sh", "package.json", ".devcontainer/devcontainer.json", ".github/extensions/factory-cockpit/extension.mjs"]) {
+    assert.strictEqual(riskDeferred({ ...base, sensitive: [...text, runs] }), false, `${runs} needs a human on the ticket`);
+  }
+  assert.strictEqual(riskDeferred({ ...base, risk: "low" }), false);
+  assert.strictEqual(riskDeferred({ ...base, baseRef: "main" }), false, "no integration PR behind it");
+  assert.strictEqual(riskDeferred({ ...base, fork: true }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["hold"] }), false);
+  assert.strictEqual(riskDeferred({ ...base, labels: ["needs-human"] }), false);
 });
 
 test("acceptance is dispatched once per head, retried once, then handed to a human", () => {
@@ -264,6 +352,23 @@ test("approvals count only on the head, from humans other than the author", () =
 test("spec branches are recognised by prefix", () => {
   assert.strictEqual(isSpecBranch("factory/spec-12"), true);
   assert.strictEqual(isSpecBranch("main"), false);
+});
+
+test("a sync PR brings this repository's default branch into a spec branch", () => {
+  const { isMainSync } = require("./policy.cjs");
+  const pr = (head, base, from = "o/r") => ({ head: { ref: head, repo: { full_name: from } }, base: { ref: base, repo: { full_name: "o/r" } } });
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12"), "main"), true);
+  assert.strictEqual(isMainSync(pr("main", "factory/spec-12", "fork/r"), "main"), false, "a fork's main");
+  assert.strictEqual(isMainSync(pr("main", "main"), "main"), false);
+  assert.strictEqual(isMainSync(pr("copilot/x", "factory/spec-12"), "main"), false);
+});
+
+test("agent rule files are the ones agents read from their checkout", () => {
+  const { touchesAgentRules } = require("./policy.cjs");
+  assert.strictEqual(touchesAgentRules(["src/a.js", "AGENTS.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/agents/factory-implementer.agent.md"]), true);
+  assert.strictEqual(touchesAgentRules([".github/skills/tdd/SKILL.md"]), true);
+  assert.strictEqual(touchesAgentRules(["docs/AGENTS.md", ".github/factory/dispatch.cjs", "frontend/app.js"]), false);
 });
 
 test("describeLabels combines ticket type, conventional title and door", () => {
@@ -327,9 +432,9 @@ test("tickets of a spec wait until plan has published them all", () => {
 });
 
 test("tests-bite asks for a test that fails on base and passes on head", () => {
-  const files = ["backend/app.js", "backend/app.test.js"];
+  const files = ["backend/app.js", "tests/app.test.js"];
   assert.strictEqual(biteMode({ title: "fix: empty title", files }).mode, "run");
-  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["backend/app.test.js"]);
+  assert.deepStrictEqual(biteMode({ title: "[WIP] fix: x", files }).tests, ["tests/app.test.js"]);
   // Source without a test fails; untyped titles are held to the same rule.
   assert.strictEqual(biteMode({ title: "feat: x", files: ["backend/app.js"] }).mode, "fail");
   assert.strictEqual(biteMode({ title: "Initial plan", files: ["frontend/app.js"] }).mode, "fail");
@@ -337,7 +442,8 @@ test("tests-bite asks for a test that fails on base and passes on head", () => {
   assert.strictEqual(biteMode({ title: "refactor: x", files: ["backend/app.js"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "feat: x", files: ["docs/a.md", ".github/factory/policy.cjs", "scripts/setup-repo.sh"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "factory/spec-3" }).mode, "skip");
-  assert.strictEqual(biteMode({ title: "feat: x", files: ["src/test/java/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
+  assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "integrate/spec-3" }).mode, "skip");
+  assert.strictEqual(biteMode({ title: "feat: x", files: ["tests/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
 
   assert.strictEqual(biteVerdict([{ file: "a.test.js", base: 1, head: 0 }]).ok, true);
   // A test that already passes on base does not check the change.
@@ -488,7 +594,7 @@ test("a held PR counts as approved unchanged only without human changes", () => 
 
 test("a retro PR stays low risk only for checks and docs/agents pointers", () => {
   const retro = (paths) => classifyRisk({ files: paths.map((p) => file(p, 5)), labels: ["retro"] });
-  assert.strictEqual(retro(["backend/standards.test.js", "docs/agents/domain.md"]).risk, "low");
+  assert.strictEqual(retro(["tests/standards.test.js", "docs/agents/domain.md"]).risk, "low");
   assert.match(retro(["backend/app.js"]).reasons[0], /retro change outside checks and docs\/agents: backend\/app\.js/);
   assert.strictEqual(retro(["docs/factory.md"]).risk, "high");
   assert.strictEqual(classifyRisk({ files: [file("docs/factory.md", 5)] }).risk, "low", "only retro PRs are limited");
@@ -507,4 +613,93 @@ test("alerts announce each attention label once per time it is added", () => {
   assert.deepStrictEqual(alertDue({ labels: ["bug"], labeledAt: {} }), []);
   assert.strictEqual(mentions("olivomarco, @org/team"), "@olivomarco @org/team");
   assert.strictEqual(mentions(""), "");
+});
+
+test("a safe output gh-aw skipped is reported, other warnings are not", () => {
+  const skip = "Skipping resolve_pull_request_review_thread for PRRT_x: configuration mismatch (Resource not accessible by integration)";
+  const annotations = [
+    { annotation_level: "warning", message: skip },
+    { annotation_level: "warning", message: "Node.js 20 actions are deprecated" },
+    { annotation_level: "notice", message: "Skipping add_labels for #1" },
+  ];
+  assert.deepStrictEqual(skippedSafeOutputs(annotations), [skip]);
+  assert.deepStrictEqual(skippedSafeOutputs([]), []);
+});
+
+test("a stack manifest drives the test-file pattern and the sensitive manifests", () => {
+  const { stackRules } = require("./policy.cjs");
+  const py = stackRules({ testFile: "(^|/)test_[^/]*\\.py$", test: "pytest", testOne: "pytest {file}", sensitive: ["^pyproject\\.toml$"] });
+  assert.ok(py.testFile.test("tests/test_x.py"));
+  assert.ok(!py.testFile.test("x.test.js"));
+  assert.ok(py.sensitive.some((re) => re.test("pyproject.toml")));
+  assert.ok(py.sensitive.some((re) => re.test(".github/factory/stack.json")));
+  assert.ok(!py.sensitive.some((re) => re.test("package.json")));
+});
+
+const arch = (link) => `# A\n\n## Runtime and deployment\n\nText ${link}\n\n## Other\n\ndocs/adr/0009-other.md\n`;
+const adr = (status, outcome) => `# ADR\n\nStatus: ${status}\n\n${outcome}\n`;
+const reader = (files) => (p) => files[p];
+
+test("deployment is missing without a counting ADR", () => {
+  const p = "docs/adr/0001-deploy.md";
+  assert.deepEqual(deploymentStatus(arch("no link"), reader({})), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({})), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("proposed", "Deployment: deferred") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("superseded", "Deployment: deferred") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch(p), reader({ [p]: adr("accepted", "About logging") })), { state: "missing" });
+  assert.deepEqual(deploymentStatus(arch("none"), reader({ "docs/adr/0009-other.md": adr("accepted", "Deployment: deferred") })), { state: "missing" });
+});
+
+test("deployment reports deferred, packaging-only and target", () => {
+  const p = "docs/adr/0001-deploy.md";
+  const at = (o) => deploymentStatus(arch(p), reader({ [p]: adr("Accepted", o) }));
+  assert.deepEqual(at("Deployment: deferred"), { state: "deferred" });
+  assert.deepEqual(at("Deployment: packaging-only"), { state: "packaging-only" });
+  assert.deepEqual(at("Deployment: target Azure Container Apps"), { state: "target", name: "Azure Container Apps" });
+});
+
+test("a superseding ADR with the moved link wins", () => {
+  const files = {
+    "docs/adr/0001-deploy.md": adr("superseded", "Deployment: deferred"),
+    "docs/adr/0002-deploy.md": adr("accepted", "Deployment: target AWS"),
+  };
+  assert.deepEqual(deploymentStatus(arch("docs/adr/0002-deploy.md"), reader(files)), { state: "target", name: "AWS" });
+});
+
+const ownRoot = path.join(__dirname, "..", "..");
+const inOwnRepo = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ownRoot, "package.json"), "utf8")).name === "sdlc-factory-demo";
+  } catch {
+    return false;
+  }
+})();
+
+test("this repo's own deployment decision is done, deferred", { skip: !inOwnRepo }, () => {
+  const root = ownRoot;
+  const read = (p) => {
+    try {
+      return fs.readFileSync(path.join(root, p), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  assert.deepEqual(deploymentStatus(read("ARCHITECTURE.md"), read), { state: "deferred" });
+});
+
+test("deployment never joins the required Foundations", () => {
+  assert.ok(!FOUNDATIONS.some((f) => /deploy/i.test(f.name)));
+  assert.deepEqual(missingFoundations(() => true, { frontend: true }), []);
+  assert.deepEqual(missingFoundations(() => false, { frontend: false }), ["CONSTITUTION.md", "AGENTS.md", "CODING_STANDARDS.md", "ARCHITECTURE.md"]);
+});
+
+test("a fresh small spec is built in one session; a started or large one is not", () => {
+  const t = (number, labels = ["ready-for-agent"], state = "open") => ({ number, state, labels: labels.map((name) => ({ name })) });
+  assert.deepStrictEqual(specSession([t(5), t(3), t(4)], 4), [3, 4, 5]);
+  assert.strictEqual(specSession([t(3)], 4), null, "one ticket is already one session");
+  assert.strictEqual(specSession([t(1), t(2), t(3)], 2), null, "too many");
+  assert.strictEqual(specSession([t(1), t(2)], 0), null, "0 always splits");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent", "status:in-progress"])], 4), null, "already started");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-human"])], 4), null, "a ticket for a human");
+  assert.strictEqual(specSession([t(1), t(2, ["ready-for-agent"], "closed")], 4), null, "a ticket already done");
 });

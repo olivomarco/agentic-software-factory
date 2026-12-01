@@ -62,8 +62,7 @@ categories and its Reference) and `.github/skills/writing-for-agents/SKILL.md`.
 - A `CODING_STANDARDS.md` rule a check now enforces: delete the prose.
 - A rule mostly declined on good code: loosen or delete it.
 - A rule with no hits in 8 weeks: apply the deletion test (would agents get
-  worse without it?). Keep rules guarding rare, costly failures (Security,
-  Dependencies).
+  worse without it?). Keep rules guarding rare, costly failures (Security).
 - A steering line that changes nothing, or that repeats another steering
   file: delete it, keeping the copy in the file loaded where it is needed.
 

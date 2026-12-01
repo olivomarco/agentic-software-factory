@@ -3,18 +3,89 @@
 
 const LIMITS = { maxLines: 300, maxFiles: 12 };
 
+// The stack manifest names the test-file pattern, the test commands and the
+// dependency manifests of the project's language.
+const STACK = require("./stack.json");
+
+// Rules a stack manifest drives: the test-file regex and the sensitive paths.
+function stackRules(stack) {
+  return {
+    testFile: new RegExp(stack.testFile),
+    sensitive: [
+      /^\.github\//,
+      /^\.devcontainer\//,
+      /^scripts\//,
+      ...stack.sensitive.map((s) => new RegExp(s)),
+      /^AGENTS\.md$/,
+      /^ARCHITECTURE\.md$/,
+      /^CONSTITUTION\.md$/,
+      /^CODING_STANDARDS\.md$/,
+      /^DESIGN\.md$/,
+      /^PRODUCT\.md$/,
+      /^\.impeccable\//,
+      /^docs\/adr\//,
+    ],
+  };
+}
+
 // Paths whose changes always need a human, whatever their size.
-const SENSITIVE = [
-  /^\.github\//,
-  /^\.devcontainer\//,
-  /^scripts\//,
-  /^package(-lock)?\.json$/,
-  /^AGENTS\.md$/,
-  /^ARCHITECTURE\.md$/,
-  /^CONSTITUTION\.md$/,
-  /^CODING_STANDARDS\.md$/,
-  /^docs\/adr\//,
+const { testFile: TEST_FILE, sensitive: SENSITIVE } = stackRules(STACK);
+
+// Sensitive paths that are text agents read, never code that runs: inside a
+// spec branch they can wait for the integration PR's human. Anything not
+// listed (workflows, factory scripts, extensions, scripts/, manifests,
+// CODEOWNERS, the constitution) still needs a human on the ticket.
+const DEFERRABLE = [
+  /^\.github\/(agents|instructions)\/[^/]+\.md$/,
+  /^\.github\/skills\/.+\.md$/,
+  /^\.github\/copilot-instructions\.md$/,
+  /^(AGENTS|ARCHITECTURE|CODING_STANDARDS|DESIGN|PRODUCT)\.md$/,
+  /^docs\/adr\/[^/]+\.md$/,
 ];
+
+// Files the factory needs before it builds anything. `when` gets the repo's
+// facts ({ frontend }) and says whether the item applies.
+const FOUNDATIONS = [
+  { name: "constitution", files: ["CONSTITUTION.md"], when: () => true },
+  { name: "agents", files: ["AGENTS.md"], when: () => true },
+  { name: "coding standards", files: ["CODING_STANDARDS.md"], when: () => true },
+  { name: "architecture", files: ["ARCHITECTURE.md"], when: () => true },
+  { name: "product & design", files: ["PRODUCT.md", "DESIGN.md"], when: ({ frontend }) => frontend },
+];
+
+// Missing files of the foundations that apply. exists: path -> boolean.
+function missingFoundations(exists, { frontend }) {
+  return FOUNDATIONS.filter((f) => f.when({ frontend })).flatMap((f) => f.files.filter((file) => !exists(file)));
+}
+
+// Deployment is an optional Foundations item: never in FOUNDATIONS, never in
+// missingFoundations. It is done when the "Runtime and deployment" section of
+// ARCHITECTURE.md links an ADR in docs/adr/ that is accepted and states an
+// outcome. Proposed, superseded, unlinked or unrelated ADRs do not count.
+//
+// Outcome shape an ADR body must carry (one line each, case-insensitive):
+//   Status: accepted
+//   Deployment: deferred            (no target yet)
+//   Deployment: packaging-only      (hosting deferred)
+//   Deployment: target Azure        (named target, here "Azure")
+//
+// architectureText: ARCHITECTURE.md text. readAdr: path -> text or null.
+// Returns { state: "missing" | "deferred" | "packaging-only" | "target", name? }.
+function deploymentStatus(architectureText, readAdr) {
+  const section = /^##\s+Runtime and deployment\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(architectureText || "");
+  const links = [...new Set((section ? section[1] : "").match(/docs\/adr\/[\w.-]+\.md/g) || [])];
+  for (const path of links) {
+    const text = readAdr(path);
+    if (typeof text !== "string") continue;
+    if (!/^\s*status:\s*accepted\s*$/im.test(text)) continue;
+    const m = /^\s*deployment:\s*(deferred|packaging-only|target\s+(\S.*?))\s*$/im.exec(text);
+    if (!m) continue;
+    const kind = m[1].toLowerCase();
+    if (kind === "deferred" || kind === "packaging-only") return { state: kind };
+    return { state: "target", name: m[2] };
+  }
+  return { state: "missing" };
+}
 
 const SPEC_BRANCH_PREFIX = "factory/spec-";
 // Integration branch of a spec built locally with implement-spec (lane:local).
@@ -42,6 +113,31 @@ function ticketGate(issueLabels, parent) {
   return null;
 }
 
+// The tickets of a spec that one cloud session builds together, in order
+// (null: one session per ticket). Only a fresh spec qualifies: 2 to `max`
+// open tickets, all ready for the agent and none started.
+// shortcut: issue-number order stands in for the blocked-by order plan writes; read the edges if plan ever numbers out of order.
+function specSession(tickets, max) {
+  if (!(max > 0) || tickets.length < 2 || tickets.length > max) return null;
+  const labels = (t) => (t.labels || []).map((l) => l.name || l);
+  if (tickets.some((t) => t.state !== "open" || !labels(t).includes("ready-for-agent") || labels(t).includes("status:in-progress"))) return null;
+  return tickets.map((t) => t.number).sort((a, b) => a - b);
+}
+
+// The head of a spec's integration PR into the default branch is its own
+// branch, fast-forwarded to the spec branch: GitHub stacks any PR on an open PR
+// whose head is its base, so ticket, fix and sync PRs into factory/spec-N
+// would otherwise wait on the integration PR. PRs opened before this keep
+// factory/spec-N as their head. Returns the spec number, or null.
+const INTEGRATION_BRANCH_PREFIX = "integrate/spec-";
+function integrationBranch(specNumber) {
+  return `${INTEGRATION_BRANCH_PREFIX}${specNumber}`;
+}
+function integrationSpec(headRef) {
+  const m = /^(?:integrate|factory)\/spec-(\d+)$/.exec(headRef || "");
+  return m ? Number(m[1]) : null;
+}
+
 function isSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(SPEC_BRANCH_PREFIX);
 }
@@ -49,6 +145,17 @@ function isSpecBranch(ref) {
 function isLocalSpecBranch(ref) {
   return typeof ref === "string" && ref.startsWith(LOCAL_SPEC_BRANCH_PREFIX);
 }
+
+// A pull request that brings the default branch into a spec branch: its
+// commits already passed the default branch's gate.
+function isMainSync(pr, defaultBranch) {
+  return pr.head?.ref === defaultBranch && pr.head.repo?.full_name === pr.base?.repo?.full_name && isSpecBranch(pr.base?.ref);
+}
+
+// Files the agents take their rules from, read from the pull request's own
+// checkout: a change to one of them on the base must reach open agent PRs.
+const AGENT_RULES_RE = /^(AGENTS\.md|CODING_STANDARDS\.md|CONSTITUTION\.md|ARCHITECTURE\.md|\.github\/(copilot-instructions\.md|instructions\/|agents\/|skills\/))/;
+const touchesAgentRules = (paths) => paths.some((p) => AGENT_RULES_RE.test(p));
 
 // Labels that always send a pull request to a human.
 const HOLD_LABELS = ["hold", "needs-human"];
@@ -72,7 +179,7 @@ function classifyRisk({ files, labels = [], door = null, limits = LIMITS }) {
   const outside = labels.includes(RETRO_LABEL) ? [...new Set(retroOutsideAutonomy(paths))] : [];
   if (outside.length) reasons.push(`retro change outside checks and docs/agents: ${outside.join(", ")}`);
   if (door === "one-way") reasons.push("author marked it a one-way door");
-  return { risk: reasons.length ? "high" : "low", reasons, lines, keys };
+  return { risk: reasons.length ? "high" : "low", reasons, lines, keys, sensitive };
 }
 
 // Issue numbers a PR body closes: "Fixes #12", "closes: #3", "Resolves owner/repo#4" (same repo only).
@@ -180,15 +287,22 @@ function agentSession(timeline) {
 
 // Is the cloud agent working on the PR? The last copilot_work_started /
 // copilot_work_finished timeline event decides, but a session that never
-// finished stops counting after maxSessionMs (the agent died). A fix request
-// posted after the last finish counts as work about to start, until it is
-// staleMs old.
+// finished stops counting after maxSessionMs (the agent died), or idleMs after
+// its last push or reply: GitHub sometimes never records the finish of a
+// session that did its work. A fix request posted after the last finish counts
+// as work about to start, until it is staleMs old.
 function copilotBusy(
   timeline,
-  { requestedAt = [], now = Date.now(), staleMs = 30 * MINUTE, maxSessionMs = 2 * AGENT_LIMITS.sessionMs } = {},
+  { requestedAt = [], now = Date.now(), staleMs = 30 * MINUTE, maxSessionMs = 2 * AGENT_LIMITS.sessionMs, idleMs = 20 * MINUTE } = {},
 ) {
   const { started, finished, running } = agentSession(timeline);
-  if (running) return now - started < maxSessionMs;
+  if (running) {
+    const acted = timeline
+      .filter((e) => e.event === "committed" || (e.event === "commented" && e.performed_via_github_app?.slug === AGENT_APP))
+      .map((e) => Date.parse(e.committer?.date || e.created_at))
+      .filter((t) => t > started);
+    return now - started < maxSessionMs && !(acted.length && now - Math.max(...acted) >= idleMs);
+  }
   return requestedAt.map(Date.parse).some((t) => t > finished && now - t < staleMs);
 }
 
@@ -218,6 +332,7 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
       : ok;
   }
   if (s.failed) return { status: "failed", reason: "the agent's session ended with an error" };
+  if (/^\s*\[Blocked\]/i.test(pr.title || "")) return { status: "blocked", reason: "the agent stopped: the ticket conflicts with a rule (its pull request says which)" };
   // Draft or not: a session can die after marking the PR ready but before
   // its wrap-up (title and description).
   if (/^\s*\[WIP\]/i.test(pr.title || "") && s.finished && now - s.finished > limits.wipMs) {
@@ -227,10 +342,11 @@ function agentHealth({ assigned = true, since = 0, pr = null, closedPr = null, n
 }
 
 // What the dispatcher does about an unhealthy ticket: retry up to maxRetries
-// times, except when a human closed the PR or unassigned the agent.
+// times, except when a human closed the PR or unassigned the agent, or the
+// agent itself asked for one (a retry would hit the same conflict).
 function recoveryAction({ status }, { retries, maxRetries = 1 }) {
   if (status === "ok") return "none";
-  if (status === "closed" || status === "unassigned") return "handoff";
+  if (["closed", "unassigned", "blocked"].includes(status)) return "handoff";
   return retries < maxRetries ? "retry" : "handoff";
 }
 
@@ -259,23 +375,45 @@ function triageRetry({ labels, createdAt, triageLabelledAt = null, retries, now 
   return retries < maxRetries ? "retry" : "giveup";
 }
 
-// Should triage's `triage:agent` advice start the agent without a maintainer?
-// Yes once it stood `hours` unvetoed (`hold`, or the label removed). The
-// caller checks who opened the issue and who added the label.
-function autoReady({ labels, labelledAt, now = Date.now(), hours = 12 }) {
-  if (!hours || !labelledAt || !labels.includes("triage:agent")) return false;
-  if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress"].includes(l))) return false;
-  return now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
+// Should triage's advice (`triage:agent`: start the agent; `triage:spec`: write
+// the spec) go ahead without a maintainer? `triage:agent` once it stood `hours`
+// unvetoed (`hold`, or the label removed); `triage:spec` at once, since a human
+// approves the spec before anything is built. 0 hours turns both off. The
+// caller checks who opened the issue, who added the label and, for a spec,
+// that nothing blocks it.
+function autoReady({ labels, labelledAt, now = Date.now(), hours = 3, label = "triage:agent" }) {
+  if (!hours || !labelledAt || !labels.includes(label)) return false;
+  if (labels.some((l) => ["hold", "needs-info", "possible-duplicate", "ready-for-agent", "status:in-progress", "spec", "spec:approved", "lane:local"].includes(l))) return false;
+  return label === "triage:spec" || now - Date.parse(labelledAt) >= hours * 60 * MINUTE;
 }
 
 const isCopilotReviewerLogin = (login) => /^copilot-pull-request-reviewer(\[bot\])?$/.test(login || "");
 
+// The acceptance review's finding threads. gh-aw escapes the brackets it posts.
+const isAcceptanceThread = (t) => /^github-actions(\[bot\])?$/.test(t.author || "") && /^\\?\[Acceptance\\?\]/.test(t.body || "");
+
 // Unresolved review threads that block a merge. A Copilot thread whose code has
 // since changed (outdated) no longer blocks: the review of the new head
-// re-raises it if it still applies. Human threads block until resolved.
-// threads: [{ isResolved, isOutdated, author }]
-function blockingThreads(threads) {
-  return threads.filter((t) => !t.isResolved && !(t.isOutdated && isCopilotReviewerLogin(t.author)));
+// re-raises it if it still applies. An acceptance thread stops blocking once
+// the acceptance check passed on the head: that review found nothing open.
+// Human threads block until resolved.
+// threads: [{ isResolved, isOutdated, author, body }]
+// copilotApproved: Copilot's review of the current head recommends approval,
+// so its earlier threads are settled (copilotApproves).
+function blockingThreads(threads, { acceptancePassed = false, copilotApproved = false } = {}) {
+  return threads.filter(
+    (t) =>
+      !t.isResolved &&
+      !((t.isOutdated || copilotApproved) && isCopilotReviewerLogin(t.author)) &&
+      !(acceptancePassed && isAcceptanceThread(t)),
+  );
+}
+
+// Copilot code review's own verdict on a head: its last review of headSha
+// leads with "Approval recommended" once it raises nothing more.
+function copilotApproves(reviews, headSha) {
+  const own = reviews.filter((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === headSha);
+  return /^#+\s*\S*\s*Approval recommended/im.test(own.at(-1)?.body || "");
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
@@ -285,39 +423,57 @@ function parseFixRequest(body) {
   return m ? { sha: m[1], round: Number(m[2]) } : null;
 }
 
-// Review fix loop: once Copilot code review and the acceptance review have both
-// judged the current head, ask @copilot to address the blocking findings
-// (Copilot threads, [Acceptance] threads, new CodeQL alerts), at most maxRounds
-// times per PR, then hand the PR to a human. A request on this head that ended
-// (agent finished or the request went stale) without a new commit means
-// Copilot declined or failed: a human takes over. Advisory acceptance findings
-// (verdict `neutral`) get the first round only and never escalate.
-// acceptance: the `acceptance` check's conclusion on the head, or null.
+// Review fix loop: once the PR's reviews have judged the current head, ask
+// @copilot to address the blocking findings (Copilot threads, [Acceptance]
+// threads, new CodeQL alerts), at most maxRounds times per PR, then hand the PR
+// to a human. A request on this head that ended (agent finished or the request
+// went stale) without a new commit means Copilot declined or failed: a human
+// takes over. Advisory acceptance findings (verdict `neutral`) never start a round.
+// reviewedHead / acceptance: whether the reviews this PR gets are in (a ticket
+// PR into a spec branch passes true / "success": its only review is CodeQL).
 // failing: test checks that really failed, or a conflict with the base; they
 // need no review to be fixed (and a failing `test` never gets an acceptance review).
-function fixLoopAction({ reviewedHead, acceptance, blocking, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
+// declined: threads the agent answered instead of fixing; they are not asked
+// again. A human judges the replies: the one who must approve the PR anyway
+// (humanGate), otherwise the PR goes to one.
+function fixLoopAction({ reviewedHead, acceptance, blocking, declined = 0, humanGate = false, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
   if (busy) return "none";
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
   if (failing > 0) return stuck;
   if (!reviewedHead || !acceptance) return "none";
   if (blocking > 0) return stuck;
-  return acceptance === "neutral" && rounds === 0 ? "request" : "none";
+  return declined > 0 && !humanGate ? "escalate" : "none";
 }
 
-// Whether the acceptance check lets the gate merge. An advisory verdict
-// (neutral) on an agent PR first gets the fix round fixLoopAction promises it,
-// so it passes only once the dispatcher has asked for one (fixRounds > 0).
-function acceptancePasses({ conclusion, mode, fixRounds }) {
-  if (conclusion === "success") return true;
-  return conclusion === "neutral" && (mode !== "ticket" || fixRounds > 0);
-}
+// Whether the acceptance check lets the gate merge: advisory findings (neutral) do not block.
+const acceptancePasses = (conclusion) => conclusion === "success" || conclusion === "neutral";
+
+// A ticket PR into a spec branch only gets the automated checks (tests,
+// tests-bite, CodeQL); Copilot code review and the acceptance review judge the
+// spec's integration PR once, instead of every ticket.
+const reviewDeferred = (headRef, baseRef) => /^copilot\//.test(headRef || "") && isSpecBranch(baseRef);
+
+// A ticket PR into a spec branch that is high risk only for its size, a
+// one-way door or agent-readable text (DEFERRABLE) merges there anyway: the
+// human who approves the integration PR judges it, once per feature. Code that
+// runs (workflows run from the spec branch on push, with secrets), a hold
+// label or a fork still need a human on the ticket.
+// sensitive: classifyRisk's sensitive paths.
+const riskDeferred = ({ risk, sensitive = [], headRef, baseRef, fork, labels = [] }) =>
+  risk === "high" &&
+  !fork &&
+  reviewDeferred(headRef, baseRef) &&
+  sensitive.every((p) => DEFERRABLE.some((re) => re.test(p))) &&
+  !labels.some((l) => HOLD_LABELS.includes(l));
 
 // Which PRs the acceptance review (acceptance.md) judges, and against what:
-// an agent PR against its ticket, an integration or local-lane PR against the
-// whole spec. Everything else (humans', retro) has no acceptance check.
-function acceptanceMode(headRef) {
+// an agent PR into the default branch against its ticket, an integration or
+// local-lane PR against the whole spec. Everything else (humans', retro,
+// ticket PRs into a spec branch) has no acceptance check.
+function acceptanceMode(headRef, baseRef) {
+  if (reviewDeferred(headRef, baseRef)) return null;
   if (/^copilot\//.test(headRef || "")) return "ticket";
-  if (isSpecBranch(headRef) || isLocalSpecBranch(headRef)) return "spec";
+  if (integrationSpec(headRef) !== null || isLocalSpecBranch(headRef)) return "spec";
   return null;
 }
 
@@ -412,6 +568,9 @@ const STAGE_STATUS = {
   wontfix: "Won't fix",
 };
 
+// A pull request no agent works on until a human acts.
+const waitsOnHuman = (labels) => labels.includes("needs-human") || labels.includes("hold") || (labels.includes("risk:high") && !labels.includes("human-approved"));
+
 // Project field values for an issue or pull request, as returned by the
 // REST issues API (pull requests carry `pull_request` there). null clears.
 function projectValues(item) {
@@ -422,7 +581,7 @@ function projectValues(item) {
     if (item.pull_request.merged_at) status = "Done";
     else if (item.state === "closed") status = "Won't fix";
     else if (item.draft || /^\[WIP\]/i.test(item.title || "")) status = "In progress";
-    else if (has("needs-human") || has("hold") || (has("risk:high") && !has("human-approved"))) status = "Needs human";
+    else if (waitsOnHuman(labels)) status = "Needs human";
     else status = "In review";
     return { Status: status, Kind: "Pull request", Risk: has("risk:high") ? "High" : has("risk:low") ? "Low" : null };
   }
@@ -443,7 +602,6 @@ function projectValues(item) {
 // bug (or the missing feature) does not count. Types that need no new test
 // (docs, refactor, test, ci, build) skip the check; so do changes that touch
 // no source code.
-const TEST_FILE = /(^|\/)(tests?|__tests__|src\/test)\/|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.(java|kt|cs)$/;
 const NON_SOURCE = /^(\.github|\.devcontainer|docs|samples|scripts)\/|\.(md|txt|png|jpe?g|svg|gif)$|^(LICENSE|CODEOWNERS|\.gitignore)$/;
 const BITE_SKIP_TYPES = ["documentation", "refactor", "tests", "ci", "dependencies"];
 
@@ -454,7 +612,7 @@ function isTestFile(path) {
 // What the tests-bite check does for a pull request: "skip", "fail" (source
 // changed, no test changed) or "run" the changed tests against base and head.
 function biteMode({ title, files = [], headRef = "" }) {
-  if (isSpecBranch(headRef)) return { mode: "skip", reason: "integration pull request (each ticket was checked)", tests: [] };
+  if (integrationSpec(headRef) !== null) return { mode: "skip", reason: "integration pull request (each ticket was checked)", tests: [] };
   const type = titleType(title).label;
   if (BITE_SKIP_TYPES.includes(type)) return { mode: "skip", reason: `${type} change`, tests: [] };
   const tests = files.filter(isTestFile);
@@ -704,6 +862,12 @@ function scorecardTable(current, previous) {
 // records which labels it covered.
 const ATTENTION_LABELS = ["agent:failed", "factory:failure", "needs-human"];
 const ALERT_MARKER = /<!-- factory:alert labels=([a-z0-9:,_-]*) -->/;
+// gh-aw logs a safe output it could not apply (a token without access, a
+// target it may not write) as a warning annotation and still ends green.
+// annotations: the safe_outputs job's check run annotations.
+const skippedSafeOutputs = (annotations) =>
+  annotations.filter((a) => a.annotation_level === "warning" && /^Skipping [a-z_]+ /.test(a.message || "")).map((a) => a.message);
+
 const alertMarker = (labels) => `<!-- factory:alert labels=${labels.join(",")} -->`;
 
 // labels: names on the item; labeledAt: { label: ISO time it was last added };
@@ -730,6 +894,12 @@ const mentions = (owners) =>
     .join(" ");
 
 module.exports = {
+  stackRules,
+  STACK,
+  FOUNDATIONS,
+  missingFoundations,
+  deploymentStatus,
+  waitsOnHuman,
   issueStage,
   PROJECT_FIELDS,
   projectValues,
@@ -753,15 +923,22 @@ module.exports = {
   autoReady,
   isCopilotReviewerLogin,
   blockingThreads,
+  copilotApproves,
+  isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
   acceptancePasses,
   acceptanceMode,
+  specSession,
+  reviewDeferred,
+  riskDeferred,
   acceptanceAction,
   acceptanceCriteria,
   ticketCriteria,
   ACCEPTANCE_MARKER_RE,
   isLocalSpecBranch,
+  isMainSync,
+  touchesAgentRules,
   specBranch,
   TICKETS_READY,
   ticketGate,
@@ -782,6 +959,7 @@ module.exports = {
   approvedUnchanged,
   ATTENTION_LABELS,
   alertMarker,
+  skippedSafeOutputs,
   alertDue,
   mentions,
   isTestFile,
@@ -790,4 +968,4 @@ module.exports = {
   EVIDENCE_MARKER,
   isEvidenceShot,
   evidenceComment,
-  isSpecBranch, classifyRisk, closingRefs, isCopilotDone, isCopilotUnfinished, humanApprovals };
+  isSpecBranch, integrationBranch, integrationSpec, classifyRisk, closingRefs, isCopilotDone, isCopilotUnfinished, humanApprovals };

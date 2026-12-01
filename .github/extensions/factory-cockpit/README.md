@@ -1,10 +1,8 @@
 # Factory cockpit (Copilot CLI canvas)
 
-A side panel in Copilot CLI over the factory: the triage queue by stage (triage's
-verdict splits new issues into Approve for agent, To grill, To spec and
-Untriaged, each led by its matching button), specs
-with their ticket trees and blockers, and open pull requests grouped by what the
-risk gate decided. Recently closed work is one click away. It reads and acts through your signed-in `gh`, so every
+A side panel in Copilot CLI over the factory. It follows each piece of work as
+one **thread**, from the idea to the merge, and puts every decision that waits
+for you in one list. It reads and acts through your signed-in `gh`, so every
 change is made as you, with your permissions.
 
 ## Open it
@@ -21,78 +19,122 @@ another repository: "open the factory cockpit for OWNER/REPO".
 | Button | What happens |
 |---|---|
 | Capture, Grill me (the idea box at the top) | Files your text as a `needs-triage` issue (first line = title, `⌘↵` captures). Grill me then runs Grill here on it |
-| Grill here | Sends a prompt to this CLI session: the agent reads the issue, interviews you with the `grill-with-docs` skill (one question at a time) and posts a `## Grilling summary (local session)` comment on the issue. When a state-model or UI question cannot be settled in words, it offers a throwaway prototype (`prototype` skill): the verdict goes in the summary, the prototype on a `prototype/issue-N-*` branch if you agree. It ends by proposing a size for you to confirm: a **task** gets an agent brief and, if you say so, `ready-for-agent`; a **feature** gets `/spec`; an **epic** gets one child issue per feature as sub-issues and the `epic` label (hidden from the queue, shown as a tree in Specs; close it yourself) |
-| Architecture review (toolbar), Review here (on an `[architecture]` issue) | Sends a prompt to this CLI session: the `improve-codebase-architecture` skill writes an HTML report of deepening candidates (from a fresh scan, or checking the scout's), grills you through the one you pick and files the agreed refactor as a `refactor` issue, ready for `/spec`. Glossary and ADR edits stay uncommitted until you say so |
+| Grill here | Starts the grilling in a new session (see [Concurrent sessions](#concurrent-sessions)): the agent reads the issue, interviews you with the `grill-with-docs` skill (one question at a time) and posts a `## Grilling summary (local session)` comment on the issue. When a state-model or UI question cannot be settled in words, it offers a throwaway prototype (`prototype` skill): the verdict goes in the summary, the prototype on a `prototype/issue-N-*` branch if you agree. It ends by proposing a size for you to confirm: a **task** gets an agent brief and, if you say so, `ready-for-agent`; a **feature** gets `/spec`; an **epic** gets one child issue per feature as sub-issues and the `epic` label (hidden from the queue, shown as a tree in Specs; close it yourself) |
+| Architecture review (toolbar), Review here (on an `[architecture]` issue) | Starts a new session the same way: the `improve-codebase-architecture` skill writes an HTML report of deepening candidates (from a fresh scan, or checking the scout's), grills you through the one you pick and files the agreed refactor as a `refactor` issue, ready for `/spec`. Glossary and ADR edits stay uncommitted until you say so |
 | /spec | Comments the slash command and clears `needs-triage` and `triage:*`; the gh-aw workflow writes the spec on the issue |
 | Build here | On an approved spec: adds `lane:local` (the dispatcher stops assigning its tickets) and sends a prompt that builds the whole spec in this session with the `implement-spec` skill on `local/spec-N`, then opens one pull request into the default branch (always high risk). Asks before every push |
+| Map codebase (Foundations tab; shown only when the repo has app code) | Starts a new session that runs the `map-codebase` skill: it detects the preset and shape, interviews you with `ask_user` for every open item, and drafts `ARCHITECTURE.md`, `CODING_STANDARDS.md` and `GLOSSARY.md` in one pull request, asking before every push. The button reads Redo when all three exist; the agent then updates them in place. Stays enabled while Foundations is locked |
 | Approve for agent | On issues triage labelled `triage:agent`: shows the acceptance criteria and, once you confirm, swaps `needs-triage` and `triage:*` for `ready-for-agent` (gate). Disabled when the issue has no criteria the dispatcher would accept; Grill here leads instead |
 | Approve spec | Adds `spec:approved` after a confirmation (gate) |
 | Approve head | Adds `human-approved` to a high-risk PR (gate, cleared on the next push) |
+| Mark ready | `gh pr ready` on a draft the agent left: a `copilot/` branch with no agent session running (gate) |
 | Hold / Release hold | Adds or removes `hold` |
 | Re-run gate, Dispatch | Runs `risk-gate.yml` for the PR, or `dispatch.yml` |
 | Retry agent | On an `agent:failed` ticket: re-adds `ready-for-agent` for a new session and a fresh retry budget (gate) |
 | Re-triage, Close report | On `factory:failure` issues: re-run triage, or close a gh-aw `[aw]` failure report |
 | Re-run failed jobs | Re-runs a workflow whose latest run in the last 24 hours failed |
 
-**Needs attention** opens the Queue tab, and its count turns the tab badge red:
+Failures land in **Your move** with a Recover, Fix failure or Re-run verb:
 tickets the agent gave up on, failed triage, gh-aw failure reports and failed
 runs. See "When things fail" in `docs/factory.md`.
+
+## Concurrent sessions
+
+Where the host offers the `create_session` tool (the GitHub Copilot App), Grill
+me, Grill here and the architecture review each start their own interactive
+session in a separate worktree, so several grillings can run at once; the
+toast confirms it. The Copilot CLI has no such tool, so there the prompt goes
+to the current chat and grillings run one at a time. Build here always runs in
+the current session.
+
+## Threads
+
+A thread is a task issue, or a feature spec with its tickets and every pull
+request that builds them (matched by the spec branch or the issue a pull request
+closes). It moves through five steps:
+
+| Step | Means |
+|---|---|
+| Idea | Filed, waiting for triage or for your verdict on it |
+| Shape | Being grilled, waiting for the reporter, or a spec waiting for approval |
+| Build | Approved: tickets on the agent, in a local session, or by hand |
+| Ship | Every ticket closed and the pull request into the default branch is open |
+| Done | Closed: shipped, or dropped as not planned |
+
+Epics are not threads: they group their features in In flight.
+
+## Three lenses
+
+- **Your move**: every decision waiting for a person, oldest first, each led by
+  its verb (Approve for agent, Grill, Spec it, Approve spec, Approve head,
+  Mark ready, Recover, Re-run…) with its buttons inline. The count turns red
+  when it is not empty. A row for a ticket or a pull request names the thread it
+  belongs to. A draft pull request is the agent still working, so it is not your
+  move until no agent session runs on its branch.
+- **In flight**: one row per open thread with its step, ticket count, the pull
+  request that ships it and its checks, and whose move it is (you, the factory,
+  or the reporter). Epics are headings with their shipped count; the rest is
+  listed closest to done first.
+- **Shipped**: threads closed among the 50 most recently closed issues, shipped
+  first, then dropped.
+
+Click a title to open its **thread view**: the step track, your move on it (or
+what the factory is doing), the issue or spec, the tickets with their pull
+requests, checks and acceptance verdicts, and the pull request that ships it.
+`⌘`-click a title, or its arrow, to open it on GitHub instead.
+
+**Focus** narrows all three lenses to one epic, one person or both, with the two
+selects under the tabs (an epic chip sets the epic too). A person's work is what
+they are assigned or authored; **Mine** is yours plus what nobody owns yet. The
+focus is remembered per repository in `~/.copilot/factory-cockpit-scope.json`.
+The thread view and search ignore it.
+
+The search box jumps: type `#123` (an issue, ticket or pull request) and press
+`Enter` to open its thread, or type words to list the threads whose title or
+ticket titles match.
+
+**Foundations** appears as a fourth lens while a required foundation file is
+missing, and the cockpit opens on it. Once every required file is in place the
+tab goes away and the checklist button in the header opens it (so does the
+**Foundations off** pill). It is a checklist: required items, then optional
+ones (stack, map codebase, deployment), each with what it is for, its files
+linked on GitHub, its open `foundations/` pull request, and **Set up** or
+**Redo**.
 
 ## Read the state
 
 - **Factory status**, the pill in the header: tickets on the cloud agent against
   `FACTORY_MAX_ACTIVE`, and agent sessions started in the last 24 hours against
-  `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap). It reads
+  `FACTORY_MAX_SESSIONS_PER_DAY` (amber from 80%, red at the cap); it opens
+  In flight. It reads
   **Paused** while `FACTORY_PAUSED` is true. Without write access to the
   repository variables it shows the defaults.
-- **Idle time**: cards waiting for a person (triage verdicts, specs to approve,
-  pull requests that need a human) show how long they have had no activity,
-  amber after 2 days and red after 7, and those sections list the oldest first.
+- **Idle time**: rows waiting for a person show how long they have had no
+  activity, amber after 2 days and red after 7.
 - **Acceptance** on pull requests: the acceptance review's verdict on the
   current head (accepted, possible gaps, blocking gaps, or reviewing…, linked to
-  the check) and, on ticket pull requests, the fix round against
-  `FACTORY_MAX_FIX_ROUNDS`.
-- **Epics** in Specs roll up their features: shipped, building (with its tickets
-  done), spec to approve, or not specced yet. **Focus epic** filters every tab to
-  the epic's features, their tickets and the pull requests that build them; the
-  ◆ chip on a member card does the same.
+  the check) and the fix round against `FACTORY_MAX_FIX_ROUNDS`.
 
-## Find things
+**Foundations lock.** While a required foundation file is missing (the policy
+module's `FOUNDATIONS`, the list the dispatcher uses), the cockpit refuses
+/spec, Rewrite spec, Approve spec, Approve for agent, Hand to agent, Retry agent and Build
+here, from the panel and from the agent's `run`. Their buttons are disabled and
+the title says why. Capture, Grill me, Grill here, triage, PR and dispatch actions stay on.
+`FACTORY_FOUNDATIONS=off` lifts the lock. The header then shows an amber **Foundations off** pill (Paused takes precedence); delete the variable or set it to `on` to lock again. `get_state` includes the items and the lock.
 
-- **Open / Closed / All**, next to the search box, switches every tab between
-  open work and the 50 most recently closed issues, specs and pull requests
-  (done or not planned; merged or closed unmerged). The choice is remembered.
-- **Quick filters**, the chips under the search box, are per tab (the stages,
-  then Blocked, Bugs… on the Queue; Epics, Approved… on Specs; Blocking review,
-  Low or High risk, Into `main`, Merged… on PRs). Each one shows how many items
-  it would leave, is hidden when that is none, and toggles a qualifier in the
-  search box, so you can see and edit what is applied.
-- **The search box** takes free text (number, title, label) and GitHub-style
-  qualifiers, which it suggests as you type (`Tab` or `Enter` to accept):
-
-  | Qualifier | Matches |
-  |---|---|
-  | `is:open`, `is:closed`, `is:merged`, `is:unmerged` | State |
-  | `is:done`, `is:wontfix` | Closed as completed (or merged), or as not planned |
-  | `is:human`, `is:agent`, `is:blocked`, `is:failed` | Waiting for a person, on the cloud agent, blocked, given up on |
-  | `is:spec`, `is:draft` | Specs, draft pull requests |
-  | `is:blocking` | Pull requests whose acceptance review found blocking gaps |
-  | `epic:#N` | Epic `#N`, its features, their tickets and pull requests |
-  | `stage:KEY` | Queue stage: `attention`, `triage:agent`, `triage:grill`, `triage:spec`, `triage`, `needs-info`, `spec`, `approved`, `ready`, `in-progress`, `human`, `scorecard` |
-  | `label:NAME`, `risk:low\|high`, `base:BRANCH`, `author:LOGIN`, `assignee:LOGIN` | As on GitHub; `base:` matches a prefix, so `base:factory/` is every spec branch |
-
-  Prefix any term with `-` to exclude it (`-label:bug`). Each tab keeps its own
-  filter.
-
-The agent can drive the canvas too (`get_state`, `show` with a tab, `state` and
-`filter`, and `run` for
+The agent can drive the canvas too (`get_state` returns your move, the threads
+in flight and the shipped ones; `show` switches the lens or opens a thread;
+`run` for
 `spec`, `retriage`, `retriage-failed`, `gate-pr`, `dispatch`, `rerun-run`), but the gate buttons are
 deliberately not exposed to it: approving a spec, starting the agent and
 approving a risky PR stay a human click.
 
-Keyboard: `/` filters, `r` refreshes, `1` `2` `3` switch tabs, `o` `c` `a` show open, closed or all, `Esc` clears. Rarely used actions
+Keyboard: `/` jumps, `r` refreshes, `1` `2` `3` `4` switch lenses, `Esc` clears the search or leaves the thread. Rarely used actions
 (Re-triage, Won't fix, Re-run gate) sit in each card's `⋯` menu; gate actions and Won't fix ask
 for confirmation in the panel.
 
-The panel is served from a loopback port behind a random path, refreshes every
-minute and after each action.
+The panel is served from a loopback port behind a random path. Every 10 seconds
+it asks GitHub when an issue or pull request last changed (one call) and reloads
+only when that moved; a full reload each minute catches checks and runs. A
+background reload repaints only when something changed, and waits while a menu, a dialog
+or a text selection is open.

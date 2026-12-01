@@ -36,9 +36,6 @@ safe-outputs:
     max: 1
     target: ${{ github.event.inputs.pr }}
     allowed-events: [COMMENT]
-  resolve-pull-request-review-thread:
-    max: 20
-    target: ${{ github.event.inputs.pr }}
   # Not create-check-run: it attaches the check to the PR's head at publish
   # time, which may be a later, unreviewed commit. This job pins inputs.sha.
   jobs:
@@ -48,6 +45,7 @@ safe-outputs:
       output: "Verdict published"
       permissions:
         checks: write
+        actions: write
       inputs:
         conclusion:
           description: "success, neutral or failure"
@@ -84,6 +82,10 @@ safe-outputs:
                 details_url: runUrl,
                 output: { title: String(title || conclusion).slice(0, 200), summary: `${String(summary || "").slice(0, 60000)}\n\n[Acceptance run](${runUrl})` },
               });
+              // This run was started with GITHUB_TOKEN, so its completion
+              // starts no workflow_run: wake the dispatcher for the fix loop.
+              const { data: repoInfo } = await github.rest.repos.get(context.repo);
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
   noop:
     report-as-issue: false
 checkout:
@@ -145,6 +147,12 @@ Give it one verdict:
 - **missing**: nothing implements it;
 - **wrong**: the code does something else.
 
+A criterion about the pull request rather than the app (how its description
+looks, embedded screenshots, the form of its evidence) is never blocking:
+the agent cannot upload images, and CI posts before and after screenshots of
+every pull request that touches `frontend/` or `backend/`. Mention a gap
+under **Possible**.
+
 ## 3. Read it as a user would
 
 Walk the changed behaviour as a user of the app: empty, error and loading
@@ -152,10 +160,35 @@ states; bad or unusual input; what survives a reload; wording and glossary
 terms; keyboard and screen-reader access; anything that used to work and now
 does not. Report only what a user would notice.
 
-## 4. Report
+## 4. Audit the design (only when the PR touches `frontend/`)
 
-Previous `[Acceptance]` threads on this PR are yours. Resolve each one the new
-head fixes with `resolve_pull_request_review_thread`; leave the rest open.
+Check `git diff --name-only refs/remotes/pr/base...refs/remotes/pr/head`. If no
+path starts with `frontend/`, skip this section: add no audit section anywhere.
+
+Otherwise audit the frontend changes with impeccable `audit`
+(`.github/skills/impeccable/reference/audit.md`) against `PRODUCT.md`,
+`DESIGN.md` and the craft floor
+(`.github/skills/impeccable/reference/craft-floor.md`). If the impeccable
+engine is unavailable (it cannot run in this read-only review), audit by
+reading `DESIGN.md` and the diff instead. A missing engine is never a failure:
+do not fail, stop or report it as a finding.
+
+Also flag, as blocking, a PR whose diff or description shows the implementer
+ran `bolder`, `overdrive`, `delight`, `redesign` or `shape`, or ignored the
+craft floor. Only `polish`, `harden`, `clarify`, `adapt` and `onboard` are
+allowed.
+
+Report design findings in the outputs of section 5: blocking ones as
+`[Acceptance]` line comments, the rest under **Possible**. Add an
+`## Audit` section to the review body and the verdict summary with the
+findings, or "no design findings".
+
+## 5. Report
+
+Previous `[Acceptance]` threads on this PR are yours. Judge each against the
+new head: one the head does not fix is still a blocking finding, so keep it in
+the table and the verdict, but do not post it again. Once your verdict passes,
+the risk gate resolves all of them.
 
 - **Blocking** (a criterion that is partial, missing or wrong, or a regression):
   one `create_pull_request_review_comment` per finding, on the closest relevant

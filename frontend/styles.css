@@ -88,6 +88,7 @@ li .due {
 button:focus-visible,
 #new-due:focus-visible,
 #new-title:focus-visible,
+#shortcut-enabled:focus-visible,
 #todo-list input[type="checkbox"]:focus-visible {
   outline: 2px solid #4d2bb6;
   outline-offset: 2px;
@@ -191,6 +192,7 @@ header {
 :root[data-theme="dark"] button:focus-visible,
 :root[data-theme="dark"] #new-due:focus-visible,
 :root[data-theme="dark"] #new-title:focus-visible,
+:root[data-theme="dark"] #shortcut-enabled:focus-visible,
 :root[data-theme="dark"] #todo-list input[type="checkbox"]:focus-visible {
   outline-color: #cfbfff;
 }

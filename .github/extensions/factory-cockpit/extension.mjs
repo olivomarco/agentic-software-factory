@@ -1,22 +1,44 @@
 // Extension: factory-cockpit
-// A Copilot CLI canvas over the software factory: the triage queue, specs with
-// their ticket trees and blockers, and pull requests with their risk gate.
+// A Copilot CLI canvas over the software factory: the decisions waiting for you,
+// and each piece of work as one thread from idea to merge (threads.mjs).
 // Buttons map to the factory's own primitives (labels, /spec comments,
 // workflow runs) through the signed-in `gh` user. "Grill here" is the only
-// place grilling happens: it runs the grill-with-docs skill in this CLI session
-// and posts the outcome to the issue, then sizes it as a task, a feature
-// (/spec) or an epic (child issues). The idea box files new issues.
+// place grilling happens: it runs the grill-with-docs skill (in a new session
+// where the host can create one, see sessions.mjs) and posts the outcome to
+// the issue, then sizes it as a task, a feature (/spec) or an epic (child
+// issues). The idea box files new issues.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, loadState } from "./github.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, lastUpdate, loadState, presetManifest } from "./github.mjs";
+import { mapCodebasePrompt } from "./codebase.mjs";
+import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
+import { threadsOf } from "./threads.mjs";
+import { startSession } from "./sessions.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const instances = new Map();
+// Read with the modules, not per open: after a `git pull` a running extension
+// would otherwise serve the new page against its old /api/state.
+const html = await readFile(join(here, "ui.html"), "utf8");
+
+// The focus (epic, person) each repo was last viewed with. Outside the page,
+// whose origin changes with the port on every open.
+const SCOPES = join(homedir(), ".copilot", "factory-cockpit-scope.json");
+const readScopes = () => readFile(SCOPES, "utf8").then(JSON.parse).catch(() => ({}));
+async function saveScope(repo, { epic, person }) {
+  const scope = { epic: Number.isInteger(epic) && epic > 0 ? epic : null, person: typeof person === "string" && /^[\w-]{1,39}$/.test(person) ? person : null };
+  const all = await readScopes();
+  all[repo] = scope;
+  await mkdir(dirname(SCOPES), { recursive: true });
+  await writeFile(SCOPES, JSON.stringify(all, null, 2));
+  return scope;
+}
 
 // Actions the agent may trigger. Gate actions (approving a spec, starting an
 // agent, approving a PR) stay with the human clicking in the canvas.
@@ -108,21 +130,36 @@ function push(entry, msg) {
   for (const res of entry.clients) res.write(`data: ${JSON.stringify(msg)}\n\n`);
 }
 
-async function perform(entry, action, number, text) {
+async function perform(entry, action, number, text, extra = {}) {
+  const reason = lockReason((await stateFor(entry)).foundations, action);
+  if (reason) throw new CanvasError("locked", reason);
+  if (action === "foundations") {
+    const { item, choice = "", mode } = extra;
+    const state = await stateFor(entry);
+    if (!state.foundations?.items.some((i) => i.name === item && i.applies)) throw new CanvasError("bad_input", `Unknown foundations item ${item}`);
+    if (!["apply", "redo"].includes(mode)) throw new CanvasError("bad_input", "Mode is apply or redo");
+    if (item === "map-codebase") {
+      const found = state.foundations.items.find((i) => i.name === item);
+      if (found.failed) throw new CanvasError("unavailable", "Code detection failed: the repository's files could not be read. Try again after the next refresh.");
+      return `Map codebase ${await startSession(session, "Map codebase", mapCodebasePrompt(entry.repo, found, found.existing))}`;
+    }
+    const manifest = choice && item === "stack" ? await presetManifest(entry.repo, choice) : null;
+    await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest) });
+    return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
+  }
   if (action === "capture" || action === "grill-new") {
     const n = await createIssue(entry.repo, text);
     entry.cache = null;
     if (action === "capture") return `Filed #${n}; triage picks it up`;
-    await session.send({ prompt: grillPrompt(entry.repo, n) });
-    return `Filed #${n}; grilling it in the Copilot CLI chat`;
+    return `Filed #${n}; grilling it ${await startSession(session, `Grill #${n}`, grillPrompt(entry.repo, n))}`;
   }
   if (action === "grill-local") {
-    await session.send({ prompt: grillPrompt(entry.repo, number) });
-    return `Grilling #${number} in the Copilot CLI chat`;
+    return `Grilling #${number} ${await startSession(session, `Grill #${number}`, grillPrompt(entry.repo, number))}`;
   }
   if (action === "architecture-local") {
-    await session.send({ prompt: architecturePrompt(entry.repo, number > 0 ? number : 0) });
-    return number > 0 ? `Architecture review of #${number} in the Copilot CLI chat` : "Architecture review in the Copilot CLI chat";
+    const n = number > 0 ? number : 0;
+    const where = await startSession(session, n ? `Architecture #${n}` : "Architecture review", architecturePrompt(entry.repo, n));
+    return n ? `Architecture review of #${n} ${where}` : `Architecture review ${where}`;
   }
   if (action === "build-local") {
     if (!(Number.isInteger(number) && number > 0)) throw new CanvasError("bad_input", "A spec number is required");
@@ -164,7 +201,6 @@ function readBody(req) {
 }
 
 async function startServer(entry) {
-  const html = await readFile(join(here, "ui.html"), "utf8");
   const prefix = `/${entry.secret}`;
   const server = createServer(async (req, res) => {
     const send = (code, body, type = "application/json") => {
@@ -173,10 +209,19 @@ async function startServer(entry) {
     };
     // The random path segment keeps other local pages and sites from driving the cockpit.
     if (!req.url.startsWith(prefix)) return send(404, { message: "not found" });
-    const path = req.url.slice(prefix.length) || "/";
+    const [path, query] = (req.url.slice(prefix.length) || "/").split("?");
     try {
       if (req.method === "GET" && path === "/") return send(200, html, "text/html");
-      if (req.method === "GET" && path === "/api/state") return send(200, await stateFor(entry));
+      if (req.method === "GET" && path === "/api/state") {
+        // The refresh button and a moved pulse ask for fresh data; pushes and the minute poll take the 10 s cache.
+        const data = await stateFor(entry, query === "fresh=1");
+        return send(200, { ...data, ...(data.error ? {} : threadsOf(data)), landing: landingTab(data.foundations, entry.tab), viewer: entry.viewer, scope: (await readScopes())[entry.repo] || null });
+      }
+      if (req.method === "GET" && path === "/api/pulse") return send(200, { at: await lastUpdate(entry.repo) });
+      if (req.method === "POST" && path === "/api/scope") {
+        if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
+        return send(200, await saveScope(entry.repo, JSON.parse(await readBody(req))));
+      }
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         res.write(": ok\n\n");
@@ -186,8 +231,8 @@ async function startServer(entry) {
       }
       if (req.method === "POST" && path === "/api/action") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
-        const { action, number, text } = JSON.parse(await readBody(req));
-        return send(200, { message: await perform(entry, action, Number(number), text) });
+        const { action, number, text, item, choice, mode } = JSON.parse(await readBody(req));
+        return send(200, { message: await perform(entry, action, Number(number), text, { item, choice, mode }) });
       }
       send(404, { message: "not found" });
     } catch (e) {
@@ -206,25 +251,30 @@ const instanceOf = (ctx) => {
 
 function summary(state) {
   if (state.error) return state;
-  const byStage = {};
-  for (const i of state.issues) (byStage[i.stage] ??= []).push(`#${i.number} ${i.title}`);
+  const { threads, move, epics } = threadsOf(state);
+  const line = (t) => ({ number: t.number, title: t.title, kind: t.kind, step: t.step, stage: t.stage, owner: t.owner, epic: t.epic });
   return {
     repo: state.repo,
-    issuesByStage: byStage,
-    failedRuns: (state.failedRuns || []).map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, conclusion: r.conclusion, url: r.url })),
-    specs: state.specs.map((s) => ({
-      number: s.number,
-      title: s.title,
-      stage: s.stage,
-      tickets: s.tickets.map((t) => `#${t.number} ${t.state}${t.blockedBy ? ` blocked by ${t.blockedBy}` : ""}`),
+    yourMove: move,
+    inFlight: threads.filter((t) => t.step !== "done").map((t) => ({
+      ...line(t),
+      tickets: t.tickets.map((x) => `#${x.number} ${x.state === "open" ? x.stage : "closed"}${x.blockedBy ? ` blocked by ${x.blockedBy}` : ""}${x.pulls.map((p) => ` PR #${p.number} ${p.state}`).join("")}`),
+      pulls: t.pulls.map((p) => ({ number: p.number, state: p.state, base: p.base, risk: p.risk, gate: p.gate, gateText: p.gateText, draft: p.draft })),
     })),
-    pulls: state.pulls.map((p) => ({ number: p.number, title: p.title, base: p.base, risk: p.risk, gate: p.gate, gateText: p.gateText, draft: p.draft })),
-    recentlyClosed: state.closed && {
-      issues: state.closed.issues.map((i) => `#${i.number} ${i.title} (${i.reason || "closed"})`),
-      pulls: state.closed.pulls.map((p) => `#${p.number} ${p.title} (${p.state} into ${p.base})`),
+    shipped: threads.filter((t) => t.step === "done").map((t) => `#${t.number} ${t.title} (${t.reason || "closed"})`),
+    epics,
+    foundations: state.foundations && {
+      on: state.foundations.on,
+      locked: state.foundations.locked,
+      reason: lockReason(state.foundations, "spec"),
+      missing: state.foundations.missing,
+      items: state.foundations.items,
     },
+    failedRuns: (state.failedRuns || []).map((r) => ({ id: r.id, workflow: r.workflow, title: r.title, conclusion: r.conclusion, url: r.url })),
   };
 }
+
+const LENSES = ["move", "flight", "shipped", "foundations"];
 
 const session = await joinSession({
   canvases: {
@@ -232,38 +282,37 @@ const session = await joinSession({
       createCanvas({
         id: "factory-cockpit",
         displayName: "Factory cockpit",
-        description: "Software factory dashboard: triage queue, grilling, spec approval, ticket trees with blockers and PR risk for a GitHub repository.",
+        description: "Software factory dashboard: the decisions waiting for you, and each task or feature followed as one thread from idea to merge, with tickets, blockers, pull requests and their risk for a GitHub repository.",
         inputSchema: {
           type: "object",
           properties: {
             repo: { type: "string", description: "OWNER/REPO; defaults to the repository this extension lives in" },
-            tab: { type: "string", enum: ["queue", "specs", "pulls"] },
+            tab: { type: "string", enum: LENSES },
           },
         },
         actions: [
           {
             name: "get_state",
             description:
-              "Return the factory state shown in the cockpit: open issues by stage (attention = agent:failed or factory:failure), failed workflow runs, specs with ticket trees, PRs with risk and gate status, and the most recently closed issues and pull requests.",
+              "Return the factory state as the cockpit shows it: yourMove (decisions waiting for a person, oldest first: an issue stage, a PR gate or a failed run, each with its thread), inFlight threads (one per task or feature, with its step idea|shape|build|ship, owner, tickets and pull requests), recently shipped threads, epics, foundations and failed runs.",
             handler: async (ctx) => summary(await stateFor(instanceOf(ctx), true)),
           },
           {
             name: "show",
             description:
-              "Switch the cockpit to a tab, choose open, closed or all items, and set its filter, then refresh it. The filter takes free text and GitHub-style qualifiers: is:open|closed|merged|unmerged|done|wontfix|agent|blocked|failed|human|spec|draft, label:NAME, risk:low|high, base:BRANCH, author:LOGIN, assignee:LOGIN, epic:#N, stage:KEY (a queue stage, e.g. attention, triage:agent, spec, in-progress); prefix with - to negate. An empty filter clears it.",
+              "Switch the cockpit to a lens (move: your decisions, flight: work in progress, shipped, foundations) or open one thread by its issue or pull request number, then refresh it.",
             inputSchema: {
               type: "object",
               properties: {
-                tab: { type: "string", enum: ["queue", "specs", "pulls"] },
-                state: { type: "string", enum: ["open", "closed", "all"] },
-                filter: { type: "string" },
+                lens: { type: "string", enum: LENSES },
+                thread: { type: "integer", description: "An issue or pull request number; opens the thread it belongs to" },
               },
             },
             handler: async (ctx) => {
               const entry = instanceOf(ctx);
               entry.cache = null;
-              const { tab, state, filter } = ctx.input || {};
-              push(entry, { tab, view: state, filter, refresh: true });
+              const { lens, thread } = ctx.input || {};
+              push(entry, { lens, thread, refresh: true });
               return { ok: true };
             },
           },
@@ -290,10 +339,14 @@ const session = await joinSession({
           if (!entry) {
             const repo = ctx.input?.repo || (await detectRepo(repoRoot).catch(() => detectRepo(process.cwd())));
             entry = { repo, secret: randomBytes(16).toString("hex"), clients: new Set(), cache: null };
+            entry.viewer = (await gh(["api", "user", "--jq", ".login"]).catch(() => "")).trim() || null;
             Object.assign(entry, await startServer(entry));
             instances.set(ctx.instanceId, entry);
           }
-          if (ctx.input?.tab) push(entry, { tab: ctx.input.tab });
+          if (ctx.input?.tab) {
+            entry.tab = ctx.input.tab;
+            push(entry, { lens: ctx.input.tab });
+          }
           return { title: `Factory cockpit: ${entry.repo}`, url: entry.url };
         },
         onClose: async (ctx) => {
