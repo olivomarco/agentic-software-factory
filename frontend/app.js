@@ -13,13 +13,18 @@ async function api(path, options) {
 }
 
 let refreshVersion = 0;
+let renderedVersion = 0;
+let pendingDeletes = 0;
+let focusTarget;
 
-async function refresh(beforeRender) {
+async function refresh() {
   const version = ++refreshVersion;
   const todos = await api("/api/todos");
   if (version !== refreshVersion) return;
   const today = new Date().toLocaleDateString("en-CA");
-  const afterRender = beforeRender?.();
+  const restoreFocus = focusTarget &&
+    (document.activeElement === focusTarget.button || document.activeElement === document.body);
+  const buttons = [];
   listEl.replaceChildren(
     ...todos.map((todo, index) => {
       const li = document.createElement("li");
@@ -42,23 +47,20 @@ async function refresh(beforeRender) {
       if (isOverdue(todo, today)) li.className = "overdue";
       const remove = document.createElement("button");
       remove.textContent = "Delete";
+      buttons.push(remove);
       remove.addEventListener("click", async () => {
-        const ownedFocus = document.activeElement === remove;
-        let focusMoved = false;
-        const onFocus = (event) => { if (event.target !== remove) focusMoved = true; };
-        document.addEventListener("focusin", onFocus);
+        focusTarget = {
+          id: todo.id,
+          button: remove,
+          alternatives: [...todos.slice(index + 1), ...todos.slice(0, index).reverse()].map((item) => item.id),
+        };
+        pendingDeletes += 1;
         try {
           await api(`/api/todos/${todo.id}`, { method: "DELETE" });
-          await refresh(() => {
-            if (!ownedFocus || focusMoved || document.activeElement !== remove) return;
-            return () => {
-              const buttons = listEl.querySelectorAll("button");
-              const next = buttons[focusIndexAfterDelete(index, buttons.length + 1)];
-              (next || input).focus();
-            };
-          });
+          await refresh();
         } finally {
-          document.removeEventListener("focusin", onFocus);
+          pendingDeletes -= 1;
+          if (!pendingDeletes && renderedVersion === refreshVersion) focusTarget = null;
         }
       });
       li.append(checkbox, label, due, remove);
@@ -66,7 +68,15 @@ async function refresh(beforeRender) {
     }),
   );
   summaryEl.textContent = summaryText(todos);
-  afterRender?.();
+  if (focusTarget) {
+    const ids = todos.map((todo) => todo.id);
+    const id = [focusTarget.id, ...focusTarget.alternatives].find((candidate) => ids.includes(candidate));
+    focusTarget.id = id;
+    focusTarget.button = buttons[ids.indexOf(id)] || input;
+    if (restoreFocus) focusTarget.button.focus();
+  }
+  renderedVersion = version;
+  if (!pendingDeletes) focusTarget = null;
 }
 
 form.addEventListener("submit", async (event) => {

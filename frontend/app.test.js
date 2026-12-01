@@ -126,9 +126,20 @@ for (const stage of ["delete", "reload", "away and back"]) {
     if (stage === "reload") elements["theme-toggle"].focus();
     reload.resolve();
     await pending;
-    assert.equal(document.activeElement, stage === "away and back" ? document.body : elements["theme-toggle"]);
+    assert.equal(document.activeElement, stage === "away and back"
+      ? elements["todo-list"].querySelectorAll("button")[0]
+      : elements["theme-toggle"]);
   });
 }
+
+test("mouse delete restores focus when the browser leaves focus on the body", async () => {
+  const { document, elements, deletion, reload } = await todoPage(2);
+  const pending = elements["todo-list"].querySelectorAll("button")[0].listeners.click();
+  deletion.resolve();
+  reload.resolve();
+  await pending;
+  assert.equal(document.activeElement, elements["todo-list"].querySelectorAll("button")[0]);
+});
 
 test("delete does not steal focus when its button was not focused", async () => {
   const { document, elements, deletion, reload } = await todoPage(1);
@@ -151,6 +162,88 @@ test("overlapping deletions use the refreshed list length", async () => {
   reload.resolve();
   await Promise.all([first, second]);
   assert.equal(document.activeElement, elements["todo-list"].querySelectorAll("button")[0]);
+});
+
+async function overlappingPage() {
+  let todos = Array.from({ length: 4 }, (_, index) => ({
+    id: index + 1, title: `Todo ${index + 1}`, done: false,
+  }));
+  const deletions = [deferred(), deferred()];
+  const reloads = [];
+  let initial = true;
+  const result = page(() => ({ getItem: () => null }), async (path, options) => {
+    if (options.method === "DELETE") {
+      const id = Number(path.split("/").pop());
+      await deletions[id - 1].promise;
+      todos = todos.filter((todo) => todo.id !== id);
+      return { status: 204 };
+    }
+    if (initial) initial = false;
+    else {
+      const reload = deferred();
+      reloads.push(reload);
+      await reload.promise;
+    }
+    return { json: async () => todos };
+  });
+  result.runHead();
+  result.run("app.js");
+  await new Promise(setImmediate);
+  return { ...result, deletions, reloads };
+}
+
+for (const order of ["first refresh renders", "second refresh superseded", "second refresh wins", "newest reload returns first"]) {
+  test(`overlapping deletes preserve the next surviving todo: ${order}`, async () => {
+    const { document, elements, deletions, reloads } = await overlappingPage();
+    const list = elements["todo-list"];
+    const buttons = list.querySelectorAll("button");
+    buttons[0].focus();
+    const first = buttons[0].listeners.click();
+    buttons[1].focus();
+    const second = buttons[1].listeners.click();
+
+    if (order === "first refresh renders") {
+      deletions[0].resolve();
+      await new Promise(setImmediate);
+      reloads[0].resolve();
+      await first;
+      assert.equal(document.activeElement, list.querySelectorAll("button")[0]);
+      deletions[1].resolve();
+      await new Promise(setImmediate);
+      reloads[1].resolve();
+    } else {
+      const firstDone = order === "second refresh superseded" ? 1 : 0;
+      deletions[firstDone].resolve();
+      await new Promise(setImmediate);
+      deletions[1 - firstDone].resolve();
+      await new Promise(setImmediate);
+      const firstReload = order === "newest reload returns first" ? 1 : 0;
+      reloads[firstReload].resolve();
+      await new Promise(setImmediate);
+      reloads[1 - firstReload].resolve();
+    }
+    await Promise.all([first, second]);
+    assert.equal(list.children[0].children[1].textContent, "Todo 3");
+    assert.equal(document.activeElement, list.querySelectorAll("button")[0]);
+  });
+}
+
+test("overlapping deletes preserve a newer focus choice", async () => {
+  const { document, elements, deletions, reloads } = await overlappingPage();
+  const buttons = elements["todo-list"].querySelectorAll("button");
+  buttons[0].focus();
+  const first = buttons[0].listeners.click();
+  buttons[1].focus();
+  const second = buttons[1].listeners.click();
+  elements["theme-toggle"].focus();
+  deletions[1].resolve();
+  await new Promise(setImmediate);
+  deletions[0].resolve();
+  await new Promise(setImmediate);
+  reloads[0].resolve();
+  reloads[1].resolve();
+  await Promise.all([first, second]);
+  assert.equal(document.activeElement, elements["theme-toggle"]);
 });
 
 test("blocked storage still allows startup, loading todos, and toggling", async () => {
