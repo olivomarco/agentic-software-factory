@@ -4,25 +4,29 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage, todos = []) {
+function page(storage, todos = [], fetch = async () => ({ json: async () => todos })) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "new-due", "theme-toggle"]) {
     elements[id] = {
       listeners: {},
       attributes: {},
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
+      replaceChildren(...children) { this.children = children; },
     };
   }
   const document = {
     documentElement: { dataset: {} },
     getElementById: (id) => elements[id],
-    createElement: () => ({ addEventListener() {}, append() {} }),
+    createElement: () => ({
+      listeners: {},
+      addEventListener(event, callback) { this.listeners[event] = callback; },
+      append(...children) { this.children = children; },
+    }),
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => todos }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -46,17 +50,54 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   assert.equal(document.documentElement.dataset.theme, "light");
   assert.equal(elements["theme-toggle"].textContent, "Dark mode: off");
   assert.equal(elements.summary.textContent, "0 items left");
+  assert.equal(document.title, "Todo: 0 items left");
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
 });
 
-test("the page title shows the remaining count", async () => {
-  const { document, run, runHead } = page(() => ({ getItem: () => null }), [{ done: false }, { done: true }, { done: false }]);
+test("the page title follows loading, adding, checking, unchecking, and deleting", async () => {
+  const todos = [
+    { id: 1, title: "First", done: false },
+    { id: 2, title: "Done", done: true },
+    { id: 3, title: "Last", done: false },
+  ];
+  const fetch = async (path, options = {}) => {
+    if (options.method === "POST") {
+      todos.push({ id: 4, ...JSON.parse(options.body), done: false });
+    } else if (options.method === "PATCH") {
+      Object.assign(todos.find((todo) => path.endsWith(`/${todo.id}`)), JSON.parse(options.body));
+    } else if (options.method === "DELETE") {
+      todos.splice(todos.findIndex((todo) => path.endsWith(`/${todo.id}`)), 1);
+    }
+    return { json: async () => todos };
+  };
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null }), todos, fetch);
   runHead();
   run("app.js");
   await new Promise(setImmediate);
-  assert.equal(document.title, "(2) Todo");
+  assert.equal(document.title, "Todo: 2 items left");
+
+  elements["new-title"].value = "Added";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 3 items left");
+
+  let checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = true;
+  await checkbox.listeners.change();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 2 items left");
+
+  checkbox = elements["todo-list"].children[0].children[0];
+  checkbox.checked = false;
+  await checkbox.listeners.change();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 3 items left");
+
+  await elements["todo-list"].children[0].children[3].listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(document.title, "Todo: 2 items left");
 });
 
 test("saved dark theme is applied before the stylesheet loads", () => {

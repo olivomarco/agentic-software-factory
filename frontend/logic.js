@@ -8,8 +8,7 @@ function summaryText(todos) {
 }
 
 function titleText(todos) {
-  const n = remainingCount(todos);
-  return n === 0 ? "Todo" : `(${n}) Todo`;
+  return `Todo: ${summaryText(todos)}`;
 }
 
 function isOverdue(todo, today) {
