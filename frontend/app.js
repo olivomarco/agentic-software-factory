@@ -3,6 +3,17 @@ const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
 const dueInput = document.getElementById("new-due");
 const input = document.getElementById("new-title");
+const shortcutEnabled = document.getElementById("shortcut-enabled");
+
+shortcutEnabled.checked = true;
+try {
+  shortcutEnabled.checked = themeStorage.getItem("shortcut-enabled") !== "false";
+} catch {}
+shortcutEnabled.addEventListener("change", () => {
+  try {
+    themeStorage.setItem("shortcut-enabled", String(shortcutEnabled.checked));
+  } catch {}
+});
 
 async function api(path, options) {
   const res = await fetch(path, {
@@ -60,6 +71,7 @@ form.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (!shortcutEnabled.checked) return;
   const target = event.target;
   const isEditable = target && (target.isContentEditable ||
     ["TEXTAREA", "SELECT"].includes(target.tagName) ||
