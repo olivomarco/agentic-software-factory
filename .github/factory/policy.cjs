@@ -287,15 +287,22 @@ function agentSession(timeline) {
 
 // Is the cloud agent working on the PR? The last copilot_work_started /
 // copilot_work_finished timeline event decides, but a session that never
-// finished stops counting after maxSessionMs (the agent died). A fix request
-// posted after the last finish counts as work about to start, until it is
-// staleMs old.
+// finished stops counting after maxSessionMs (the agent died), or idleMs after
+// its last push or reply: GitHub sometimes never records the finish of a
+// session that did its work. A fix request posted after the last finish counts
+// as work about to start, until it is staleMs old.
 function copilotBusy(
   timeline,
-  { requestedAt = [], now = Date.now(), staleMs = 30 * MINUTE, maxSessionMs = 2 * AGENT_LIMITS.sessionMs } = {},
+  { requestedAt = [], now = Date.now(), staleMs = 30 * MINUTE, maxSessionMs = 2 * AGENT_LIMITS.sessionMs, idleMs = 20 * MINUTE } = {},
 ) {
   const { started, finished, running } = agentSession(timeline);
-  if (running) return now - started < maxSessionMs;
+  if (running) {
+    const acted = timeline
+      .filter((e) => e.event === "committed" || (e.event === "commented" && e.performed_via_github_app?.slug === AGENT_APP))
+      .map((e) => Date.parse(e.committer?.date || e.created_at))
+      .filter((t) => t > started);
+    return now - started < maxSessionMs && !(acted.length && now - Math.max(...acted) >= idleMs);
+  }
   return requestedAt.map(Date.parse).some((t) => t > finished && now - t < staleMs);
 }
 
@@ -391,10 +398,22 @@ const isAcceptanceThread = (t) => /^github-actions(\[bot\])?$/.test(t.author || 
 // the acceptance check passed on the head: that review found nothing open.
 // Human threads block until resolved.
 // threads: [{ isResolved, isOutdated, author, body }]
-function blockingThreads(threads, { acceptancePassed = false } = {}) {
+// copilotApproved: Copilot's review of the current head recommends approval,
+// so its earlier threads are settled (copilotApproves).
+function blockingThreads(threads, { acceptancePassed = false, copilotApproved = false } = {}) {
   return threads.filter(
-    (t) => !t.isResolved && !(t.isOutdated && isCopilotReviewerLogin(t.author)) && !(acceptancePassed && isAcceptanceThread(t)),
+    (t) =>
+      !t.isResolved &&
+      !((t.isOutdated || copilotApproved) && isCopilotReviewerLogin(t.author)) &&
+      !(acceptancePassed && isAcceptanceThread(t)),
   );
+}
+
+// Copilot code review's own verdict on a head: its last review of headSha
+// leads with "Approval recommended" once it raises nothing more.
+function copilotApproves(reviews, headSha) {
+  const own = reviews.filter((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === headSha);
+  return /^#+\s*\S*\s*Approval recommended/im.test(own.at(-1)?.body || "");
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
@@ -904,6 +923,7 @@ module.exports = {
   autoReady,
   isCopilotReviewerLogin,
   blockingThreads,
+  copilotApproves,
   isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
