@@ -52,6 +52,8 @@ export function foundationsOf(facts) {
     preset: code.preset || null,
     shape: code.shape || null,
   });
+  // A repo without app code can start from one of the factory's samples.
+  items.push({ name: "sample", applies: code.hasCode === false && Boolean(code.samples?.length), required: false, done: false, options: code.samples || [] });
   const checks = setupChecks(facts.setup || {}, facts.vars);
   items.unshift({ name: "setup", applies: true, required: false, done: checks.every((c) => c.ok !== false), checks });
   const dep = facts.deployment;
@@ -111,6 +113,7 @@ const PRESETS_DIR = ".github/factory/presets";
 // has one. Nothing here runs anything: the agent does the work, and asks first.
 export function foundationsPrompt(repo, item, choice, mode, manifest = null, checks = []) {
   if (item === "setup") return setupPrompt(repo, checks);
+  if (item === "sample") return samplePrompt(repo, choice);
   const found = FOUNDATIONS.find((f) => f.name === item);
   const files = found ? found.files : item === "stack" ? ["stack.json"] : [item];
   const redo = mode === "redo";
@@ -149,11 +152,23 @@ function setupPrompt(repo, checks) {
   const gaps = checks.filter((c) => c.ok === false).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
   return [
     `Connect ${repo} to the software factory with scripts/setup-repo.sh --repo ${repo}. Read the script's header and the "Setup" section of docs/factory.md first.`,
+    `The script needs a gh login with admin rights on ${repo}. Check \`gh api repos/${repo} -q .permissions.admin\` first. In a Codespace (CODESPACES=true) gh uses the Codespace's GITHUB_TOKEN, which cannot set variables, secrets or environments: tell me to run \`unset GITHUB_TOKEN; gh auth login -h github.com -s repo,workflow\` in a terminal myself, then run every gh command and the script with \`env -u GITHUB_TOKEN -u GH_TOKEN\`.`,
     gaps.length ? `The cockpit found these missing: ${gaps.join("; ")}.` : "The cockpit could not read every setting (no admin rights?): check them as you go.",
     "Tell me in a few lines what the script changes, then ask me, with the ask_user tool, whether to run it and with which options: --owner (my handle for CODEOWNERS, a local edit to commit through a pull request) and --project (needs `gh auth refresh -s project`).",
     "Never ask me to paste a token into the chat. When GH_AW_AGENT_TOKEN is missing after the script has created the copilot-agent environment, explain the token it needs (docs/factory.md, \"The agent token\") and tell me to run `gh secret set GH_AW_AGENT_TOKEN --repo " + repo + " --env copilot-agent` myself in a terminal: gh asks for the value.",
     "If the rulesets cannot be applied (a private repository on a free plan), stop and offer to re-run with --no-ruleset, saying what that gives up.",
     `If GitHub Actions are off, ask me before turning them on with \`gh api -X PUT repos/${repo}/actions/permissions -F enabled=true\`.`,
     "End with the manual steps the script cannot do (docs/factory.md Setup, steps 4 to 6) as a checklist.",
+  ].join("\n");
+}
+
+// Start from a sample: its app/ folder copied to the root through a pull request.
+function samplePrompt(repo, choice) {
+  const dir = `.github/factory/samples/${choice || "todo"}`;
+  return [
+    `Start ${repo} from the factory's sample in ${dir}/: read its README.md first.`,
+    `On branch foundations/sample, copy the contents of ${dir}/app/ to the repository root without overwriting any existing file (stop and tell me if one exists), run its tests, and open one pull request into the default branch, with a body written with the pr skill and \`**Door:** two-way\`.`,
+    "Ask me before the push.",
+    `After the pull request, ask me with the ask_user tool whether to also file the sample's issues with ${dir}/create-issues.sh (it lists them with --dry-run first).`,
   ].join("\n");
 }

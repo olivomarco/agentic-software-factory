@@ -252,7 +252,8 @@ export async function codeFacts(repo, api = ghJson) {
     const f = await contents(repo, p, api);
     text[p] = f?.content ? Buffer.from(f.content, "base64").toString("utf8") : "";
   }));
-  return { hasCode: repoHasCode(paths), ...detectPreset(paths, (p) => text[p] || "") };
+  const samples = [...new Set(paths.map((p) => p.match(/^\.github\/factory\/samples\/([^/]+)\/app\//)?.[1]).filter(Boolean))];
+  return { hasCode: repoHasCode(paths), samples, ...detectPreset(paths, (p) => text[p] || "") };
 }
 
 // The deployment decision: the ADRs linked from ARCHITECTURE.md, judged by

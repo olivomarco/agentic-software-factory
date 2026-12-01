@@ -6,19 +6,15 @@ on an empty repository, or to test the factory itself.
 
 ## Use it
 
-In a repository that has the factory (`.github/`, `.devcontainer/`, `scripts/`,
-`docs/`) and no app yet:
+- New repository: `scripts/new-project.sh you/my-app --sample todo`.
+- A repository with the factory and no app yet: the cockpit's Foundations tab,
+  **Start from a sample** (a `foundations/sample` pull request), or by hand:
+  `cp -rn .github/factory/samples/todo/app/. .`, then commit.
 
-```bash
-cp -rn .github/factory/samples/todo/app/. .
-git add -A && git commit -m "Add the todo sample app" && git push
-```
-
-Then open the cockpit's Foundations tab: **Connect the factory** (runs
-`scripts/setup-repo.sh`), **Map codebase**, then the required items. Create the
-issues with `.github/factory/samples/todo/create-issues.sh` (`--dry-run` lists
-them first). Triage runs on every new issue by itself; add the `triage` label to
-run it again.
+Then work through the cockpit's Foundations tab. Create the issues with
+`.github/factory/samples/todo/create-issues.sh` (`--dry-run` lists them first;
+`GH_REPO=owner/name` targets another repository). Triage runs on every new
+issue by itself; add the `triage` label to run it again.
 
 ## Issues
 
