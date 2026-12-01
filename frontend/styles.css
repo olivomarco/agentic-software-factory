@@ -80,6 +80,17 @@ li .due {
   font-size: 0.85rem;
 }
 
+li .cue {
+  flex: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #4d2bb6;
+}
+
+.overdue .cue {
+  color: #b00020;
+}
+
 .overdue .due {
   color: #b00020;
   font-weight: 600;
@@ -157,6 +168,11 @@ header {
   color: #b8aecb;
 }
 
+:root[data-theme="dark"] li .cue {
+  color: #c9b8ff;
+}
+
+:root[data-theme="dark"] .overdue .cue,
 :root[data-theme="dark"] .overdue .due {
   color: #ff9aab;
 }

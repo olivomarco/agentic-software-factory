@@ -21,6 +21,8 @@ function page(storage) {
   };
   const context = vm.createContext({
     document,
+    setTimeout: () => 0,
+    clearTimeout() {},
     fetch: async () => ({ json: async () => [] }),
   });
   context.window = context;
