@@ -894,12 +894,28 @@ function renderSearch(main) {
   main.append(el("p", { class: "lede", textContent: `${hits.length} ${hits.length === 1 ? "thread" : "threads"}. Enter opens the first.` }), el("div", { class: "stack" }, ...hits.sort(flightOrder).map(threadRow)));
 }
 
+// What an open pull request waits on, in the order the factory works through it.
+function shipNote(p) {
+  if (!p) return "Waiting for the checks and the risk gate.";
+  const a = p.acceptance;
+  const max = state.factory?.maxFixRounds ?? 2;
+  if (p.draft) return "The agent is still writing it.";
+  if (p.agentActive) return a?.rounds ? `The agent is fixing review findings (round ${a.rounds} of ${max}).` : "The agent is still working on it.";
+  if (p.gate === "pending") return "High risk: waiting for a human to approve it.";
+  if (p.gate === "failure") return "Changes requested: the merge is blocked until they are addressed.";
+  if ((p.checks || []).some((c) => ["failure", "timed_out", "cancelled"].includes(c.state))) return "A check failed.";
+  if (a?.verdict === "reviewing") return "The acceptance review is checking it against the ticket.";
+  if (a?.verdict === "failure") return a.rounds >= max ? "Acceptance gaps and no fix rounds left: a human takes over." : "The acceptance review found gaps: the agent gets a fix round next.";
+  if (p.gate === "success") return `${p.risk === "low" ? "Low risk" : "Approved"}: merges on its own once its checks and reviews pass.`;
+  return "Waiting for the checks and the risk gate.";
+}
+
 // Who moves next on a thread nobody is waiting on you for.
 function nextNote(t) {
   if (t.step === "done") return `Closed ${ago(t.closedAt)} as ${closedLabel(t)}.`;
   if (t.owner === "reporter") return "Waiting for the reporter's answers.";
   const open = t.pulls.filter((p) => p.state === "open");
-  if (t.step === "ship") return open.some((p) => p.gate === "success") ? "Low risk: merges on its own once its checks pass." : "Waiting for the checks and the risk gate.";
+  if (t.step === "ship") return shipNote(open[0]);
   if (t.tickets.length) {
     const left = t.tickets.filter((x) => x.state === "open");
     const busy = left.filter((x) => x.stage === "in-progress").length;
