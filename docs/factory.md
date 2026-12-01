@@ -285,7 +285,8 @@ does not check it.
   knows the answers, triage asks them on the issue (`needs-info`). The session
   ends by proposing a size: a task gets an agent brief and `ready-for-agent`,
   an epic is split into child issues (sub-issues, `epic` label) that each go
-  through this flow, and a feature goes on to the spec. Comment `/spec`,
+  through this flow (the dispatcher closes the epic once all of them are
+  completed), and a feature goes on to the spec. Comment `/spec`,
   read the `## Spec` section, edit it if needed, then add `spec:approved`.
   Watch the sub-issues appear; once all are published the spec gets
   `tickets:ready` and they are worked in dependency order on

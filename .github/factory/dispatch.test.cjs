@@ -166,6 +166,16 @@ test("the integration PR lists the high-risk tickets merged into the spec branch
   assert.doesNotMatch(body, /#11/);
 });
 
+test("an epic closes once every sub-issue closed as completed", async () => {
+  const epic = { number: 86, title: "Epic", state: "open", labels: [{ name: "epic" }], comments: [] };
+  const done = (n) => ({ number: n, state: "closed", state_reason: "completed" });
+  const closed = (subIssues) => sweep({ tickets: [epic], subIssues }).then((w) => w.some((x) => x.key === "issues.update" && x.issue_number === 86 && x.state === "closed"));
+  assert.ok(await closed([done(87), done(88)]));
+  assert.ok(!(await closed([done(87), { number: 88, state: "open" }])), "a child is still open");
+  assert.ok(!(await closed([done(87), { number: 88, state: "closed", state_reason: "not_planned" }])), "a dropped child: a human decides");
+  assert.ok(!(await closed([])), "an epic with no children yet");
+});
+
 test("a ticket starts on its spec branch only once the branch has the default branch's factory files", async () => {
   const spec = { number: 3, title: "Spec", state: "open", labels: ["spec", "spec:approved", "tickets:ready"].map((name) => ({ name })), comments: [] };
   const ticket = { number: 4, state: "open", labels: [{ name: "ready-for-agent" }], assignees: [{ login: "Copilot" }], body: "## Acceptance criteria\n\n- it works" };
