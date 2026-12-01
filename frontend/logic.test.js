@@ -6,6 +6,7 @@ const {
   msUntilNextMidnight,
   remainingCount,
   summaryText,
+  titleText,
   loadTheme,
   saveTheme,
   toggleTheme,
@@ -87,6 +88,13 @@ test("reminder cue: due today, overdue, or none", () => {
 test("midnight refresh delay counts down to the next local midnight", () => {
   assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 0)), 60000);
   assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 59)), 1000);
+});
+
+test("titleText uses the summary wording for incomplete todos", () => {
+  assert.equal(titleText([]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: true }]), "Todo: 0 items left");
+  assert.equal(titleText([{ done: false }, { done: true }]), "Todo: 1 item left");
+  assert.equal(titleText([{ done: false }, { done: true }, { done: false }]), "Todo: 2 items left");
 });
 
 test("the focus shortcut requires / without modifiers outside editable controls", () => {

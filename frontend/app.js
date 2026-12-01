@@ -65,6 +65,7 @@ async function refresh() {
     }),
   );
   summaryEl.textContent = summaryText(todos);
+  document.title = titleText(todos);
 }
 
 form.addEventListener("submit", async (event) => {
