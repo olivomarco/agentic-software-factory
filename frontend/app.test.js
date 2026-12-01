@@ -4,24 +4,32 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage) {
+function page(storage, fetch = async () => ({ json: async () => [] })) {
   const elements = {};
-  for (const id of ["todo-list", "summary", "add-form", "new-title", "theme-toggle"]) {
+  for (const id of ["todo-list", "summary", "add-form", "new-title", "new-due", "theme-toggle", "shortcut-enabled"]) {
     elements[id] = {
       listeners: {},
       attributes: {},
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
-      replaceChildren() {},
+      replaceChildren(...children) { this.children = children; },
     };
   }
   const document = {
     documentElement: { dataset: {} },
+    listeners: {},
+    addEventListener(event, callback) { this.listeners[event] = callback; },
     getElementById: (id) => elements[id],
+    createElement: (tagName) => ({
+      tagName: tagName.toUpperCase(),
+      listeners: {},
+      addEventListener(event, callback) { this.listeners[event] = callback; },
+      append(...children) { this.children = children; },
+    }),
   };
   const context = vm.createContext({
     document,
-    fetch: async () => ({ json: async () => [] }),
+    fetch,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -48,6 +56,9 @@ test("blocked storage still allows startup, loading todos, and toggling", async 
   elements["theme-toggle"].listeners.click();
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.equal(elements["theme-toggle"].attributes["aria-pressed"], "true");
+  assert.equal(elements["shortcut-enabled"].checked, true);
+  elements["shortcut-enabled"].checked = false;
+  assert.doesNotThrow(() => elements["shortcut-enabled"].listeners.change());
 });
 
 test("saved dark theme is applied before the stylesheet loads", () => {
@@ -85,4 +96,110 @@ test("dark theme keeps overdue dates and the date focus indicator visible", () =
   const css = readFileSync(path.join(__dirname, "styles.css"), "utf8");
   assert.match(css, /:root\[data-theme="dark"\] \.overdue \.due\s*\{[^}]*color:\s*#ff9aab\s*;/);
   assert.match(css, /:root\[data-theme="dark"\] #new-due:focus-visible,[^{]*\{[^}]*outline-color:\s*#cfbfff\s*;/);
+});
+
+test("pressing / focuses the new todo input", async () => {
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null, setItem() {} }));
+  let focused = false;
+  elements["new-title"].value = "";
+  elements["new-title"].focus = () => { focused = true; };
+  runHead();
+  run("app.js");
+  let prevented = false;
+  document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+  assert.ok(focused && prevented);
+  assert.equal(elements["new-title"].value, "");
+  focused = false;
+  document.listeners.keydown({ key: "/", target: { tagName: "INPUT" }, preventDefault() {} });
+  assert.equal(focused, false);
+});
+
+test("shortcut handles control types, modifiers and existing text", () => {
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null, setItem() {} }));
+  runHead();
+  run("app.js");
+  const input = elements["new-title"];
+  input.value = "existing";
+  let focused = false;
+  input.focus = () => { focused = true; };
+  const press = (target, modifiers = {}) => {
+    focused = false;
+    let prevented = false;
+    document.listeners.keydown({ key: "/", target, ...modifiers, preventDefault() { prevented = true; } });
+    return [focused, prevented];
+  };
+  for (const target of [
+    { tagName: "BODY" }, { tagName: "BUTTON" },
+    { tagName: "INPUT", type: "checkbox" }, { tagName: "INPUT", type: "radio" },
+    { tagName: "INPUT", type: "button" },
+  ]) assert.deepEqual(press(target), [true, true]);
+  assert.deepEqual(press({ tagName: "BODY" }, { shiftKey: true }), [true, true]);
+  assert.equal(input.value, "existing");
+  for (const target of [
+    { tagName: "INPUT", type: "text" }, { tagName: "INPUT", type: "date" },
+    { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { tagName: "DIV", isContentEditable: true },
+  ]) assert.deepEqual(press(target), [false, false]);
+  for (const modifier of ["ctrlKey", "metaKey", "altKey"]) {
+    assert.deepEqual(press({ tagName: "BODY" }, { [modifier]: true }), [false, false]);
+  }
+});
+
+test("shortcut works after adding and deleting a todo", async () => {
+  let todos = [];
+  const fetch = async (path, options = {}) => {
+    if (options.method === "POST") todos = [{ id: 1, title: "Test", done: false }];
+    if (options.method === "DELETE") todos = [];
+    return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
+  };
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null, setItem() {} }), fetch);
+  runHead();
+  run("app.js");
+  elements["new-title"].value = "Test";
+  elements["new-due"].value = "";
+  await elements["add-form"].listeners.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  let focused = false;
+  elements["new-title"].focus = () => { focused = true; };
+  const todo = elements["todo-list"].children[0];
+  document.listeners.keydown({ key: "/", target: todo.children[0], preventDefault() {} });
+  assert.equal(focused, true);
+  focused = false;
+  await todo.children[3].listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(elements["todo-list"].children.length, 0);
+  document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() {} });
+  assert.equal(focused, true);
+});
+
+test("the shortcut can be disabled, restored and saved", () => {
+  const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<label><input id="shortcut-enabled" type="checkbox" \/> Enable \/ shortcut to focus new todo<\/label>/);
+  const data = {};
+  const storage = {
+    getItem: (key) => data[key] ?? null,
+    setItem: (key, value) => { data[key] = value; },
+  };
+  const first = page(() => storage);
+  first.runHead();
+  first.run("app.js");
+  let focused = false;
+  first.elements["new-title"].focus = () => { focused = true; };
+  const setting = first.elements["shortcut-enabled"];
+  assert.equal(setting.checked, true);
+  setting.checked = false;
+  setting.listeners.change();
+  let prevented = false;
+  first.document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+  assert.equal(focused, false);
+  assert.equal(prevented, false);
+
+  const second = page(() => storage);
+  second.runHead();
+  second.run("app.js");
+  assert.equal(second.elements["shortcut-enabled"].checked, false);
+  second.elements["shortcut-enabled"].checked = true;
+  second.elements["shortcut-enabled"].listeners.change();
+  second.elements["new-title"].focus = () => { focused = true; };
+  second.document.listeners.keydown({ key: "/", target: { tagName: "BODY" }, preventDefault() {} });
+  assert.equal(focused, true);
 });

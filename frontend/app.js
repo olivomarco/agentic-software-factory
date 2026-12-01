@@ -3,6 +3,17 @@ const summaryEl = document.getElementById("summary");
 const form = document.getElementById("add-form");
 const dueInput = document.getElementById("new-due");
 const input = document.getElementById("new-title");
+const shortcutEnabled = document.getElementById("shortcut-enabled");
+
+shortcutEnabled.checked = true;
+try {
+  shortcutEnabled.checked = themeStorage.getItem("shortcut-enabled") !== "false";
+} catch {}
+shortcutEnabled.addEventListener("change", () => {
+  try {
+    themeStorage.setItem("shortcut-enabled", String(shortcutEnabled.checked));
+  } catch {}
+});
 
 async function api(path, options) {
   const res = await fetch(path, {
@@ -57,6 +68,18 @@ form.addEventListener("submit", async (event) => {
   input.value = "";
   dueInput.value = "";
   refresh();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!shortcutEnabled.checked) return;
+  const target = event.target;
+  const isEditable = target && (target.isContentEditable ||
+    ["TEXTAREA", "SELECT"].includes(target.tagName) ||
+    (target.tagName === "INPUT" &&
+      !["checkbox", "radio", "button", "submit", "reset", "image", "range", "color", "file", "hidden"].includes(target.type)));
+  if (!isFocusShortcut(event, isEditable)) return;
+  event.preventDefault();
+  input.focus();
 });
 
 const themeButton = document.getElementById("theme-toggle");
