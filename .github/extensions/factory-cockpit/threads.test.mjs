@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { threadsOf } from "./threads.mjs";
+import { minutesFor, threadsOf } from "./threads.mjs";
 
 const issue = (number, stage, extra = {}) => ({ number, title: `#${number}`, url: "", state: "open", labels: [], stage, updated: `2024-01-${String(number).padStart(2, "0")}`, ...extra });
 const ticket = (number, state = "open") => ({ number, title: `#${number}`, url: "", state, labels: [] });
@@ -35,14 +35,18 @@ test("steps run from idea to done", () => {
   assert.equal(t[6], undefined);
 });
 
-test("your move lists decisions, gates, drafts the agent left and failed runs oldest first, each tied to its thread", () => {
+test("your move lists decisions, gates, drafts the agent left and failed runs, each tied to its thread: ship, unstick, then shape, quickest then oldest first", () => {
   const { move, threads } = threadsOf({
     issues: [issue(3, "spec"), issue(1, "triage:agent"), issue(5, "approved"), issue(6, "attention", { labels: ["agent:failed"] }), issue(8, "needs-info")],
     specs: [{ ...issue(5, "approved"), branch: "factory/spec-5", tickets: [ticket(6)] }],
     pulls: [pull(9, "factory/spec-5", "main", [], { gate: "pending", updated: "2024-01-02" }), pull(4, "copilot/y", "main", [], { gate: "success" }), pull(10, "copilot/z", "factory/spec-5", [6], { gate: "pending", draft: true, agentActive: true }), pull(12, "copilot/w", "factory/spec-5", [], { draft: true, agentActive: false, updated: "2024-01-25" })],
     failedRuns: [{ id: 77, at: "2024-01-31" }],
   });
-  assert.deepEqual(move.map((m) => [m.kind, m.number, m.thread]), [["triage:agent", 1, 1], ["gate", 9, 5], ["spec", 3, 3], ["attention", 6, 5], ["draft", 12, 5], ["run", 77, null]]);
+  assert.deepEqual(move.map((m) => [m.kind, m.number, m.thread, m.group, m.minutes]), [
+    ["draft", 12, 5, "ship", 1], ["gate", 9, 5, "ship", 2],
+    ["attention", 6, 5, "unstick", 1], ["run", 77, null, "unstick", 1],
+    ["triage:agent", 1, 1, "shape", 1], ["spec", 3, 3, "shape", 5],
+  ]);
   const t = byNumber(threads);
   assert.equal(t[5].owner, "you");
   assert.equal(t[8].owner, "reporter");
@@ -75,5 +79,11 @@ test("people: assignees and human pull request authors, so a team can focus on i
   assert.deepEqual(t[5].people, ["ana", "bo", "ana-copilot", "release[bot]x", "dee"]);
   assert.deepEqual(t[3].people, []);
   // A decision belongs to its item's people; a bot's pull request falls back to its thread's.
-  assert.deepEqual(move.map((m) => [m.number, m.people]), [[3, []], [8, ["cy"]], [10, ["dee"]], [11, []]]);
+  assert.deepEqual(move.map((m) => [m.number, m.people]), [[10, ["dee"]], [11, []], [3, []], [8, ["cy"]]]);
+});
+
+test("a review costs more the bigger the pull request; a blocked merge and a grilling cost more than a click", () => {
+  const gate = (additions, extra = {}) => minutesFor({ kind: "gate" }, { size: { additions, deletions: 0 }, ...extra });
+  assert.deepEqual([gate(10), gate(200), gate(900), gate(10, { gate: "failure" })], [2, 5, 15, 5]);
+  assert.ok(minutesFor({ kind: "triage:grill" }, { labels: [] }) > minutesFor({ kind: "triage:agent" }, { labels: [] }));
 });
