@@ -60,7 +60,7 @@ test("epics group their features and are not threads themselves", () => {
 test("people: assignees and human pull request authors, so a team can focus on its own work", () => {
   const { threads, move } = threadsOf({
     issues: [
-      issue(5, "approved", { assignees: ["ana"] }), issue(6, "in-progress", { assignees: ["Copilot", "bo"] }),
+      issue(5, "approved", { assignees: ["ana"] }), issue(6, "in-progress", { assignees: ["Copilot", "bo", "ana-copilot", "release[bot]x"] }),
       issue(3, "spec"), issue(8, "triage:grill", { assignees: ["cy"] }),
     ],
     specs: [{ ...issue(5, "approved"), branch: "factory/spec-5", tickets: [ticket(6)] }],
@@ -68,10 +68,11 @@ test("people: assignees and human pull request authors, so a team can focus on i
       pull(9, "copilot/z", "factory/spec-5", [6], { author: "app/copilot-swe-agent" }),
       pull(10, "factory/spec-5", "main", [], { author: "dee", gate: "pending" }),
       pull(11, "copilot/q", "main", [3], { author: "app/copilot-swe-agent", gate: "failure" }),
+      pull(12, "factory/spec-5", "main", [], { author: "automation[bot]" }),
     ],
   });
   const t = byNumber(threads);
-  assert.deepEqual(t[5].people, ["ana", "bo", "dee"]);
+  assert.deepEqual(t[5].people, ["ana", "bo", "ana-copilot", "release[bot]x", "dee"]);
   assert.deepEqual(t[3].people, []);
   // A decision belongs to its item's people; a bot's pull request falls back to its thread's.
   assert.deepEqual(move.map((m) => [m.number, m.people]), [[3, []], [8, ["cy"]], [10, ["dee"]], [11, []]]);
