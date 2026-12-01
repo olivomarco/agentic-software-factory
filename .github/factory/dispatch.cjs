@@ -2,6 +2,7 @@
 // authenticated with the agent token). Every run is a full, idempotent sweep:
 //   1. close tickets whose PR was merged into a spec branch (closing keywords
 //      only fire on the default branch);
+//   1c. close an epic once all its sub-issues closed as completed;
 //   1b. approve triage's `triage:agent` issues on their own after
 //      AUTO_READY_HOURS without a veto, when a writer opened them, and
 //      start the spec of unblocked `triage:spec` issues at once;
@@ -380,6 +381,18 @@ module.exports = async ({ github, bot = github, context, core }) => {
         return;
       }
       await watch(issue, parent, timeline, prs);
+    });
+  }
+
+  // 1c. An epic closes once every sub-issue closed as completed. A dropped
+  // (not planned) child leaves it to a human.
+  for (const epic of open.filter((i) => has(i, "epic"))) {
+    await attempt(`#${epic.number}`, async () => {
+      const children = await subIssues(epic.number);
+      if (!children.length || !children.every((c) => c.state === "closed" && c.state_reason === "completed")) return;
+      await comment(epic.number, `✅ All ${children.length} sub-issues are done, so the factory closed this epic. [Dispatch run](${runUrl})`);
+      await github.rest.issues.update({ owner, repo, issue_number: epic.number, state: "closed", state_reason: "completed" });
+      core.info(`Closed epic #${epic.number}`);
     });
   }
 
