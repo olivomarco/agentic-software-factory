@@ -27,9 +27,8 @@
 #   GH_AW_AGENT_TOKEN  if set, stored as a secret of the copilot-agent environment
 #                      (a token allowed to assign the Copilot cloud agent)
 #   FACTORY_PROJECT_TOKEN  if set, stored as a secret of the copilot-agent environment
-#                      (classic token with the project scope; project-sync.yml writes the board)
-#   GH_AW_CI_TRIGGER_TOKEN  if set, stored as a repository secret (fine-grained, this repository,
-#                      Contents read and write): starts CI on PRs opened by gh-aw workflows
+#                      (classic token with the project scope; project-sync.yml writes a user-owned
+#                      board with it; an organization's board can use the agent token instead)
 # Needs: gh (logged in, admin on the repository), python3, node (for --project).
 set -euo pipefail
 
@@ -153,14 +152,8 @@ if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_AG
   echo "  WARNING: GH_AW_AGENT_TOKEN is also a repository secret, readable from any branch."
   echo "    Delete it once the environment secret is set: gh secret delete GH_AW_AGENT_TOKEN --repo $repo"
 fi
-
-# gh-aw's safe-outputs job runs without an environment, so this one is a repository secret.
-if [ -n "${GH_AW_CI_TRIGGER_TOKEN:-}" ]; then
-  gh secret set GH_AW_CI_TRIGGER_TOKEN --repo "$repo" --body "$GH_AW_CI_TRIGGER_TOKEN" >/dev/null
-  echo "  GH_AW_CI_TRIGGER_TOKEN stored as a repository secret"
-elif ! gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_CI_TRIGGER_TOKEN; then
-  echo "  GH_AW_CI_TRIGGER_TOKEN missing: PRs opened by gh-aw (retro, /spec docs) start no CI until you run"
-  echo "    gh secret set GH_AW_CI_TRIGGER_TOKEN --repo $repo"
+if gh secret list --repo "$repo" --json name --jq '.[].name' | grep -qx GH_AW_CI_TRIGGER_TOKEN; then
+  echo "  GH_AW_CI_TRIGGER_TOKEN is no longer used (the agent token starts CI): gh secret delete GH_AW_CI_TRIGGER_TOKEN --repo $repo"
 fi
 
 # CodeQL and dependency review need GitHub Code Security on private repositories;
@@ -318,9 +311,15 @@ if [ -n "$project" ]; then
     gh secret set FACTORY_PROJECT_TOKEN --repo "$repo" --env "$env_name" --body "$FACTORY_PROJECT_TOKEN" >/dev/null
     echo "  FACTORY_PROJECT_TOKEN stored in $env_name"
   fi
-  if ! gh secret list --repo "$repo" --env "$env_name" --json name --jq '.[].name' | grep -qx FACTORY_PROJECT_TOKEN; then
-    echo "  FACTORY_PROJECT_TOKEN missing: the board stays as it is until you create a classic"
-    echo "  token with the 'project' scope ('repo' too for a private repository) and run"
+  board_tokens=FACTORY_PROJECT_TOKEN
+  if [ "$(gh api "users/$powner" --jq .type)" = Organization ]; then
+    board_tokens='FACTORY_PROJECT_TOKEN|GH_AW_AGENT_TOKEN'
+    echo "  board token: the agent token, once it has the organization's Projects read and write permission"
+    echo "    (or a separate FACTORY_PROJECT_TOKEN in $env_name)"
+  fi
+  if ! gh secret list --repo "$repo" --env "$env_name" --json name --jq '.[].name' | grep -qxE "$board_tokens"; then
+    echo "  board token missing: a user-owned board needs FACTORY_PROJECT_TOKEN, a classic token with the"
+    echo "  'project' scope ('repo' too for a private repository); then run"
     echo "    gh secret set FACTORY_PROJECT_TOKEN --repo $repo --env $env_name"
   elif gh workflow run project-sync.yml --repo "$repo" -f backfill=true >/dev/null 2>&1; then
     echo "  backfill started (Project sync workflow)"
