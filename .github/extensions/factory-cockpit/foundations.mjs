@@ -152,13 +152,14 @@ function setupPrompt(repo, checks) {
   const gaps = checks.filter((c) => c.ok === false).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
   return [
     `Connect ${repo} to the software factory with scripts/setup-repo.sh --repo ${repo}. Read the script's header and the "Setup" section of docs/factory.md first.`,
+    `Every command I have to run myself (login, tokens, manual steps) goes in its own fenced code block, complete and ready to copy and paste: ${repo} and every value you know filled in, no placeholders except a secret gh asks me for. Before each block, one line on what it does and where I get what it asks for.`,
     `The script needs a gh login with admin rights on ${repo}. Check \`gh api repos/${repo} -q .permissions.admin\` first. In a Codespace (CODESPACES=true) gh uses the Codespace's GITHUB_TOKEN, which cannot set variables, secrets or environments: tell me to run \`unset GITHUB_TOKEN; gh auth login -h github.com -s repo,workflow\` in a terminal myself, then run every gh command and the script with \`env -u GITHUB_TOKEN -u GH_TOKEN\`.`,
     gaps.length ? `The cockpit found these missing: ${gaps.join("; ")}.` : "The cockpit could not read every setting (no admin rights?): check them as you go.",
     "Tell me in a few lines what the script changes, then ask me, with the ask_user tool, whether to run it and with which options: --owner (my handle for CODEOWNERS, a local edit to commit through a pull request) and --project (needs `gh auth refresh -s project`).",
     "Never ask me to paste a token into the chat. When GH_AW_AGENT_TOKEN is missing after the script has created the copilot-agent environment, explain the token it needs (docs/factory.md, \"The agent token\") and tell me to run `gh secret set GH_AW_AGENT_TOKEN --repo " + repo + " --env copilot-agent` myself in a terminal: gh asks for the value.",
     "If the rulesets cannot be applied (a private repository on a free plan), stop and offer to re-run with --no-ruleset, saying what that gives up.",
     `If GitHub Actions are off, ask me before turning them on with \`gh api -X PUT repos/${repo}/actions/permissions -F enabled=true\`.`,
-    "End with the manual steps the script cannot do (docs/factory.md Setup, steps 4 to 6) as a checklist.",
+    "End with the manual steps the script cannot do (docs/factory.md Setup, steps 4 to 6) as a checklist: a command block for each step that has one, the exact settings page URL for each step that does not.",
   ].join("\n");
 }
 

@@ -189,6 +189,7 @@ test("the setup prompt names the gaps and keeps tokens out of the chat", () => {
   assert.match(p, /Never ask me to paste a token/);
   assert.match(p, /gh secret set GH_AW_AGENT_TOKEN --repo o\/r --env copilot-agent/);
   assert.match(p, /unset GITHUB_TOKEN; gh auth login/, "a Codespace's token cannot run setup");
+  assert.match(p, /ready to copy and paste/, "commands for the human come as copyable blocks");
 });
 
 test("a repo without code is offered its samples; code, or unknown code, hides them", () => {
