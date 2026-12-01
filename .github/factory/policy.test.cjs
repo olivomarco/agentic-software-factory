@@ -251,6 +251,7 @@ test("ticket PRs into a spec branch leave the reviews to the integration PR", ()
   assert.strictEqual(reviewDeferred("factory/spec-7", "main"), false);
   assert.strictEqual(acceptanceMode("factory/spec-7", "main"), "spec");
   assert.strictEqual(acceptanceMode("local/spec-7", "main"), "spec");
+  assert.strictEqual(acceptanceMode("integrate/spec-7", "main"), "spec");
   assert.strictEqual(acceptanceMode("retro/drop-rule", "main"), null);
   assert.strictEqual(acceptanceMode("feat/cockpit", "main"), null);
 });
@@ -417,6 +418,7 @@ test("tests-bite asks for a test that fails on base and passes on head", () => {
   assert.strictEqual(biteMode({ title: "refactor: x", files: ["backend/app.js"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "feat: x", files: ["docs/a.md", ".github/factory/policy.cjs", "scripts/setup-repo.sh"] }).mode, "skip");
   assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "factory/spec-3" }).mode, "skip");
+  assert.strictEqual(biteMode({ title: "Spec #3: x", files: ["backend/app.js"], headRef: "integrate/spec-3" }).mode, "skip");
   assert.strictEqual(biteMode({ title: "feat: x", files: ["tests/FooTest.java", "src/main/java/Foo.java"] }).mode, "run");
 
   assert.strictEqual(biteVerdict([{ file: "a.test.js", base: 1, head: 0 }]).ok, true);

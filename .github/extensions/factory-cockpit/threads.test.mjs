@@ -26,12 +26,12 @@ test("steps run from idea to done", () => {
   const { threads } = threadsOf({
     issues: [issue(1, "triage:spec"), issue(2, "spec"), issue(3, "ready"), issue(4, "in-progress"), issue(5, "approved", { subIssues: 1 })],
     specs: [{ ...issue(5, "approved"), branch: "factory/spec-5", tickets: [ticket(6, "closed")] }],
-    pulls: [pull(40, "copilot/x", "main", [4]), pull(41, "factory/spec-5", "main")],
+    pulls: [pull(40, "copilot/x", "main", [4]), pull(41, "factory/spec-5", "main"), pull(42, "integrate/spec-5", "main")],
     closed: { issues: [issue(7, "triage", { state: "closed" }), issue(6, "ready", { state: "closed" })], specs: [], pulls: [] },
   });
   const t = byNumber(threads);
   assert.deepEqual([1, 2, 3, 4, 5, 7].map((n) => t[n].step), ["idea", "shape", "build", "ship", "ship", "done"]);
-  assert.deepEqual(t[5].pulls.map((p) => p.number), [41]);
+  assert.deepEqual(t[5].pulls.map((p) => p.number), [41, 42]);
   assert.equal(t[6], undefined);
 });
 

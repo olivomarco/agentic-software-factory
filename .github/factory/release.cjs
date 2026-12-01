@@ -4,13 +4,13 @@
 // with the workflow token. Ticket PRs merge into the spec branch, so they
 // never reach this.
 
-const { isSpecBranch, isLocalSpecBranch } = require("./policy.cjs");
+const { integrationSpec, isLocalSpecBranch } = require("./policy.cjs");
 
 const SEMVER_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 function isReleasePr(pr, defaultBranch) {
   if (!pr.merged || pr.base.ref !== defaultBranch) return false;
-  return isSpecBranch(pr.head.ref) || isLocalSpecBranch(pr.head.ref);
+  return integrationSpec(pr.head.ref) !== null || isLocalSpecBranch(pr.head.ref);
 }
 
 // door:one-way or a `!` title is major, enhancement is minor, the rest patch.
