@@ -12,9 +12,14 @@ async function api(path, options) {
   return res.status === 204 ? null : res.json();
 }
 
-async function refresh() {
+let refreshVersion = 0;
+
+async function refresh(beforeRender) {
+  const version = ++refreshVersion;
   const todos = await api("/api/todos");
+  if (version !== refreshVersion) return;
   const today = new Date().toLocaleDateString("en-CA");
+  const afterRender = beforeRender?.();
   listEl.replaceChildren(
     ...todos.map((todo, index) => {
       const li = document.createElement("li");
@@ -38,16 +43,30 @@ async function refresh() {
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
-        await api(`/api/todos/${todo.id}`, { method: "DELETE" });
-        await refresh();
-        const next = listEl.querySelectorAll("button")[focusIndexAfterDelete(index, todos.length)];
-        (next || input).focus();
+        const ownedFocus = document.activeElement === remove;
+        let focusMoved = false;
+        const onFocus = (event) => { if (event.target !== remove) focusMoved = true; };
+        document.addEventListener("focusin", onFocus);
+        try {
+          await api(`/api/todos/${todo.id}`, { method: "DELETE" });
+          await refresh(() => {
+            if (!ownedFocus || focusMoved || document.activeElement !== remove) return;
+            return () => {
+              const buttons = listEl.querySelectorAll("button");
+              const next = buttons[focusIndexAfterDelete(index, buttons.length + 1)];
+              (next || input).focus();
+            };
+          });
+        } finally {
+          document.removeEventListener("focusin", onFocus);
+        }
       });
       li.append(checkbox, label, due, remove);
       return li;
     }),
   );
   summaryEl.textContent = summaryText(todos);
+  afterRender?.();
 }
 
 form.addEventListener("submit", async (event) => {

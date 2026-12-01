@@ -75,5 +75,7 @@ test("toggleTheme flips and the label reflects the mode", () => {
 test("focus after delete moves to the next row, the previous one for the last row, or nothing", () => {
   assert.equal(focusIndexAfterDelete(0, 2), 0);
   assert.equal(focusIndexAfterDelete(1, 2), 0);
+  assert.equal(focusIndexAfterDelete(1, 3), 1);
+  assert.equal(focusIndexAfterDelete(2, 3), 1);
   assert.equal(focusIndexAfterDelete(0, 1), -1);
 });
