@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 
 // Shared with the dispatcher and the project sync, so the queue and the board agree.
 const require = createRequire(import.meta.url);
-const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE } = require("../../factory/policy.cjs");
+const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE, deploymentStatus } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
 import { detectPreset, repoHasCode } from "./codebase.mjs";
 import { foundationsOf } from "./foundations.mjs";
@@ -255,11 +255,25 @@ export async function codeFacts(repo, api = ghJson) {
   return { hasCode: repoHasCode(paths), ...detectPreset(paths, (p) => text[p] || "") };
 }
 
+// The deployment decision: the ADRs linked from ARCHITECTURE.md, judged by
+// policy.deploymentStatus. Unreadable reads as undefined (not shown).
+export async function deploymentFacts(repo, api = ghJson) {
+  const text = (f) => (f?.content ? Buffer.from(f.content, "base64").toString("utf8") : null);
+  const arch = await contents(repo, "ARCHITECTURE.md", api);
+  if (!arch) return { state: "missing" };
+  const architecture = text(arch);
+  if (architecture == null) return undefined;
+  const links = [...new Set(architecture.match(/docs\/adr\/[\w.-]+\.md/g) || [])];
+  const adrs = Object.fromEntries(await Promise.all(links.map(async (p) => [p, text(await contents(repo, p, api))])));
+  return deploymentStatus(architecture, (p) => adrs[p] ?? null);
+}
+
 async function foundationFacts(repo, vars, prs) {
-  const [root, stackFile, presetFiles] = await Promise.all([
+  const [root, stackFile, presetFiles, deployment] = await Promise.all([
     contents(repo, ""),
     contents(repo, ".github/factory/stack.json"),
     contents(repo, ".github/factory/presets"),
+    deploymentFacts(repo).catch(() => undefined),
   ]);
   if (!Array.isArray(root)) throw new Error("repository root unreadable");
   const names = root.map((f) => f.name);
@@ -276,6 +290,7 @@ async function foundationFacts(repo, vars, prs) {
     stack,
     presets: preset.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)),
     profiles: preset.filter((n) => !n.endsWith(".json")),
+    deployment,
     pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
   };
 }

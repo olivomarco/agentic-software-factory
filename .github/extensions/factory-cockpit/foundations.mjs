@@ -11,12 +11,14 @@ const { FOUNDATIONS, missingFoundations } = require("../../factory/policy.cjs");
 // Actions that start work on a ticket or spec: refused while locked.
 export const LOCKED_ACTIONS = ["spec", "approve-spec", "approve-agent", "ready-for-agent", "retry-agent", "build-local"];
 
-const STACK_PR_HEAD = "foundations/stack";
+// An item's pull request comes from foundations/<name>, its name slugged.
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // facts: { files: names present at the repo root, frontend: boolean,
 // vars: [{ name, value }] or null when unreadable, stack: parsed stack.json or
 // null, presets: preset ids, profiles: constitution profile names,
-// pulls: [{ number, url, head }] }
+// pulls: [{ number, url, head }], deployment: { state, name? } from
+// policy.deploymentStatus, or undefined when unreadable }
 export function foundationsOf(facts) {
   const files = new Set(facts.files || []);
   const frontend = Boolean(facts.frontend);
@@ -29,7 +31,6 @@ export function foundationsOf(facts) {
   });
   const options = facts.presets || [];
   const stack = facts.stack || null;
-  const pr = (facts.pulls || []).find((p) => p.head === STACK_PR_HEAD);
   items.push({
     name: "stack",
     applies: true,
@@ -37,7 +38,7 @@ export function foundationsOf(facts) {
     done: Boolean(stack) && (!options.length || options.includes(stack.preset)),
     options,
     profiles: facts.profiles || [],
-    pr: pr ? { number: pr.number, url: pr.url } : null,
+    chosen: stack?.preset || null,
   });
   const code = facts.code || {};
   items.push({
@@ -50,6 +51,19 @@ export function foundationsOf(facts) {
     preset: code.preset || null,
     shape: code.shape || null,
   });
+  const dep = facts.deployment;
+  items.push({
+    name: "deployment",
+    files: ["ARCHITECTURE.md", "docs/adr/"],
+    applies: Boolean(dep),
+    required: false,
+    done: Boolean(dep) && dep.state !== "missing",
+    outcome: dep && dep.state !== "missing" ? (dep.state === "target" ? `target ${dep.name}` : dep.state) : null,
+  });
+  for (const i of items) {
+    const pr = (facts.pulls || []).find((p) => p.head.startsWith("foundations/") && slug(p.head.slice(12)) === slug(i.name));
+    i.pr = pr ? { number: pr.number, url: pr.url } : null;
+  }
   const locked = on && missing.length > 0;
   const foundations = { on, locked, missing, items };
   foundations.reasons = Object.fromEntries(LOCKED_ACTIONS.map((a) => [a, lockReason(foundations, a)]).filter(([, r]) => r));
@@ -97,7 +111,7 @@ export function foundationsPrompt(repo, item, choice, mode, manifest = null) {
   if (files.some((f) => APP_FILES.includes(f))) {
     lines.push("For these files, use the to-spec, grilling and domain-modeling skills in .github/skills/ (read them first).");
   }
-  if (item === "deployment") lines.push("Run the deployment interview (olivomarco/agentic-software-factory#93).");
+  if (item === "deployment") lines.push("Use the `deployment-decision` skill to run the deployment-decision interview for this repository. Record the result as one accepted ADR linked from ARCHITECTURE.md and open one pull request.");
   lines.push(
     redo
       ? "Read the current files and update them in place, keeping this repo's own decisions. Do not re-render them from the preset."
