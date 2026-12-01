@@ -213,7 +213,8 @@ gh-aw workflows themselves bill through `copilot-requests: write`.
 
 `project-sync.yml` keeps it current: it adds every issue and pull request and
 sets the three fields from labels and state, after every issue event, after
-each factory workflow finishes, and hourly. It only writes what changed. Run
+the dispatcher and the triage, spec and plan workflows finish, and every 15
+minutes (for the risk gate's and labeler's PR labels). It only writes what changed. Run
 `gh workflow run project-sync.yml -f backfill=true` to take the whole history.
 The project's built-in workflows (auto-add, item closed) are not needed; leave
 them off so they do not fight the sync over Status.

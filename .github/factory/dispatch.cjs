@@ -204,8 +204,15 @@ module.exports = async ({ github, bot = github, context, core }) => {
   const lastTime = (events) => events.reduce((t, e) => Math.max(t, Date.parse(e.created_at)), 0);
 
   // The cloud agent's PRs for a ticket: PRs from copilot/* branches of this
-  // repository that cross-reference it.
-  async function agentPrs(timeline) {
+  // repository that cross-reference it. Once one of them closes the ticket,
+  // only those count: another ticket's PR may just mention this one.
+  async function agentPrs(timeline, n) {
+    const prs = await mentioningAgentPrs(timeline);
+    const own = prs.filter((pr) => closingRefs(pr.body, fullName).includes(n));
+    return own.length ? own : prs;
+  }
+
+  async function mentioningAgentPrs(timeline) {
     const numbers = new Set(
       timeline
         .filter((e) => e.event === "cross-referenced" && e.source?.issue?.pull_request && e.source.issue.repository?.full_name === fullName)
@@ -359,7 +366,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
       const parent = await parentOf(issue.number);
       if (parent && has(parent, "lane:local")) return;
       const timeline = await timelineOf(issue.number);
-      const prs = await agentPrs(timeline);
+      const prs = await agentPrs(timeline, issue.number);
       // Into the default branch too: a merge by the risk gate's workflow token
       // does not fire GitHub's closing keywords.
       const branch = baseFor(parent);
@@ -740,9 +747,11 @@ module.exports = async ({ github, bot = github, context, core }) => {
     const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
     const mine = comments.filter((c) => c.user?.login === me.login);
     const requests = mine.map((c) => ({ ...parseFixRequest(c.body), at: c.created_at })).filter((r) => r.sha);
+    // Anyone's @copilot comment starts a session, not only the fix loop's.
+    const asked = comments.filter((c) => !isCopilot(c.user) && /@copilot\b/i.test(c.body || "")).map((c) => c.created_at);
     const timeline = agentPr ? await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: pr.number, per_page: 100 }) : [];
     const fixPrOpen = integration && prs.some((p) => p.base.ref === specRef && /^copilot\//.test(p.head.ref));
-    const busy = (agentPr && (copilotBusy(timeline, { requestedAt: requests.map((r) => r.at) }) || isCopilotUnfinished(pr))) ||
+    const busy = (agentPr && (copilotBusy(timeline, { requestedAt: asked }) || isCopilotUnfinished(pr))) ||
       (integration && (fixPrOpen || open.some((i) => (i.body || "").includes(fixTicketMarker)) || copilotBusy([], { requestedAt: requests.map((r) => r.at) })));
     if (busy) return;
 
