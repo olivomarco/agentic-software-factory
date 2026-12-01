@@ -1,9 +1,26 @@
-# Sample issues
+# Todo sample
 
-Taken from the earlier factory demo, plus two large requests for the spec
-path. Create them with `samples/create-issues.sh` (`--dry-run` lists them
-first) after `scripts/setup-repo.sh`. Triage runs on every new issue by itself;
-add the `triage` label to run it again.
+A dependency-free Node 22 todo app (`app/`, the factory's original demo) and
+18 issues that exercise every path of the factory. Use it to try the factory
+on an empty repository, or to test the factory itself.
+
+## Use it
+
+In a repository that has the factory (`.github/`, `.devcontainer/`, `scripts/`,
+`docs/`) and no app yet:
+
+```bash
+cp -rn .github/factory/samples/todo/app/. .
+git add -A && git commit -m "Add the todo sample app" && git push
+```
+
+Then open the cockpit's Foundations tab: **Connect the factory** (runs
+`scripts/setup-repo.sh`), **Map codebase**, then the required items. Create the
+issues with `.github/factory/samples/todo/create-issues.sh` (`--dry-run` lists
+them first). Triage runs on every new issue by itself; add the `triage` label to
+run it again.
+
+## Issues
 
 | Issue | What to do | What it exercises |
 |---|---|---|
