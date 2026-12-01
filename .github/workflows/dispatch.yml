@@ -20,9 +20,10 @@ on:
   workflow_run:
     # "Copilot cloud agent" is the agent's dynamic workflow: when GitHub
     # delivers its completion, the watchdog sees a failed session at once.
-    # CI and the acceptance review finishing start the acceptance review and
-    # the fix loop on that head without waiting for the schedule.
-    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI", "Acceptance review"]
+    # CI finishing starts the acceptance review on that head without waiting
+    # for the schedule. The acceptance review runs on GITHUB_TOKEN, whose
+    # events start no workflow_run: it dispatches this workflow itself.
+    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI"]
     types: [completed]
   workflow_dispatch:
   schedule:

@@ -45,6 +45,7 @@ safe-outputs:
       output: "Verdict published"
       permissions:
         checks: write
+        actions: write
       inputs:
         conclusion:
           description: "success, neutral or failure"
@@ -81,6 +82,10 @@ safe-outputs:
                 details_url: runUrl,
                 output: { title: String(title || conclusion).slice(0, 200), summary: `${String(summary || "").slice(0, 60000)}\n\n[Acceptance run](${runUrl})` },
               });
+              // This run was started with GITHUB_TOKEN, so its completion
+              // starts no workflow_run: wake the dispatcher for the fix loop.
+              const { data: repoInfo } = await github.rest.repos.get(context.repo);
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
   noop:
     report-as-issue: false
 checkout:
