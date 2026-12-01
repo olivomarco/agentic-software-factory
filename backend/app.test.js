@@ -1,6 +1,11 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const http = require("node:http");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createApp } = require("./app");
+const { createFileStore, createMemoryStore } = require("./store");
 
 let server;
 let base;
@@ -34,6 +39,14 @@ test("creates and lists todos", async () => {
 test("rejects a todo without a title", async () => {
   const res = await json("POST", "/api/todos", { title: "   " });
   assert.equal(res.status, 400);
+});
+
+test("rejects malformed or null JSON bodies as client errors", async () => {
+  for (const [body, error] of [["{", "Invalid JSON"], ["null", "Invalid request body"]]) {
+    const res = await fetch(base + "/api/todos", { method: "POST", body });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error });
+  }
 });
 
 test("toggles and deletes a todo", async () => {
@@ -85,4 +98,54 @@ test("rejects invalid due dates with 400", async () => {
       assert.deepEqual(await (await json("GET", "/api/todos")).json(), original);
     }
   }
+});
+
+test("failed file save returns a generic 500 and leaves state unchanged", async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "todos-")), "missing", "todos.json");
+  const store = createFileStore(file);
+  const logged = t.mock.method(console, "error", () => {});
+  const app = createApp(store);
+  await new Promise((resolve) => app.listen(0, resolve));
+  t.after(() => app.close());
+  const res = await fetch(`http://localhost:${app.address().port}/api/todos`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "one" }),
+  });
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: "Internal server error" });
+  assert.deepEqual(store.list(), []);
+  assert.equal(logged.mock.callCount(), 1);
+  assert.match(logged.mock.calls[0].arguments[0].message, /ENOENT/);
+});
+
+test("PATCH returns 404 if a todo is deleted while its body is arriving", async (t) => {
+  const store = createMemoryStore();
+  const todo = store.create({ title: "one", done: false, dueDate: null });
+  let checked;
+  const check = new Promise((resolve) => { checked = resolve; });
+  const get = store.get;
+  store.get = (id) => {
+    const result = get(id);
+    checked();
+    return result;
+  };
+  const app = createApp(store);
+  await new Promise((resolve) => app.listen(0, resolve));
+  t.after(() => app.close());
+  const url = `http://localhost:${app.address().port}/api/todos/${todo.id}`;
+  const response = new Promise((resolve, reject) => {
+    const req = http.request(url, { method: "PATCH", headers: { "Content-Type": "application/json" } }, resolve);
+    req.on("error", reject);
+    req.write('{"done":');
+    check.then(async () => {
+      await fetch(url, { method: "DELETE" });
+      req.end("true}");
+    }).catch(reject);
+  });
+  const res = await response;
+  let body = "";
+  for await (const chunk of res) body += chunk;
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(JSON.parse(body), { error: "Todo not found" });
 });

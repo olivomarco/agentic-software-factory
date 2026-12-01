@@ -16,4 +16,6 @@ isolated.
 
 - Still one instance; two processes would overwrite each other's file.
 - The HTTP API does not change.
+- Invalid data files stop startup without being overwritten. A failed save
+  leaves the live state unchanged and returns a generic server error.
 - Supersedes the persistence prerequisite in ADR 0001.

@@ -4,6 +4,8 @@ const path = require("node:path");
 
 const { createMemoryStore } = require("./store");
 
+class InvalidJsonError extends Error {}
+
 const FRONTEND_DIR = path.join(__dirname, "..", "frontend");
 const STATIC_FILES = {
   "/": ["index.html", "text/html"],
@@ -30,9 +32,11 @@ function createApp(store = createMemoryStore()) {
       req.on("data", (chunk) => (data += chunk));
       req.on("end", () => {
         try {
-          resolve(data ? JSON.parse(data) : {});
+          const body = data ? JSON.parse(data) : {};
+          if (body === null) return reject(new InvalidJsonError("Invalid request body"));
+          resolve(body);
         } catch {
-          reject(new Error("Invalid JSON"));
+          reject(new InvalidJsonError("Invalid JSON"));
         }
       });
     });
@@ -68,7 +72,9 @@ function createApp(store = createMemoryStore()) {
       const patch = {};
       if (dueDate !== undefined) patch.dueDate = dueDate;
       if (typeof body.done === "boolean") patch.done = body.done;
-      return send(res, 200, store.update(id, patch));
+      const updated = store.update(id, patch);
+      if (!updated) return send(res, 404, { error: "Todo not found" });
+      return send(res, 200, updated);
     }
 
     if (id && req.method === "DELETE") {
@@ -91,7 +97,9 @@ function createApp(store = createMemoryStore()) {
       }
       return send(res, 404, { error: "Not found" });
     } catch (err) {
-      return send(res, 400, { error: err.message });
+      if (err instanceof InvalidJsonError) return send(res, 400, { error: err.message });
+      console.error(err);
+      return send(res, 500, { error: "Internal server error" });
     }
   });
 }
