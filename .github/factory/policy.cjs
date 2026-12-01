@@ -425,10 +425,11 @@ function ticketAreas(text, roots) {
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
-const FIX_REQUEST_RE = /<!-- factory:fix-request sha=([0-9a-f]{40}) round=(\d+) -->/;
+// `conflict` marks a request that only asked to merge the base.
+const FIX_REQUEST_RE = /<!-- factory:fix-request sha=([0-9a-f]{40}) round=(\d+)( conflict)? -->/;
 function parseFixRequest(body) {
   const m = FIX_REQUEST_RE.exec(body || "");
-  return m ? { sha: m[1], round: Number(m[2]) } : null;
+  return m ? { sha: m[1], round: Number(m[2]), conflict: Boolean(m[3]) } : null;
 }
 
 // Review fix loop: once the PR's reviews have judged the current head, ask
@@ -444,13 +445,25 @@ function parseFixRequest(body) {
 // declined: threads the agent answered instead of fixing; they are not asked
 // again. A human judges the replies: the one who must approve the PR anyway
 // (humanGate), otherwise the PR goes to one.
-function fixLoopAction({ reviewedHead, acceptance, blocking, declined = 0, humanGate = false, failing = 0, busy, requestedForHead, rounds, maxRounds = 2 }) {
+// conflict: the one failing item is a conflict with the base. Another PR's
+// merge caused it, not this PR's findings, so it is asked outside the rounds.
+function fixLoopAction({ reviewedHead, acceptance, blocking, declined = 0, humanGate = false, failing = 0, conflict = false, busy, requestedForHead, rounds, maxRounds = 2 }) {
   if (busy) return "none";
   const stuck = requestedForHead || rounds >= maxRounds ? "escalate" : "request";
-  if (failing > 0) return stuck;
+  if (failing > 0) return conflict && failing === 1 && blocking === 0 && !requestedForHead ? "request" : stuck;
   if (!reviewedHead || !acceptance) return "none";
   if (blocking > 0) return stuck;
   return declined > 0 && !humanGate ? "escalate" : "none";
+}
+
+// Whether two compare-API file lists are the same pull request diff: same
+// files, statuses and changed lines. Hunk positions may move when the base
+// moves; a patch GitHub left out (too large) never matches.
+function samePullDiff(a = [], b = []) {
+  const key = (f) => (f.patch == null ? null : `${f.filename}\0${f.status}\0${f.patch.replace(/^@@ [^@]* @@/gm, "@@")}`);
+  if (a.length !== b.length || a.some((f) => key(f) === null)) return false;
+  const left = new Set(a.map(key));
+  return b.every((f) => left.has(key(f)));
 }
 
 // Whether the acceptance check lets the gate merge: advisory findings (neutral) do not block.
@@ -937,6 +950,7 @@ module.exports = {
   parseFixRequest,
   fixLoopAction,
   acceptancePasses,
+  samePullDiff,
   acceptanceMode,
   specSession,
   reviewDeferred,
