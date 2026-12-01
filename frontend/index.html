@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Todo</title>
+    <title>My todos</title>
     <script src="/logic.js"></script>
     <script>
       let themeStorage;
@@ -17,7 +17,7 @@
   <body>
     <main>
       <header>
-        <h1>Todo</h1>
+        <h1>My todos</h1>
         <button type="button" id="theme-toggle"></button>
       </header>
       <form id="add-form">
@@ -34,6 +34,7 @@
         <button type="button" data-filter="completed" aria-pressed="false">Completed</button>
       </div>
       <ul id="todo-list"></ul>
+      <p id="empty-state" hidden></p>
       <p id="summary"></p>
     </main>
     <script src="/app.js"></script>

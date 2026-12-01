@@ -5,6 +5,7 @@ const {
   remainingCount,
   summaryText,
   filterTodos,
+  showEmptyState,
   titleText,
   loadTheme,
   saveTheme,
@@ -20,6 +21,14 @@ test("counts only incomplete todos", () => {
 test("summary text pluralises", () => {
   assert.equal(summaryText([{ done: false }]), "1 item left");
   assert.equal(summaryText([]), "0 items left");
+  assert.equal(summaryText([{ done: true }]), "0 items left");
+});
+
+test("empty state shows only when there are no todos", () => {
+  assert.equal(showEmptyState([]), true);
+  assert.equal(showEmptyState([{ done: false }]), false);
+  assert.equal(showEmptyState([{ done: true }]), false);
+  assert.equal(showEmptyState([{ done: false }, { done: true }]), false);
 });
 
 const sample = [

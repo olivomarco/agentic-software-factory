@@ -13,6 +13,10 @@ function filterTodos(todos, filter) {
   return todos;
 }
 
+function showEmptyState(todos) {
+  return todos.length === 0;
+}
+
 function titleText(todos) {
   return `Todo: ${summaryText(todos)}`;
 }
@@ -54,6 +58,7 @@ if (typeof module !== "undefined") module.exports = {
   remainingCount,
   summaryText,
   filterTodos,
+  showEmptyState,
   titleText,
   loadTheme,
   saveTheme,

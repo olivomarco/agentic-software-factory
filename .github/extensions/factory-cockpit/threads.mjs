@@ -70,7 +70,12 @@ export function threadsOf(state) {
     ...(state.pulls || []).filter((p) => p.state === "open" && p.draft && p.agentActive === false)
       .map((p) => ({ kind: "draft", number: p.number, thread: threadOfPull(p, rootOf), at: p.updated })),
     ...(state.failedRuns || []).map((r) => ({ kind: "run", number: r.id, thread: null, at: r.at })),
-  ].sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+  ];
+  for (const m of move) {
+    m.group = GROUP[m.kind] || "shape";
+    m.minutes = minutesFor(m, m.kind === "gate" ? pulls.find((p) => p.number === m.number) : issueOf.get(m.number));
+  }
+  move.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.minutes - b.minutes || (a.at || "").localeCompare(b.at || ""));
 
   // A decision is its item's people's; failing that, its thread's; failing that, anyone's (people: []).
   const threadPeople = new Map(threads.map((t) => [t.number, t.people]));
@@ -84,6 +89,22 @@ export function threadsOf(state) {
 
   const epics = specs.filter(isEpic).map((e) => ({ number: e.number, title: e.title, url: e.url, state: e.state, features: e.tickets.map((f) => f.number) }));
   return { threads, move, epics };
+}
+
+// Your move, in the order worth doing it: finished work first (a merge ships it
+// and frees its folder and agent slot), then a stalled factory, then new work.
+export const GROUPS = ["ship", "unstick", "shape"];
+const GROUP = { gate: "ship", draft: "ship", attention: "unstick", run: "unstick", human: "unstick" };
+
+// A rough cost of the decision in minutes, so quick wins go first and the page can say how long it all takes.
+export function minutesFor(m, item) {
+  if (m.kind === "gate") {
+    if (item?.gate === "failure") return 5;
+    const lines = (item?.size?.additions || 0) + (item?.size?.deletions || 0);
+    return lines <= 50 ? 2 : lines <= 300 ? 5 : 15;
+  }
+  if (item?.labels?.includes("architecture")) return 10;
+  return { draft: 1, run: 1, attention: 1, "triage:agent": 1, "triage:spec": 1, triage: 1, spec: 5, "triage:grill": 10, human: 30 }[m.kind] ?? 2;
 }
 
 function threadOfPull(p, rootOf) {
