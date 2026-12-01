@@ -4,7 +4,7 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function page(storage, fetch = async () => ({ json: async () => [] })) {
+function page(storage, overrides = {}) {
   const document = {
     documentElement: { dataset: {} },
     body: {},
@@ -17,9 +17,9 @@ function page(storage, fetch = async () => ({ json: async () => [] })) {
   function element(tagName) {
     return {
       tagName: tagName.toUpperCase(),
-      children: [],
       listeners: {},
       attributes: {},
+      children: [],
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
       append(...children) { this.children.push(...children); },
@@ -51,7 +51,10 @@ function page(storage, fetch = async () => ({ json: async () => [] })) {
   document.createElement = element;
   const context = vm.createContext({
     document,
-    fetch,
+    setTimeout: () => 0,
+    clearTimeout() {},
+    fetch: async () => ({ json: async () => [] }),
+    ...overrides,
   });
   context.window = context;
   Object.defineProperty(context, "localStorage", { get: storage });
@@ -64,7 +67,7 @@ function page(storage, fetch = async () => ({ json: async () => [] })) {
       else vm.runInContext(match[2], context);
     }
   };
-  return { document, elements, run, runHead };
+  return { context, document, elements, run, runHead };
 }
 
 function deferred() {
@@ -80,7 +83,7 @@ async function todoPage(count) {
   const deletion = deferred();
   const reload = deferred();
   let initial = true;
-  const result = page(() => ({ getItem: () => null }), async (path, options) => {
+  const result = page(() => ({ getItem: () => null }), { fetch: async (path, options) => {
     if (options.method === "DELETE") {
       await deletion.promise;
       todos = todos.filter((todo) => path !== `/api/todos/${todo.id}`);
@@ -89,7 +92,7 @@ async function todoPage(count) {
     if (initial) initial = false;
     else await reload.promise;
     return { json: async () => todos };
-  });
+  } });
   result.runHead();
   result.run("app.js");
   await new Promise(setImmediate);
@@ -167,6 +170,34 @@ test("the shortcut keeps focus on the new todo input during a pending delete", a
   assert.equal(document.activeElement, elements["new-title"]);
 });
 
+test("deleting a todo preserves focus when remaining rows have reminder cues", async () => {
+  let todos = [
+    { id: 1, title: "First", done: false, dueDate: "2026-01-15" },
+    { id: 2, title: "Second", done: false, dueDate: "2026-01-15" },
+  ];
+  const { document, elements, run, runHead } = page(() => null, {
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [new Date(2026, 0, 15, 12)])); }
+    },
+    fetch: async (path, options) => {
+      if (options.method === "DELETE") {
+        todos = todos.filter((todo) => path !== `/api/todos/${todo.id}`);
+        return { status: 204 };
+      }
+      return { json: async () => todos };
+    },
+  });
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+  const list = elements["todo-list"];
+  const button = list.querySelectorAll("button")[0];
+  button.focus();
+  await button.listeners.click();
+  assert.equal(document.activeElement, list.querySelectorAll("button")[0]);
+  assert.equal(list.children[0].children.find((child) => child.className === "cue").textContent, "Due today");
+});
+
 for (const control of [0, 3]) {
   test(`delete preserves focus moved to another row control ${control}`, async () => {
     const { document, elements, deletion, reload } = await todoPage(3);
@@ -202,7 +233,7 @@ async function overlappingPage() {
   const deletions = [deferred(), deferred()];
   const reloads = [];
   let initial = true;
-  const result = page(() => ({ getItem: () => null }), async (path, options) => {
+  const result = page(() => ({ getItem: () => null }), { fetch: async (path, options) => {
     if (options.method === "DELETE") {
       const id = Number(path.split("/").pop());
       await deletions[id - 1].promise;
@@ -216,7 +247,7 @@ async function overlappingPage() {
       await reload.promise;
     }
     return { json: async () => todos };
-  });
+  } });
   result.runHead();
   result.run("app.js");
   await new Promise(setImmediate);
@@ -277,6 +308,53 @@ test("overlapping deletes preserve a newer focus choice", async () => {
   assert.equal(document.activeElement, elements["theme-toggle"]);
 });
 
+test("refresh replaces the midnight timer and updates cues after midnight", async () => {
+  let now = new Date(2026, 0, 15, 23, 59);
+  const timers = new Map();
+  const cleared = [];
+  const requests = [];
+  let nextTimer = 0;
+  const { context, elements, run, runHead } = page(() => ({ getItem: () => null }), {
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+    },
+    setTimeout(callback, delay) {
+      const id = ++nextTimer;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeout(id) {
+      cleared.push(id);
+      timers.delete(id);
+    },
+    fetch: async (url) => {
+      requests.push(url);
+      return { json: async () => [{ id: 1, title: "Task", done: false, dueDate: "2026-01-15" }] };
+    },
+  });
+  runHead();
+  run("app.js");
+  await new Promise(setImmediate);
+
+  assert.equal(timers.size, 1);
+  assert.equal(timers.get(1).delay, 61000);
+  assert.equal(elements["todo-list"].children[0].children.find((el) => el.className === "cue").textContent, "Due today");
+
+  await context.refresh();
+  assert.ok(cleared.includes(1));
+  assert.equal(timers.size, 1);
+  assert.equal(timers.get(2).delay, 61000);
+
+  now = new Date(2026, 0, 16, 0, 0, 1);
+  const timer = timers.get(2);
+  timers.delete(2);
+  await timer.callback();
+  assert.deepEqual(requests, ["/api/todos", "/api/todos", "/api/todos"]);
+  assert.equal(elements["todo-list"].children[0].children.find((el) => el.className === "cue").textContent, "Overdue");
+  assert.equal(timers.size, 1);
+  assert.equal(timers.get(3).delay, new Date(2026, 0, 17) - now + 1000);
+});
+
 test("blocked storage still allows startup, loading todos, and toggling", async () => {
   const { document, elements, run, runHead } = page(() => { throw new Error("denied"); });
   runHead();
@@ -298,7 +376,7 @@ test("empty state stays hidden until the first list response", async () => {
   const html = readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.match(html, /<p id="empty-state" hidden><\/p>/);
   let resolveList;
-  const { elements, run, runHead } = page(() => null, () => new Promise((resolve) => { resolveList = resolve; }));
+  const { elements, run, runHead } = page(() => null, { fetch: () => new Promise((resolve) => { resolveList = resolve; }) });
   runHead();
   run("app.js");
   assert.equal(elements["empty-state"].hidden, true);
@@ -317,7 +395,7 @@ test("adding and deleting a todo updates the empty state without reloading", asy
     if (options.method === "DELETE") todos = [];
     return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
   };
-  const { elements, run, runHead } = page(() => null, fetch);
+  const { elements, run, runHead } = page(() => null, { fetch });
   runHead();
   run("app.js");
   await new Promise(setImmediate);
@@ -353,13 +431,14 @@ test("the page title follows loading, adding, checking, unchecking, and deleting
     }
     return { json: async () => todos };
   };
-  const { document, elements, run, runHead } = page(() => ({ getItem: () => null }), fetch);
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null }), { fetch });
   runHead();
   run("app.js");
   await new Promise(setImmediate);
   assert.equal(document.title, "Todo: 2 items left");
 
   elements["new-title"].value = "Added";
+  elements["new-due"].value = "";
   await elements["add-form"].listeners.submit({ preventDefault() {} });
   await new Promise(setImmediate);
   assert.equal(document.title, "Todo: 3 items left");
@@ -471,7 +550,7 @@ test("shortcut works after adding and deleting a todo", async () => {
     if (options.method === "DELETE") todos = [];
     return { status: options.method === "DELETE" ? 204 : 200, json: async () => todos };
   };
-  const { document, elements, run, runHead } = page(() => ({ getItem: () => null, setItem() {} }), fetch);
+  const { document, elements, run, runHead } = page(() => ({ getItem: () => null, setItem() {} }), { fetch });
   runHead();
   run("app.js");
   elements["new-title"].value = "Test";

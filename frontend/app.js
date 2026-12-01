@@ -29,9 +29,12 @@ let renderedVersion = 0;
 let pendingDeletes = 0;
 let focusTarget;
 let renderedRows = [];
+let midnightTimer;
 
 async function refresh() {
   const version = ++refreshVersion;
+  clearTimeout(midnightTimer);
+  midnightTimer = setTimeout(refresh, msUntilNextMidnight(new Date()) + 1000);
   const todos = await api("/api/todos");
   if (version !== refreshVersion) return;
   const today = new Date().toLocaleDateString("en-CA");
@@ -62,6 +65,10 @@ async function refresh() {
       due.className = "due";
       due.textContent = todo.dueDate ? `Due ${todo.dueDate}` : "";
       if (isOverdue(todo, today)) li.className = "overdue";
+      const cueText = reminderCue(todo, today);
+      const cue = document.createElement("span");
+      cue.className = "cue";
+      cue.textContent = cueText;
       const remove = document.createElement("button");
       remove.textContent = "Delete";
       buttons.push(remove);
@@ -81,7 +88,7 @@ async function refresh() {
           if (!pendingDeletes && renderedVersion === refreshVersion) focusTarget = null;
         }
       });
-      li.append(checkbox, label, due, remove);
+      li.append(checkbox, label, due, ...(cueText ? [cue] : []), remove);
       return li;
     }),
   );

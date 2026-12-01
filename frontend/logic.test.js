@@ -2,6 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   isOverdue,
+  reminderCue,
+  msUntilNextMidnight,
   remainingCount,
   summaryText,
   showEmptyState,
@@ -89,6 +91,21 @@ test("focus after delete moves to the next row, the previous one for the last ro
   assert.equal(focusIndexAfterDelete(1, 3), 1);
   assert.equal(focusIndexAfterDelete(2, 3), 1);
   assert.equal(focusIndexAfterDelete(0, 1), -1);
+});
+
+test("reminder cue: due today, overdue, or none", () => {
+  const today = "2026-05-10";
+  assert.equal(reminderCue({ done: false, dueDate: today }, today), "Due today");
+  assert.equal(reminderCue({ done: false, dueDate: "2026-05-09" }, today), "Overdue");
+  assert.equal(reminderCue({ done: false, dueDate: "2026-05-11" }, today), "");
+  assert.equal(reminderCue({ done: false, dueDate: null }, today), "");
+  assert.equal(reminderCue({ done: true, dueDate: today }, today), "");
+  assert.equal(reminderCue({ done: true, dueDate: "2026-05-09" }, today), "");
+});
+
+test("midnight refresh delay counts down to the next local midnight", () => {
+  assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 0)), 60000);
+  assert.equal(msUntilNextMidnight(new Date(2026, 4, 10, 23, 59, 59)), 1000);
 });
 
 test("titleText uses the summary wording for incomplete todos", () => {

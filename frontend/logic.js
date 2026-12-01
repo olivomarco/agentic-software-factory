@@ -19,6 +19,17 @@ function isOverdue(todo, today) {
   return !todo.done && Boolean(todo.dueDate) && todo.dueDate < today;
 }
 
+function reminderCue(todo, today) {
+  if (todo.done || !todo.dueDate) return "";
+  if (todo.dueDate === today) return "Due today";
+  return todo.dueDate < today ? "Overdue" : "";
+}
+
+function msUntilNextMidnight(now) {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next - now;
+}
+
 const THEME_KEY = "theme";
 
 function loadTheme(storage) {
@@ -55,6 +66,8 @@ function isFocusShortcut({ key, ctrlKey, metaKey, altKey }, isEditable) {
 
 if (typeof module !== "undefined") module.exports = {
     isOverdue,
+    reminderCue,
+    msUntilNextMidnight,
     remainingCount,
     summaryText,
     showEmptyState,
