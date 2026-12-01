@@ -62,6 +62,7 @@ const {
   integrationBranch,
   integrationSpec,
   copilotBusy,
+  copilotApproves,
   isCopilotReviewerLogin,
   isCopilotUnfinished,
   fixLoopAction,
@@ -826,10 +827,12 @@ module.exports = async ({ github, bot = github, context, core }) => {
     // The agent's reply is the last word on a thread it declined.
     const answered = (t) => isCopilot(t.last?.nodes?.[0]?.author) && !isCopilotReviewerLogin(t.last.nodes[0].author.login);
     const first = (list) => list.map((t) => t.comments.nodes[0] || {});
-    const isFinding = (c) => isCopilotReviewerLogin(c.author?.login) || isAcceptanceThread({ author: c.author?.login, body: c.body });
+    // Copilot's review of this head recommends approval: its own threads are settled.
+    const approved = !deferred && copilotApproves(reviews, pr.head.sha);
+    const isFinding = (c) => (!approved && isCopilotReviewerLogin(c.author?.login)) || isAcceptanceThread({ author: c.author?.login, body: c.body });
     const threads = first(unresolved.filter((t) => !answered(t)));
     const declined = first(unresolved.filter(answered)).filter(isFinding).length;
-    const copilotThreads = threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
+    const copilotThreads = approved ? 0 : threads.filter((c) => isCopilotReviewerLogin(c.author?.login)).length;
     const acceptanceThreads = threads.filter((c) => isAcceptanceThread({ author: c.author?.login, body: c.body })).length;
     // A failed verdict blocks even when the review anchored no thread.
     const acceptance = Math.max(acceptanceThreads, verdict?.conclusion === "failure" ? 1 : 0);

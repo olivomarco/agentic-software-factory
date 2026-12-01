@@ -295,6 +295,13 @@ async function foundationFacts(repo, vars, prs) {
   };
 }
 
+// When any issue or pull request last changed: one call, so the cockpit can
+// poll it often and reload in full (some 50 calls) only when it moves.
+export async function lastUpdate(repo) {
+  const [latest] = await ghJson(["api", `repos/${repo}/issues?state=all&sort=updated&direction=desc&per_page=1`]);
+  return latest?.updated_at ?? null;
+}
+
 export async function loadState(repo) {
   const [issues, prs, vars, runs, sessions, closed] = await Promise.all([
     ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues?state=open&per_page=100`]),

@@ -56,7 +56,9 @@ unattended run:
      reproduce, environment, what they saw). List exactly what is missing.
      Labels: category + `needs-info`.
    - **Small and clear**: write an agent brief as in AGENT-BRIEF.md, including
-     acceptance criteria. For a bug, add a **Feedback loop** line: the
+     acceptance criteria. Criteria describe what the app does, not how the
+     pull request is presented: leave out screenshot or description
+     requirements (CI posts before and after screenshots itself). For a bug, add a **Feedback loop** line: the
      command or test that should go red on this bug (diagnosing-bugs
      Phase 1), from what you found in the code. Do not run it. End with
      "A maintainer can add `ready-for-agent`

@@ -42,9 +42,6 @@ The demo landing page currently says `Todo`. Change the visible page heading and
 - With `npm start` and a fresh in-memory store, opening `/` shows a single top-level heading reading `My todos`, and the browser tab title reads `My todos`.
 - Adding and completing a todo still works as before. Keep the change frontend-only and dependency-free; run `npm test`.
 
-## Visual evidence
-Use the same landing page, viewport and empty synthetic state for the before and after screenshots. The before image should show `Todo`, and the after image should show `My todos`. Both PNGs must be embedded in the draft PR description, not just linked.
-
 # Make the app better
 
 The app feels basic. Please improve it.
