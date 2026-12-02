@@ -19,7 +19,8 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 // null, presets: preset ids, profiles: constitution profile names,
 // pulls: [{ number, url, head }], deployment: { state, name? } from
 // policy.deploymentStatus, or undefined when unreadable, setup: setupFacts
-// (labels, environment, secrets, actions; each null when unreadable) }
+// (labels, environment, secrets, actions; each null when unreadable),
+// version: versionFacts ({ source, host, ref, latest }) or null, repo }
 export function foundationsOf(facts) {
   const files = new Set(facts.files || []);
   const frontend = Boolean(facts.frontend);
@@ -64,6 +65,18 @@ export function foundationsOf(facts) {
     required: false,
     done: Boolean(dep) && dep.state !== "missing",
     outcome: dep && dep.state !== "missing" ? (dep.state === "target" ? `target ${dep.name}` : dep.state) : null,
+  });
+  // A hub-created repo behind the hub's latest release: optional, never locks.
+  const v = facts.version;
+  const behind = Boolean(v?.latest && v.ref && v.latest !== v.ref);
+  items.push({
+    name: "factory-update",
+    applies: behind,
+    required: false,
+    done: false,
+    current: v?.ref || null,
+    latest: v?.latest || null,
+    link: behind ? `https://${v.host}/${v.source}/issues/new?template=factory-update-project.yml&title=${encodeURIComponent(`Update projects: ${facts.repo || ""}`)}&repos=${encodeURIComponent(facts.repo || "")}&version=${encodeURIComponent(v.latest)}` : null,
   });
   for (const i of items) {
     const pr = (facts.pulls || []).find((p) => p.head.startsWith("foundations/") && slug(p.head.slice(12)) === slug(i.name));
@@ -226,7 +239,8 @@ export function foundationsPrompt(repo, item, choice, mode, manifest = null, che
 // watching. Tokens never pass through the chat: the cockpit's password field
 // stores them.
 function setupPrompt(repo, checks) {
-  const url = (c) => (c.link?.startsWith("http") ? c.link : `https://github.com/${repo}/${c.link}`);
+  const host = process.env.GH_HOST || "github.com";
+  const url = (c) => (c.link?.startsWith("http") ? c.link : `https://${host}/${repo}/${c.link}`);
   const gaps = checks.filter((c) => c.ok === false && !c.manual).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
   const line = (c) => `${c.name}: ${c.text}${c.link ? `, at ${url(c)}` : ""}`;
   const manual = checks.filter((c) => c.ok === false && c.manual).map(line);
@@ -234,7 +248,7 @@ function setupPrompt(repo, checks) {
   return [
     `Connect ${repo} to the software factory with scripts/setup-repo.sh --repo ${repo}. Read the script's header and the "Setup" section of docs/factory.md first.`,
     `Every command I have to run myself (login, manual steps) goes in its own fenced code block, complete and ready to copy and paste: ${repo} and every value you know filled in. Before each block, one line on what it does.`,
-    `The script needs a gh login with admin rights on ${repo}. Check \`gh api repos/${repo} -q .permissions.admin\` first. In a Codespace (CODESPACES=true) gh uses the Codespace's GITHUB_TOKEN, which cannot set variables, secrets or environments: tell me to run \`unset GITHUB_TOKEN; gh auth login -h github.com -s repo,workflow\` in a terminal myself, then run every gh command and the script with \`env -u GITHUB_TOKEN -u GH_TOKEN\`.`,
+    `The script needs a gh login with admin rights on ${repo}. Check \`gh api repos/${repo} -q .permissions.admin\` first. In a Codespace (CODESPACES=true) gh uses the Codespace's GITHUB_TOKEN, which cannot set variables, secrets or environments: tell me to run \`unset GITHUB_TOKEN; gh auth login -h ${host} -s repo,workflow\` in a terminal myself, then run every gh command and the script with \`env -u GITHUB_TOKEN -u GH_TOKEN\`.`,
     gaps.length ? `The cockpit found these missing: ${gaps.join("; ")}.` : "The cockpit could not read every setting (no admin rights?): check them as you go.",
     `Tell me in a few lines what the script changes, then ask me for every option in one ask_user form: run it now (yes/no); --owner (my handle for CODEOWNERS, a local edit to commit through a pull request); --project TITLE or none (needs \`gh auth refresh -s project\`); --admin-bypass (default yes when \`gh api repos/${repo} -q .owner.type\` is User and I am the only collaborator, since a sole code owner cannot approve their own pull request; else no); --auto-merge-integration on|off (default off). Say in each field's description what it does.`,
     "If the rulesets cannot be applied (a private repository on a free plan), stop and offer, with ask_user, to re-run with --no-ruleset, saying what that gives up.",

@@ -10,6 +10,15 @@ fixes what it finds, and risky PRs come with a one-click Codespace running the c
 
 ## Start here
 
+In an organization that runs this repository as its factory hub, ask for a
+repository with a form; an approver labels it and a GitHub App creates it, set
+up ([getting started](docs/getting-started.md)):
+
+- [New factory project](../../issues/new?template=factory-new-project.yml)
+- [Update factory projects](../../issues/new?template=factory-update-project.yml)
+
+Setting up the hub, once per organization: [docs/hub.md](docs/hub.md).
+
 Created this repository from the template? Make it yours:
 
 1. Open the repository in the GitHub Copilot app.
@@ -19,7 +28,7 @@ Created this repository from the template? Make it yours:
    from the todo sample or your own code.
 4. Replace this README with your project's own.
 
-From a terminal instead: `scripts/new-project.sh you/my-app [--sample todo]`
+From a terminal instead: `scripts/new-project.sh you/my-app [--stack node | --sample todo]`
 in a clone of the factory creates the repository and runs setup in one go.
 
 ## Read more

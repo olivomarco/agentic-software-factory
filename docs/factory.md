@@ -153,18 +153,25 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Skill config | `docs/agents/*.md` | Issue tracker, label vocabulary, domain docs |
 | Rulesets | `docs/ruleset-main.json`, `docs/ruleset-factory.json` | Applied by the setup script |
 | Cockpit | `.github/extensions/factory-cockpit/` | Copilot CLI canvas: queue, grilling, specs, tickets, PR risk; filters open and recently closed work |
+| Hub | `.github/workflows/factory-hub.yml`, `.github/factory/hub.cjs`, `.github/factory/distribution.json`, `.github/ISSUE_TEMPLATE/factory-*.yml`, `scripts/setup-hub.sh` | Hub repositories only: issue forms that a GitHub App turns into child repositories or update PRs, after an approver's label ([hub.md](hub.md)). `distribution.json` lists what children never get (hub-only) and what they own after creation (seeded) |
 | Project board | `.github/workflows/dispatch.yml` (Board sync step), `.github/factory/project-sync.cjs`, `scripts/setup-project.cjs` | Every issue and PR on the board, Status = factory stage (same rule as the cockpit), Kind, Risk |
 
 ## Setup
 
-A new project starts one of two ways:
+A new project starts one of three ways:
 
+- **Hub:** in an organization with a factory hub, the **New factory project**
+  issue form. An approver's label makes the hub's GitHub App create the
+  repository and run step 3 and the token; the hub also sends factory updates
+  as pull requests. Users: [getting-started.md](getting-started.md); the
+  one-time setup: [hub.md](hub.md); updates: [updating.md](updating.md).
 - **Template:** "Use this template" on the factory repository, then the
   cockpit's Foundations tab: **Run setup** does steps 3 and the token below,
   then the manual steps 4 to 6 as a checklist.
-- **Script:** `scripts/new-project.sh OWNER/NAME [--public] [--sample todo]`
-  from a clone of the factory creates the repository with the factory folders
-  and a starter README, runs step 3 and asks for the agent token.
+- **Script:** `scripts/new-project.sh OWNER/NAME [--public] [--stack ID]
+  [--constitution P] [--sample todo]` from a clone of the factory creates the
+  repository with the factory folders (minus the hub's own files) and a starter
+  README, runs step 3 and asks for the agent token.
 
 By hand, in an existing repository:
 

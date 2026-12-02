@@ -1,0 +1,137 @@
+name: Factory hub
+
+# The hub's provisioning: "New factory project" and "Update factory projects"
+# issue forms (.github/ISSUE_TEMPLATE/factory-*.yml) become child repositories
+# or update pull requests in them (.github/factory/hub.cjs). Hub-only: children
+# never get this file (.github/factory/distribution.json).
+#   - check: on open and edit, validates the form and comments; an edit drops
+#     the approval label, so what runs is what an approver read.
+#   - run: when an approver adds provision:approved or update:approved, mints a
+#     token of the factory's GitHub App, checks the labeler is in the
+#     vars.FACTORY_APPROVERS_TEAM team and runs hub.cjs create or update with
+#     the issue body as it was at approval.
+# The App's secrets sit in the provisioner environment, usable from the default
+# branch only. Setup: scripts/setup-hub.sh, docs/hub.md.
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions: {}
+
+concurrency:
+  group: factory-hub-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event.action != 'labeled' && contains(github.event.issue.labels.*.name, 'factory:request')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Drop the approval after an edit
+        if: github.event.action == 'edited'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          for label in provision:approved update:approved; do
+            gh issue edit "$NUMBER" --remove-label "$label" >/dev/null 2>&1 || true
+          done
+      - name: Check the request
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: node .github/factory/hub.cjs check > "$RUNNER_TEMP/report.md" || true
+      - name: Comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const body = `<!-- factory-hub-check -->\n${require("fs").readFileSync(`${process.env.RUNNER_TEMP}/report.md`, "utf8")}`;
+            const { owner, repo } = context.repo, issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find((c) => c.body?.startsWith("<!-- factory-hub-check -->"));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  run:
+    if: >-
+      github.event.action == 'labeled' &&
+      (github.event.label.name == 'provision:approved' || github.event.label.name == 'update:approved') &&
+      contains(github.event.issue.labels.*.name, 'factory:request') &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    environment: provisioner
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+      LABEL: ${{ github.event.label.name }}
+    steps:
+      - name: App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+      - name: Is the labeler an approver?
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ISSUES_TOKEN: ${{ github.token }}
+          ORG: ${{ github.repository_owner }}
+          TEAM: ${{ vars.FACTORY_APPROVERS_TEAM }}
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
+          state=""
+          if [ -n "$TEAM" ]; then state="$(gh api "orgs/$ORG/teams/$TEAM/memberships/$SENDER" -q .state 2>/dev/null || true)"; fi
+          if [ "$state" != active ]; then
+            GH_TOKEN="$ISSUES_TOKEN" GH_ENTERPRISE_TOKEN="$ISSUES_TOKEN" gh issue edit "$NUMBER" --remove-label "$LABEL" >/dev/null
+            GH_TOKEN="$ISSUES_TOKEN" GH_ENTERPRISE_TOKEN="$ISSUES_TOKEN" gh issue comment "$NUMBER" --body "@$SENDER only members of the ${TEAM:-(unset FACTORY_APPROVERS_TEAM variable)} team approve factory requests; \`$LABEL\` was removed."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FACTORY_AGENT_TOKEN: ${{ secrets.FACTORY_AGENT_TOKEN }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REQUESTER: ${{ github.event.issue.user.login }}
+          HUB_REPO: ${{ github.repository }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          export GH_HOST="${GITHUB_SERVER_URL#https://}"
+          cmd=create; [ "$LABEL" = update:approved ] && cmd=update
+          status=0
+          node .github/factory/hub.cjs "$cmd" > "$RUNNER_TEMP/result.md" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/result.md" >> "$GITHUB_STEP_SUMMARY"
+        id: run
+      - name: Report
+        if: always() && steps.run.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.run.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
+          { cat "$RUNNER_TEMP/result.md" 2>/dev/null || echo "### Failed"; echo; echo "[Run log]($RUN_URL)"; } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+          if [ "$STATUS" = 0 ]; then
+            gh issue close "$NUMBER" --reason completed
+          else
+            gh issue edit "$NUMBER" --remove-label "$LABEL" >/dev/null
+            gh issue comment "$NUMBER" --body "Fix what failed, then add \`$LABEL\` again to retry (safe: it picks up where it stopped)."
+            exit 1
+          fi

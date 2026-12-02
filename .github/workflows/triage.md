@@ -8,6 +8,9 @@ on:
   roles: all
   reaction: eyes
   status-comment: true
+# Requests to the factory hub (.github/workflows/factory-hub.yml) are forms
+# for an approver, not work for this repository.
+if: "!contains(github.event.issue.labels.*.name, 'factory:request')"
 permissions:
   contents: read
   issues: read

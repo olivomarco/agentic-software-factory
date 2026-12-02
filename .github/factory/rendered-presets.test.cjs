@@ -11,6 +11,8 @@ test("factory checks pass after rendering the Python stack", (t) => {
   const factory = path.join(root, ".github", "factory");
   fs.cpSync(__dirname, factory, { recursive: true });
   fs.rmSync(path.join(factory, "rendered-presets.test.cjs"));
+  // Children never get the hub's own files (distribution.json hubOnly).
+  for (const f of ["hub.cjs", "hub.test.cjs"]) fs.rmSync(path.join(factory, f));
   fs.cpSync(path.join(__dirname, "..", "extensions", "factory-cockpit"),
     path.join(root, ".github", "extensions", "factory-cockpit"), { recursive: true });
   const preset = path.join(factory, "presets", "python");

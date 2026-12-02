@@ -1,0 +1,33 @@
+name: Update factory projects
+description: Bring repositories created from this factory up to a newer factory release, as pull requests.
+title: "Update projects: "
+labels: ["factory:request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A factory approver adds the `update:approved` label. The hub then opens a pull request in each repository that merges the factory's changes onto the repository's own copies; conflicts get the `hold` label. How it works: docs/updating.md in this repository.
+  - type: textarea
+    id: repos
+    attributes:
+      label: Repositories
+      description: One per line, as name or owner/name, or `all` for every repository with the factory-version property.
+      placeholder: shop
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: A release tag such as v1.7.0, or latest.
+      value: latest
+  - type: input
+    id: from
+    attributes:
+      label: Current version
+      description: Only for repositories without .github/factory/version.json (created before the hub). The factory release they were copied from.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Optional. Quoted in each pull request.
