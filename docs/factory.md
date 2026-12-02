@@ -282,6 +282,7 @@ does not check it.
 | `FACTORY_MAX_AGENT_RETRIES` | 2 | Automatic retries of a stalled or failed agent session before the ticket goes to a human |
 | `FACTORY_AUTO_READY_HOURS` | 3 | Hours a `triage:agent` issue opened by someone with write access waits for a veto (`hold`) before the dispatcher approves it for the agent. A `triage:spec` issue gets its `/spec` at the next sweep once nothing blocks it (once per issue; not while paused), since you approve the spec anyway; `0` = always wait for a maintainer, for both |
 | `FACTORY_FOUNDATIONS` | on | `off` lets the dispatcher assign tickets while a foundation file is missing (`CONSTITUTION.md`, `AGENTS.md`, `CODING_STANDARDS.md`, `ARCHITECTURE.md`; with a `frontend/` folder also `PRODUCT.md` and `DESIGN.md`). While on, it assigns none and comments 🔒 on the ready tickets |
+| `FACTORY_SETUP_CONFIRMED` | unset | Setup steps confirmed by hand in the cockpit (comma-separated): the ones GitHub cannot report (`cloud-agent`, `review-effort`, `board-repo`) and accepted exceptions (`rulesets`, `copilot-review`, `approval`). The cockpit's other tabs stay locked until every setup check passes or is confirmed |
 | `FACTORY_AGENT_NO_PR_MINUTES` | 30 | Minutes after assignment without an agent PR before the session counts as stalled |
 | `FACTORY_AGENT_SESSION_MINUTES` | 90 | Minutes an agent session may run before it counts as stalled |
 
@@ -469,7 +470,11 @@ off for team repositories.
     turning off **Require approval for workflow runs** is safe;
   - personal repository (no push rulesets): keep **Require approval for
     workflow runs** on and approve the agent's runs by hand, after checking the
-    diff touches nothing under `.github/workflows/`.
+    diff touches nothing under `.github/workflows/`. This includes the
+    `workflow_run` runs on the default branch chained after Copilot's runs
+    (Dispatch, Project sync, Alerts): they inherit actor `Copilot` and wait
+    too. `scripts/setup-repo.sh` reads the setting (GitHub has no API to
+    change it) and warns when it blocks runs or is unsafe.
   Runs triggered by Copilot code review's comments (`pull_request_review`,
   actor `Copilot`) also wait for approval; ignore them: the gate's status
   comes from its other runs.

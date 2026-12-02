@@ -35,6 +35,7 @@ set -euo pipefail
 repo=""
 owner=""
 ruleset=true
+workflows_locked=unknown
 admin_bypass=false
 project=""
 auto_merge_integration=""
@@ -242,6 +243,7 @@ PY
   else
     gh api -X POST "repos/$repo/rulesets" --input "$file" >/dev/null 2>"$err" && ok=true || ok=false
   fi
+  workflows_locked=$ok
   if $ok; then
     echo "  '$name' applied: you can turn off Copilot's 'Require approval for workflow runs'"
   else
@@ -261,6 +263,34 @@ PY
   fi
   echo "  '$name' applied"
 fi
+
+echo "== Copilot workflow approval"
+# GitHub only lets us read this setting (no write API), so report it loudly.
+approval_url="https://github.com/$repo/settings/copilot"
+approval="$(gh api "repos/$repo/copilot/cloud-agent/configuration" \
+  --jq .require_actions_workflow_approval 2>/dev/null || echo unknown)"
+case "$approval/$workflows_locked" in
+  true/true)
+    echo "  !! 'Require approval for workflow runs' is ON. Every run Copilot triggers waits for a"
+    echo "     human click: CI and gates on its PRs, and Dispatch, Project sync and Alerts on"
+    echo "     $default_branch (chained after its runs). The factory stalls until approved."
+    echo "     The workflows push ruleset applied, so turning it off is safe: $approval_url" ;;
+  true/*)
+    echo "  !! 'Require approval for workflow runs' is ON and must stay ON here: no push ruleset"
+    echo "     stops the agent from editing a workflow (personal repository or --no-ruleset)."
+    echo "     Expect every run Copilot triggers to wait for 'Approve and run workflows': CI and"
+    echo "     gates on its PRs, and Dispatch, Project sync and Alerts on $default_branch."
+    echo "     Approve them after checking the diff leaves .github/workflows/ alone." ;;
+  false/true)
+    echo "  'Require approval for workflow runs' is off: Copilot-triggered runs start on their own" ;;
+  false/*)
+    echo "  !! 'Require approval for workflow runs' is OFF without the workflows push ruleset:"
+    echo "     an agent branch can edit a workflow and run it with write access. Turn it on:"
+    echo "     $approval_url" ;;
+  *)
+    echo "  could not read the setting (needs the Copilot cloud agent enabled); check it at"
+    echo "  $approval_url (see 'Still manual' below)" ;;
+esac
 
 echo "== Variables"
 # Every tunable gets a visible value; one that already exists is never overwritten.

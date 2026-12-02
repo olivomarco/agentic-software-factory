@@ -110,9 +110,20 @@ does the **Foundations off** pill). It is a checklist:
 
 - **Start here**, while pending: **Connect the factory** checks what
   `scripts/setup-repo.sh` sets up (labels, variables, the `copilot-agent`
-  environment, `GH_AW_AGENT_TOKEN`, Actions; `?` when it cannot be read without
-  admin rights). **Run setup** has the agent explain the script, ask for its
-  options and run it; you set the token yourself, never in the chat. In a
+  environment, `GH_AW_AGENT_TOKEN`, Actions, the compiled workflows, the
+  rulesets, CODEOWNERS owners, Copilot code review on the default branch, and
+  whether Copilot's "Require approval for workflow runs" fits the workflows
+  ruleset; `?` when it cannot be read without admin rights). Each failing check
+  says why and links its settings page. What GitHub cannot report (the cloud
+  agent enabled, review effort, the board's default repository) has a
+  **Confirm** button, as do checks with a legitimate exception (rulesets
+  skipped with `--no-ruleset`, review enabled in the settings, approvals kept
+  on); confirmations live in the `FACTORY_SETUP_CONFIRMED` variable. The
+  password fields store `GH_AW_AGENT_TOKEN` (and `FACTORY_PROJECT_TOKEN` with
+  a board) through `gh secret set` on stdin: the token never reaches the chat
+  or the agent. **Run setup** has the agent explain the script, ask for its
+  options in one form, run it, send you to the password field for the token
+  and confirm the manual steps with you. In a
   Codespace it first has you `gh auth login`, since the Codespace's token
   cannot set variables, secrets or environments. Then, in a repo with code,
   **Map codebase** drafts three rule files in one pass; in a repo without,
@@ -125,8 +136,7 @@ does the **Foundations off** pill). It is a checklist:
   (`.github/factory/presets/<id>/`), the detected one first; the constitution
   picker its profiles (`presets/constitution/`).
 
-**Capture** works before setup: when `needs-triage` does not exist yet, the
-cockpit creates it and files the idea.
+**Capture** waits for Foundations, like every other new item (see Tab lock).
 
 ## Read the state
 
@@ -148,6 +158,15 @@ module's `FOUNDATIONS`, the list the dispatcher uses), the cockpit refuses
 here, from the panel and from the agent's `run`. Their buttons are disabled and
 the title says why. Capture, Grill me, Grill here, triage, PR and dispatch actions stay on.
 `FACTORY_FOUNDATIONS=off` lifts the lock. The header then shows an amber **Foundations off** pill (Paused takes precedence); delete the variable or set it to `on` to lock again. `get_state` includes the items and the lock.
+
+**Tab lock.** Until every required item is done and the factory is connected
+(Connect the factory has no failed check), Your move, In flight and Shipped are
+disabled, with the reason in their title, and the cockpit stays on Foundations:
+keys, links, threads and the agent's lens switch all land there. Nothing new is
+filed or moved meanwhile: Capture, Grill and every issue or PR action are
+refused, from the panel and the agent's `run`; only Foundations actions,
+dispatch and re-run work. Optional items (stack, map codebase, deployment,
+sample) never lock. `FACTORY_FOUNDATIONS=off` lifts this lock too.
 
 The agent can drive the canvas too (`get_state` returns your move, the threads
 in flight and the shipped ones; `show` switches the lens or opens a thread;

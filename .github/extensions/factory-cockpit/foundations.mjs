@@ -70,7 +70,11 @@ export function foundationsOf(facts) {
     i.pr = pr ? { number: pr.number, url: pr.url } : null;
   }
   const locked = on && missing.length > 0;
-  const foundations = { on, locked, missing, items };
+  // Every tab but Foundations waits for the required items and the connection.
+  const pending = items.filter((i) => (i.required || i.name === "setup") && i.applies && !i.done).map((i) => i.name);
+  const tabsLocked = on && pending.length > 0;
+  const tabsReason = tabsLocked ? `Finish Foundations first: ${pending.join(", ")}. Or set FACTORY_FOUNDATIONS=off.` : null;
+  const foundations = { on, locked, missing, items, tabsLocked, tabsReason };
   foundations.reasons = Object.fromEntries(LOCKED_ACTIONS.map((a) => [a, lockReason(foundations, a)]).filter(([, r]) => r));
   return foundations;
 }
@@ -78,27 +82,99 @@ export function foundationsOf(facts) {
 // A sample of what setup-repo.sh creates: the labels the cockpit and the
 // dispatcher write first, and a variable it always sets.
 const SETUP_LABELS = ["needs-triage", "ready-for-agent", "status:in-progress", "spec:approved", "risk:low", "risk:high"];
-function setupChecks({ labels, environment, secrets, actions }, vars) {
+// The "name" of each docs/ruleset-*.json that setup-repo.sh applies. The
+// workflows one needs an organization, so it is not required.
+export const RULESETS = { main: "main: risk gate + checks", factory: "factory/**: risk gate + checks", tags: "release tags: immutable v*", workflows: "workflows: admins only" };
+// Settings GitHub has no API to read: the person confirms them. Confirmations
+// live in the FACTORY_SETUP_CONFIRMED variable, names separated by commas.
+export const CONFIRMED_VAR = "FACTORY_SETUP_CONFIRMED";
+const MANUAL_STEPS = [
+  { name: "cloud-agent", text: "Copilot cloud agent enabled for this repository", link: "settings/copilot" },
+  { name: "review-effort", text: "Copilot code review effort set to Adaptive", link: "settings/copilot", when: ({ review }) => review },
+  { name: "board-repo", text: "Project board's default repository set to this repository", link: ({ project }) => `${project}/settings`, when: ({ project }) => Boolean(project) },
+];
+// What a person may confirm by hand: the manual steps, and the checks that
+// have a legitimate exception (--no-ruleset, review enabled in the settings,
+// approvals kept on by choice).
+export const CONFIRMABLE = ["rulesets", "copilot-review", "approval", ...MANUAL_STEPS.map((s) => s.name)];
+
+export const confirmedOf = (vars) => new Set((vars?.find((v) => v.name === CONFIRMED_VAR)?.value || "").split(/[\s,]+/).filter(Boolean));
+
+// The variable's next value once item is confirmed (on) or not; "" deletes it.
+export function nextConfirmed(vars, item, on) {
+  const set = confirmedOf(vars);
+  on ? set.add(item) : set.delete(item);
+  return [...set].sort().join(",");
+}
+
+function setupChecks({ labels, environment, secrets, actions, rulesets, branchRules, approval, codeowners, workflows }, vars) {
   const missing = labels && SETUP_LABELS.filter((l) => !labels.includes(l));
-  return [
+  const known = Array.isArray(vars);
+  const value = (name) => vars?.find((v) => v.name === name)?.value;
+  const confirmed = confirmedOf(vars);
+  const review = value("FACTORY_REQUIRE_COPILOT_REVIEW") !== "false";
+  const project = value("FACTORY_PROJECT_URL") || "";
+  const gone = rulesets && [RULESETS.main, RULESETS.factory, RULESETS.tags].filter((r) => !rulesets.includes(r));
+  const locked = rulesets ? rulesets.includes(RULESETS.workflows) : null;
+  const checks = [
     { name: "labels", text: "Factory labels", ok: missing ? !missing.length : null, detail: missing?.length ? `missing ${missing.join(", ")}` : "" },
-    { name: "variables", text: "Factory variables", ok: Array.isArray(vars) ? vars.some((v) => v.name === "FACTORY_MAX_ACTIVE") : null },
+    { name: "variables", text: "Factory variables", ok: known ? vars.some((v) => v.name === "FACTORY_MAX_ACTIVE") : null },
     { name: "environment", text: "copilot-agent environment", ok: environment ?? null },
     { name: "token", text: "Agent token (GH_AW_AGENT_TOKEN)", ok: secrets ? secrets.includes("GH_AW_AGENT_TOKEN") : environment === false ? false : null },
     { name: "actions", text: "GitHub Actions on", ok: actions ?? null },
+    { name: "workflows", text: "Compiled workflows on the default branch", ok: workflows ?? null, detail: workflows === false ? "no .lock.yml in .github/workflows: push them" : "" },
+    { name: "rulesets", text: "Branch and tag rulesets", ok: gone ? !gone.length : null, detail: gone?.length ? `missing ${gone.join(", ")}; confirm if you skipped them on purpose (--no-ruleset)` : "", link: "settings/rules" },
+    { name: "codeowners", text: "CODEOWNERS owners exist", ok: codeowners ? !codeowners.length : null, detail: codeowners?.[0] || "" },
   ];
+  if (review) {
+    checks.push({
+      name: "copilot-review",
+      text: "Copilot code review on the default branch",
+      ok: branchRules ? branchRules.includes("copilot_code_review") : null,
+      detail: branchRules && !branchRules.includes("copilot_code_review") ? "the ruleset has no copilot_code_review rule: enable automatic review in the settings, then confirm" : "",
+      link: "settings/copilot",
+    });
+  }
+  checks.push({
+    name: "approval",
+    text: "Copilot's \"Require approval for workflow runs\" fits the rulesets",
+    ok: approval == null || locked == null ? null : approval !== locked,
+    detail: approval == null || locked == null ? ""
+      : approval && locked ? "ON: every run Copilot triggers waits for a click. The workflows ruleset makes turning it off safe"
+      : !approval && !locked ? "OFF without the workflows ruleset: an agent branch could edit a workflow and run it. Turn it on"
+      : approval ? "ON: approve Copilot's runs after checking the diff (no workflows ruleset here)" : "",
+    link: "settings/copilot",
+    confirmable: Boolean(approval && locked),
+  });
+  for (const c of checks) {
+    c.confirmable ??= CONFIRMABLE.includes(c.name) && c.ok === false;
+    if (c.ok === false && c.confirmable && confirmed.has(c.name)) Object.assign(c, { ok: true, confirmed: true, detail: "confirmed by hand" });
+  }
+  for (const s of MANUAL_STEPS) {
+    if (s.when && !s.when({ review, project })) continue;
+    const done = known ? confirmed.has(s.name) : null;
+    checks.push({ name: s.name, text: s.text, ok: done, manual: true, confirmed: Boolean(done), link: typeof s.link === "function" ? s.link({ project }) : s.link });
+  }
+  return checks;
 }
+
+// While the tabs are locked only these run: setting up foundations, and the
+// header's dispatch and re-run. Nothing new is filed or moved.
+export const SETUP_ACTIONS = ["foundations", "confirm-setup", "dispatch", "rerun-run"];
 
 // Why an action is refused, or null when it is allowed.
 export function lockReason(foundations, action) {
+  if (foundations?.tabsLocked && !SETUP_ACTIONS.includes(action) && !(foundations.locked && LOCKED_ACTIONS.includes(action))) return foundations.tabsReason;
   if (!foundations?.locked || !LOCKED_ACTIONS.includes(action)) return null;
   const list = foundations.missing.map((m) => `\`${m}\``).join(", ");
   return `Foundations first: missing ${list}. Set them up in the cockpit's Foundations lens, or set \`FACTORY_FOUNDATIONS=off\`.`;
 }
 
-// The tab the cockpit opens on: an explicit tab wins; otherwise Foundations when
-// a required item is missing (whatever FACTORY_FOUNDATIONS says), else Your move.
+// The tab the cockpit opens on: Foundations while the other tabs are locked;
+// otherwise an explicit tab wins; otherwise Foundations when a required item is
+// missing (whatever FACTORY_FOUNDATIONS says), else Your move.
 export function landingTab(foundations, explicit) {
+  if (foundations?.tabsLocked) return "foundations";
   if (explicit) return explicit;
   return foundations?.missing?.length || foundations?.items?.some((i) => i.name === "setup" && !i.done) ? "foundations" : "move";
 }
@@ -147,20 +223,28 @@ export function foundationsPrompt(repo, item, choice, mode, manifest = null, che
 }
 
 // Connect the factory: scripts/setup-repo.sh, run by the agent with the person
-// watching. Tokens never pass through the chat.
+// watching. Tokens never pass through the chat: the cockpit's password field
+// stores them.
 function setupPrompt(repo, checks) {
-  const gaps = checks.filter((c) => c.ok === false).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
+  const url = (c) => (c.link?.startsWith("http") ? c.link : `https://github.com/${repo}/${c.link}`);
+  const gaps = checks.filter((c) => c.ok === false && !c.manual).map((c) => c.text + (c.detail ? ` (${c.detail})` : ""));
+  const line = (c) => `${c.name}: ${c.text}${c.link ? `, at ${url(c)}` : ""}`;
+  const manual = checks.filter((c) => c.ok === false && c.manual).map(line);
+  const exceptions = checks.filter((c) => c.ok === false && c.confirmable && !c.manual).map(line);
   return [
     `Connect ${repo} to the software factory with scripts/setup-repo.sh --repo ${repo}. Read the script's header and the "Setup" section of docs/factory.md first.`,
-    `Every command I have to run myself (login, tokens, manual steps) goes in its own fenced code block, complete and ready to copy and paste: ${repo} and every value you know filled in, no placeholders except a secret gh asks me for. Before each block, one line on what it does and where I get what it asks for.`,
+    `Every command I have to run myself (login, manual steps) goes in its own fenced code block, complete and ready to copy and paste: ${repo} and every value you know filled in. Before each block, one line on what it does.`,
     `The script needs a gh login with admin rights on ${repo}. Check \`gh api repos/${repo} -q .permissions.admin\` first. In a Codespace (CODESPACES=true) gh uses the Codespace's GITHUB_TOKEN, which cannot set variables, secrets or environments: tell me to run \`unset GITHUB_TOKEN; gh auth login -h github.com -s repo,workflow\` in a terminal myself, then run every gh command and the script with \`env -u GITHUB_TOKEN -u GH_TOKEN\`.`,
     gaps.length ? `The cockpit found these missing: ${gaps.join("; ")}.` : "The cockpit could not read every setting (no admin rights?): check them as you go.",
-    "Tell me in a few lines what the script changes, then ask me, with the ask_user tool, whether to run it and with which options: --owner (my handle for CODEOWNERS, a local edit to commit through a pull request) and --project (needs `gh auth refresh -s project`).",
-    "Never ask me to paste a token into the chat. When GH_AW_AGENT_TOKEN is missing after the script has created the copilot-agent environment, explain the token it needs (docs/factory.md, \"The agent token\") and tell me to run `gh secret set GH_AW_AGENT_TOKEN --repo " + repo + " --env copilot-agent` myself in a terminal: gh asks for the value.",
-    "If the rulesets cannot be applied (a private repository on a free plan), stop and offer to re-run with --no-ruleset, saying what that gives up.",
+    `Tell me in a few lines what the script changes, then ask me for every option in one ask_user form: run it now (yes/no); --owner (my handle for CODEOWNERS, a local edit to commit through a pull request); --project TITLE or none (needs \`gh auth refresh -s project\`); --admin-bypass (default yes when \`gh api repos/${repo} -q .owner.type\` is User and I am the only collaborator, since a sole code owner cannot approve their own pull request; else no); --auto-merge-integration on|off (default off). Say in each field's description what it does.`,
+    "If the rulesets cannot be applied (a private repository on a free plan), stop and offer, with ask_user, to re-run with --no-ruleset, saying what that gives up.",
     `If GitHub Actions are off, ask me before turning them on with \`gh api -X PUT repos/${repo}/actions/permissions -F enabled=true\`.`,
-    "End with the manual steps the script cannot do (docs/factory.md Setup, steps 4 to 6) as a checklist: a command block for each step that has one, the exact settings page URL for each step that does not.",
-  ].join("\n");
+    "Never ask me for a token, and never put one in a command. When GH_AW_AGENT_TOKEN (or, for a user-owned board, FACTORY_PROJECT_TOKEN) is missing after the script has created the copilot-agent environment, explain the token it needs (docs/factory.md, \"The agent token\": where to create it and which permissions) and tell me to paste it into the password field of the \"Connect the factory\" row in the cockpit's Foundations tab: the cockpit hands it to gh secret set, so it never reaches this chat. Wait for me to say it is done.",
+    manual.length || exceptions.length
+      ? `After the script: ${manual.length ? `GitHub cannot report these, so I confirm them: ${manual.join("; ")}. ` : ""}${exceptions.length ? `These may have a legitimate exception; re-check each and ask only if it still fails: ${exceptions.join("; ")}. ` : ""}For each, tell me what to set and the page, then ask me with ask_user whether it is done (yes / not yet / skip on purpose). Record every yes or skip with \`gh variable list --repo ${repo} --json name,value -q '.[] | select(.name=="FACTORY_SETUP_CONFIRMED") | .value'\` then \`gh variable set FACTORY_SETUP_CONFIRMED --repo ${repo} --body "<the existing names plus this one, comma-separated>"\`. The cockpit's Confirm buttons write the same variable.`
+      : "",
+    "End with what is still open, if anything, and remind me that the cockpit's other tabs unlock once every Connect the factory check is green.",
+  ].filter(Boolean).join("\n");
 }
 
 // Start from a sample: its app/ folder copied to the root through a pull request.
