@@ -55,23 +55,28 @@ git push --tags
 GH_HOST=HOST scripts/setup-hub.sh            # omit GH_HOST on github.com
 ```
 
-It is safe to re-run. In order, it:
+It is safe to re-run: steps already done print `OK`. Each step says why it
+exists, and the script ends with a numbered "What you still do" list with
+links. In order, it:
 
-1. Creates the labels `factory:request`, `provision:approved` and
-   `update:approved`.
-2. Creates the approvers team (`factory-approvers`, or `--team SLUG`) with you
-   in it, and stores its slug in the `FACTORY_APPROVERS_TEAM` variable.
-3. Creates the `provisioner` environment, usable from the default branch only.
-4. Registers the GitHub App through the manifest flow: a browser tab opens on
-   your organization's "Create GitHub App" page, pre-filled; click **Create**.
+1. **Labels**: `factory:request`, `provision:approved` and `update:approved`.
+2. **Approvers team** (`factory-approvers`, or `--team SLUG`) with you in it;
+   its slug goes to the `FACTORY_APPROVERS_TEAM` variable.
+3. **Environment** `provisioner`, usable from the default branch only.
+4. **GitHub App**, through the manifest flow: open the printed local link in a
+   browser signed in as an organization owner and click **Create GitHub App**.
    The app id goes to the `FACTORY_APP_ID` variable and its private key to the
    `FACTORY_APP_KEY` secret, both in `provisioner`. The key never touches disk
-   outside a temporary 0600 file.
-5. Asks you to install the app on **All repositories** and waits.
-6. Asks for the service account's token (`FACTORY_AGENT_TOKEN`, see below).
-7. Defines the `factory-version` and `factory-stack` custom properties.
-8. Checks the organization's Actions policy and the Copilot cloud agent policy,
-   and offers to allow the agent for all repositories.
+   outside a temporary 0600 file. The script then waits while you install the
+   app on **All repositories**.
+5. **Agent token** (`FACTORY_AGENT_TOKEN`, see below). The script explains it,
+   links the token page, reads it hidden, checks it works, stores the user's
+   login in `FACTORY_AGENT_LOGIN`, and warns if that user is not an
+   organization member or has no Copilot seat it can see.
+6. **Custom properties** `factory-version` and `factory-stack`.
+7. **Organization policies**: Actions and the Copilot cloud agent (it offers
+   to allow the agent for all repositories).
+8. **Release**: reports the latest hub release, or how to publish one.
 
 ### The app's permissions
 
@@ -97,14 +102,18 @@ and open an update request for `all`: the update re-copies it.
 
 ## 3. Finish by hand
 
-GitHub has no API for these:
+The script's "What you still do" list covers what it could not do, typically:
 
 - Add the approvers to the team.
-- Enterprise or organization policy: Copilot code review on.
+- Turn on Copilot code review in the organization or enterprise policy. No API
+  reads it, so the script always lists it. Without it, pull requests wait for
+  reviews that never come.
 - Publish a release of the hub (`gh release create vX.Y.Z`). Children record
   the release they were created from, and updates target the latest release.
-- Share the two request links (the script prints them) or the buttons in the
-  README.
+
+It then prints the request links to share (or use the README buttons) and the
+three settings each new repository's admin changes by hand; the creation
+comment repeats them with links.
 
 ## How a request runs
 
