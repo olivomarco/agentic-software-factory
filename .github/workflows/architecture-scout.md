@@ -16,6 +16,10 @@ tools:
     toolsets: [repos, issues]
   bash: ["git log:*", "git show:*", "git diff:*", "ls", "find", "cat", "grep", "wc", "head"]
 safe-outputs:
+  # Detection only classifies the outputs; a small model is enough, and it
+  # would otherwise run on engine.model and cost as much as the agent.
+  threat-detection:
+    model: claude-haiku-5.5
   create-issue:
     title-prefix: "[architecture] "
     labels: [architecture]

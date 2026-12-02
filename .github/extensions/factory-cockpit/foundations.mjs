@@ -90,7 +90,7 @@ export const RULESETS = { main: "main: risk gate + checks", factory: "factory/**
 export const CONFIRMED_VAR = "FACTORY_SETUP_CONFIRMED";
 const MANUAL_STEPS = [
   { name: "cloud-agent", text: "Copilot cloud agent enabled for this repository", link: "settings/copilot" },
-  { name: "review-effort", text: "Copilot code review effort set to Adaptive", link: "settings/copilot", when: ({ review }) => review },
+  { name: "review-effort", text: "Copilot code review effort set to Adaptive, maximum Balanced", link: "settings/copilot", when: ({ review }) => review },
   { name: "board-repo", text: "Project board's default repository set to this repository", link: ({ project }) => `${project}/settings`, when: ({ project }) => Boolean(project) },
 ];
 // What a person may confirm by hand: the manual steps, and the checks that

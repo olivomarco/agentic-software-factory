@@ -19,6 +19,10 @@ tools:
   github:
     toolsets: [issues]
 safe-outputs:
+  # Detection only classifies the outputs; a small model is enough, and it
+  # would otherwise run on engine.model and cost as much as the agent.
+  threat-detection:
+    model: claude-haiku-5.5
   add-comment:
     max: 1
   add-labels:
