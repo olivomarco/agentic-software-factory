@@ -8,8 +8,12 @@ passing: an agent session that stalls without a sound, a ticket whose retry is
 due, a pull request whose checks finished while a run was busy.
 
 Each workflow has a GitHub `schedule` for that, but scheduled runs are best
-effort: GitHub delays them under load and sometimes drops them. For unattended
-operation, start both sweeps from a scheduler you trust as well. The GitHub
+effort, and GitHub drops most runs of frequent schedules: on one account the
+dispatcher's 5-minute schedule ran about every 6 hours, and the risk gate's
+15-minute one not at all for a day. A pull request ready to merge then waits
+for the next event. For unattended operation, start both sweeps from a
+scheduler you trust; the Alerts open `[factory] No timer is running …` when
+nothing has started them on a timer for two hours. The GitHub
 schedules stay as a fallback; extra runs are harmless (each workflow queues
 behind its own concurrency group and finds nothing to do).
 

@@ -57,6 +57,8 @@ permissions:
   actions: write
   security-events: read
   checks: write
+  # Whether the risk gate has seen the head's latest Copilot review.
+  statuses: read
   # Alerts: @-mention comments and the [factory] issues.
   issues: write
   pull-requests: write

@@ -112,6 +112,10 @@ echo "  squash merge on, delete head branches after merge"
 gh api -X PUT "repos/$repo/actions/permissions/workflow" \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false >/dev/null
 echo "  default GITHUB_TOKEN permissions: read"
+if [ "$(gh api "repos/$repo/actions/permissions" -q .enabled)" != "true" ]; then
+  gh api -X PUT "repos/$repo/actions/permissions" -F enabled=true >/dev/null
+  echo "  GitHub Actions turned on"
+fi
 # Free on public repositories; private ones need GitHub Secret Protection.
 if gh api -X PATCH "repos/$repo" --input - >/dev/null 2>&1 <<'JSON'
 {"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}

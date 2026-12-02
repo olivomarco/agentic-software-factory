@@ -7,7 +7,7 @@ const dispatch = require("./dispatch.cjs");
 const SHA = "a".repeat(40);
 const SPEC_SHA = "b".repeat(40);
 const PARENT = "c".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false, commit = {}, prior = null, basehead = () => [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false, commit = {}, prior = null, basehead = () => [], statuses = [] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -39,6 +39,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     "issues.listComments": (a) => (a.issue_number === 7 ? prComments : tickets.find((t) => t.number === a.issue_number)?.comments || []),
     "issues.listEventsForTimeline": (a) => tickets.find((t) => t.number === a.issue_number)?.timeline || [],
     "pulls.listReviews": reviews,
+    "repos.listCommitStatusesForRef": statuses,
     "codeScanning.listAlertsForRepo": (a) => (a.ref.includes("pull") ? [{ number: 9, rule: { id: "js/xss" } }] : a.ref === `refs/heads/${base}` ? baseAlerts : []),
   };
   const rest = new Proxy({}, {
@@ -163,6 +164,14 @@ test("advisory Copilot comments never block or escalate: a passing PR is left to
   assert.deepStrictEqual(await sweep({ checks, threads: [copilot("copilot-pull-request-reviewer")], baseAlerts: [{ number: 9 }] }), [], "nor does an open one start a round");
   const [ask] = await sweep({ checks: { ...checks, acceptance: "failure" }, threads: [copilot("copilot-pull-request-reviewer")], baseAlerts: [{ number: 9 }] });
   assert.match(ask.body, /optional: 1 Copilot code review comment/);
+});
+
+test("a Copilot review the risk gate has not seen starts the gate for that pull request", async () => {
+  const review = { user: { login: "copilot-pull-request-reviewer[bot]", type: "Bot" }, commit_id: SHA, submitted_at: "2026-12-02T09:25:14Z" };
+  const gate = (at) => [{ context: "factory/risk-gate", created_at: at }];
+  const started = (writes) => writes.filter((w) => w.key === "actions.createWorkflowDispatch" && w.workflow_id === "risk-gate.yml" && w.inputs?.pr === "7");
+  assert.strictEqual(started(await sweep({ reviews: [review], statuses: gate("2026-12-02T09:21:00Z"), labels: ["needs-human"] })).length, 1);
+  assert.strictEqual(started(await sweep({ reviews: [review], statuses: gate("2026-12-02T09:30:00Z"), labels: ["needs-human"] })).length, 0, "already judged");
 });
 
 test("a ticket PR into a spec branch skips the reviews and gets one round for new CodeQL alerts", async () => {

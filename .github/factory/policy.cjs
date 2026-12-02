@@ -419,9 +419,23 @@ function copilotApproves(reviews, headSha) {
 // The repository's top-level folders a ticket's brief names (`frontend/app.js`,
 // `backend/`). Tickets that share one edit the same files, so the dispatcher
 // runs them one at a time instead of letting their pull requests conflict.
+// Dot folders (`.github`) are left out: briefs name them as background ("the
+// sample lives under .github/…", "do not edit .github/"), and the factory's
+// own files are not ticket work.
 function ticketAreas(text, roots) {
   const named = [...(text || "").matchAll(/(?<![\w.-])([\w.-]+)\//g)].map((m) => m[1]);
-  return [...new Set(named.filter((n) => roots.includes(n)))];
+  return [...new Set(named.filter((n) => !n.startsWith(".") && roots.includes(n)))];
+}
+
+// True when Copilot reviewed the head after the risk gate last judged it: the
+// gate writes its status on every run, so it has not seen that review. The
+// review's own event is not a reliable wake-up (it can wait for a workflow
+// approval, or start no run at all), so the dispatcher starts the gate.
+// statuses: the head's commit statuses; reviews: the PR's reviews.
+function gateMissedReview({ statuses = [], reviews = [], headSha, context = "factory/risk-gate" }) {
+  const last = statuses.filter((s) => s.context === context).map((s) => Date.parse(s.created_at)).sort((a, b) => b - a)[0];
+  if (!last) return false;
+  return reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === headSha && Date.parse(r.submitted_at) > last);
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
@@ -894,6 +908,20 @@ const skippedSafeOutputs = (annotations) =>
 
 const alertMarker = (labels) => `<!-- factory:alert labels=${labels.join(",")} -->`;
 
+// A sweep (dispatcher, risk gate) that no timer has started for `hours`:
+// GitHub drops most runs of frequent crons on busy accounts (a 5-minute cron
+// can run every few hours), so the external timer (docs/external-timer.md)
+// is what keeps time-based recovery going. A timer run is a scheduled run or
+// one a person or the external timer started by hand (workflow_dispatch by a
+// non-bot actor). runs: the workflow's recent runs, newest first.
+// workflowUpdatedAt gives a freshly pushed or re-enabled workflow time.
+function timerStalled({ runs = [], workflowUpdatedAt, now = Date.now(), hours = 2 }) {
+  const limit = hours * 60 * MINUTE;
+  if (!workflowUpdatedAt || now - Date.parse(workflowUpdatedAt) < limit) return false;
+  const timed = runs.find((r) => r.event === "schedule" || (r.event === "workflow_dispatch" && r.actor?.type !== "Bot"));
+  return !timed || now - Date.parse(timed.created_at) >= limit;
+}
+
 // labels: names on the item; labeledAt: { label: ISO time it was last added };
 // alerts: [{ body, created_at }] written by the alerts workflow (comments, or
 // the body of an issue it opened). A label added within a minute after an
@@ -949,6 +977,7 @@ module.exports = {
   blockingThreads,
   copilotApproves,
   ticketAreas,
+  gateMissedReview,
   isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
@@ -988,6 +1017,7 @@ module.exports = {
   alertMarker,
   skippedSafeOutputs,
   alertDue,
+  timerStalled,
   mentions,
   isTestFile,
   biteMode,

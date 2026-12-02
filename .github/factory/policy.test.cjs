@@ -23,6 +23,7 @@ const {
   approvedUnchanged,
   alertMarker,
   alertDue,
+  timerStalled,
   mentions,
   biteMode,
   biteVerdict,
@@ -42,6 +43,7 @@ const {
   blockingThreads,
   copilotApproves,
   ticketAreas,
+  gateMissedReview,
   isAcceptanceThread,
   skippedSafeOutputs,
   fixLoopAction,
@@ -705,4 +707,28 @@ test("ticketAreas: the top-level folders a brief names, once each", () => {
   assert.deepEqual(ticketAreas("Edit `frontend/app.js`, frontend/logic.js and backend/.", roots), ["frontend", "backend"]);
   assert.deepEqual(ticketAreas("Touch node_modules/x and my-frontend/y", roots), []);
   assert.deepEqual(ticketAreas(null, roots), []);
+  assert.deepEqual(ticketAreas("The app lives under `.github/factory/samples/`. Do not edit .github/.", [...roots, ".github"]), [], "dot folders are background");
+});
+
+test("gateMissedReview: a Copilot review of the head newer than the gate's last status", () => {
+  const head = "a".repeat(40);
+  const gate = (at) => ({ context: "factory/risk-gate", created_at: at });
+  const review = (at, commit_id = head, login = "copilot-pull-request-reviewer[bot]", type = "Bot") => ({ user: { login, type }, commit_id, submitted_at: at });
+  const statuses = [gate("2026-12-02T09:21:00Z"), gate("2026-12-02T08:00:00Z"), { context: "other", created_at: "2026-12-02T10:00:00Z" }];
+  assert.ok(gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z")], headSha: head }));
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:20:00Z")], headSha: head }), "the gate already saw it");
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z", "b".repeat(40))], headSha: head }), "another head");
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z", head, "mallory", "User")], headSha: head }), "only Copilot's review");
+  assert.ok(!gateMissedReview({ statuses: [], reviews: [review("2026-12-02T09:25:14Z")], headSha: head }), "no gate status yet: its own events run it");
+});
+
+test("timerStalled: no scheduled or hand-started run of a sweep for two hours", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const old = "2026-12-01T17:08:00Z";
+  const run = (event, at, type = "User") => ({ event, created_at: at, actor: { type } });
+  assert.ok(timerStalled({ runs: [], workflowUpdatedAt: old, now }), "never started by a timer");
+  assert.ok(timerStalled({ runs: [run("workflow_dispatch", "2026-12-02T11:50:00Z", "Bot"), run("schedule", "2026-12-02T06:00:00Z")], workflowUpdatedAt: old, now }), "the dispatcher's own starts are events, not a timer");
+  assert.ok(!timerStalled({ runs: [run("schedule", "2026-12-02T11:30:00Z")], workflowUpdatedAt: old, now }));
+  assert.ok(!timerStalled({ runs: [run("workflow_dispatch", "2026-12-02T11:50:00Z")], workflowUpdatedAt: old, now }), "the external timer");
+  assert.ok(!timerStalled({ runs: [], workflowUpdatedAt: "2026-12-02T11:00:00Z", now }), "just pushed or re-enabled");
 });
