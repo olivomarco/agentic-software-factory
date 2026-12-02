@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const { issueStage, ticketCriteria, acceptanceMode, parseFixRequest, ACCEPTANCE_MARKER_RE, deploymentStatus } = require("../../factory/policy.cjs");
 const { AGENT_RUN_PATH } = require("../../factory/sessions.cjs");
 import { detectPreset, repoHasCode } from "./codebase.mjs";
-import { foundationsOf } from "./foundations.mjs";
+import { CONFIRMED_VAR, foundationsOf, nextConfirmed } from "./foundations.mjs";
 
 // Triage's recommendation (triage:agent|grill|spec) splits the triage stage,
 // so the cockpit can lead with the matching action.
@@ -288,14 +288,37 @@ export async function presetFacts(repo, api = ghJson) {
 export async function setupFacts(repo, api = ghJson) {
   const known = (p) => p.catch(() => null);
   const exists = (path) => api(["api", path]).then(() => true, (e) => (/HTTP 404/.test(e.stderr || e.message) ? false : null));
-  const [labels, environment, secrets, actions] = await Promise.all([
+  const [labels, environment, secrets, actions, rulesets, approval, codeowners, workflows, branch] = await Promise.all([
     // gh label list prints nothing, not [], for a repo without labels.
     known(api(["api", "--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]).then((p) => p.flat().map((x) => x.name))),
     exists(`repos/${repo}/environments/copilot-agent`),
     known(api(["api", `repos/${repo}/environments/copilot-agent/secrets`]).then((x) => x.secrets.map((s) => s.name))),
     known(api(["api", `repos/${repo}/actions/permissions`]).then((x) => x.enabled)),
+    known(api(["api", `repos/${repo}/rulesets`]).then((x) => x.map((r) => r.name))),
+    known(api(["api", `repos/${repo}/copilot/cloud-agent/configuration`]).then((x) => x.require_actions_workflow_approval ?? null)),
+    // A 404 means there is no CODEOWNERS file at all.
+    api(["api", `repos/${repo}/codeowners/errors`]).then((x) => x.errors.map((e) => e.message.split("\n")[0]), (e) => (/HTTP 404/.test(e.stderr || e.message) ? ["No CODEOWNERS file"] : null)),
+    known(api(["api", `repos/${repo}/contents/.github/workflows`]).then((x) => x.some((f) => f.name.endsWith(".lock.yml")))),
+    known(api(["api", `repos/${repo}`]).then((x) => x.default_branch)),
   ]);
-  return { labels, environment, secrets, actions };
+  const branchRules = branch ? await known(api(["api", `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`]).then((x) => x.map((r) => r.type))) : null;
+  return { labels, environment, secrets, actions, rulesets, approval, codeowners, workflows, branchRules };
+}
+
+// Stores a secret in the copilot-agent environment. The value goes to gh on
+// stdin: never in an argument, a log or the chat.
+export async function setAgentSecret(repo, name, value) {
+  const p = run("gh", ["secret", "set", name, "--repo", repo, "--env", "copilot-agent"], { env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+  p.child.stdin.end(value);
+  await p;
+}
+
+// Confirms a setup step by hand (on) or takes it back. Read fresh, so two
+// people confirming at once lose nothing; empty deletes the variable.
+export async function setConfirmed(repo, item, on) {
+  const value = nextConfirmed(await ghJson(["variable", "list", "--repo", repo, "--json", "name,value"]), item, on);
+  if (value) await gh(["variable", "set", CONFIRMED_VAR, "--repo", repo, "--body", value]);
+  else await gh(["variable", "delete", CONFIRMED_VAR, "--repo", repo]).catch(() => {});
 }
 
 async function foundationFacts(repo, vars, prs) {

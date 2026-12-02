@@ -88,7 +88,27 @@ test("setup facts: a 404 environment is missing, a 403 is unknown", async () => 
     if (args[1].endsWith("/actions/permissions")) return { enabled: false };
     throw fail(code);
   };
-  assert.deepEqual(await setupFacts("o/r", api(404)), { labels: ["needs-triage"], environment: false, secrets: null, actions: false });
+  assert.deepEqual(await setupFacts("o/r", api(404)), {
+    labels: ["needs-triage"], environment: false, secrets: null, actions: false,
+    rulesets: null, approval: null, codeowners: ["No CODEOWNERS file"], workflows: null, branchRules: null,
+  });
   assert.equal((await setupFacts("o/r", api(403))).environment, null);
   assert.deepEqual((await setupFacts("o/r", api(404, []))).labels, [], "a repo without labels is a known gap");
+});
+
+test("setup facts read rulesets, the review rule, approval, CODEOWNERS errors and compiled workflows", async () => {
+  const answers = {
+    "repos/o/r": { default_branch: "trunk" },
+    "repos/o/r/rulesets": [{ name: "main: risk gate + checks" }],
+    "repos/o/r/rules/branches/trunk": [{ type: "pull_request" }, { type: "copilot_code_review" }],
+    "repos/o/r/copilot/cloud-agent/configuration": { require_actions_workflow_approval: true },
+    "repos/o/r/codeowners/errors": { errors: [{ message: "Unknown owner on line 6: make sure @x exists\n\n  /x @x" }] },
+    "repos/o/r/contents/.github/workflows": [{ name: "ci.yml" }, { name: "triage.lock.yml" }],
+  };
+  const f = await setupFacts("o/r", async (args) => {
+    if (args[1] in answers) return answers[args[1]];
+    throw Object.assign(new Error("gh"), { stderr: "HTTP 403" });
+  });
+  assert.deepEqual([f.rulesets, f.branchRules, f.approval, f.codeowners, f.workflows],
+    [["main: risk gate + checks"], ["pull_request", "copilot_code_review"], true, ["Unknown owner on line 6: make sure @x exists"], true]);
 });

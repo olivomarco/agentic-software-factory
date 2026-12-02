@@ -59,6 +59,8 @@
   .tabs { display: flex; gap: 2px; padding: 3px; background: var(--canvas); border: 1px solid var(--line-soft); border-radius: 9px; }
   .tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
   .tab:hover { color: var(--fg); }
+  .tab:disabled { opacity: .45; cursor: not-allowed; }
+  .tab:disabled:hover { color: var(--muted); }
   [hidden] { display: none !important; }
   .tab.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow), 0 0 0 1px var(--line-soft); }
   .count { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--line-soft); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
@@ -305,6 +307,14 @@
   .frow .why { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .frow .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 12px; color: var(--subtle); }
   .frow .meta a { color: var(--accent); text-decoration: none; }
+  .fsetup { flex-basis: 100%; display: grid; gap: 8px; }
+  .fchecks { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .fchecks li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .fchecks li.ok .cmark { color: var(--ok); } .fchecks li.gone .cmark { color: var(--bad); }
+  .fchecks .cdetail { color: var(--muted); }
+  .fsecrets { display: grid; gap: 6px; }
+  .fsecrets label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .fsecrets input { flex: 1 1 220px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; }
   .frow .meta a:hover { text-decoration: underline; text-underline-offset: 2px; }
   .frow .meta .gone { color: var(--bad); }
   .frow .meta .outcome { color: var(--fg); }
@@ -798,7 +808,7 @@ function renderFoundations(main) {
     }
     if (i.name === "stack" && i.done && i.chosen) meta.append(el("span", { class: "outcome", textContent: `Preset: ${i.chosen}` }));
     if (i.name === "deployment" && i.outcome) meta.append(el("span", { class: "outcome", textContent: `Decision: ${i.outcome}` }));
-    for (const c of i.checks || []) meta.append(el("span", { class: c.ok ? "ok" : c.ok === false ? "gone" : "", textContent: `${c.ok ? "✓" : c.ok === false ? "✗" : "?"} ${c.text}`, title: c.ok == null ? "Could not be read (needs admin rights)" : c.detail || "" }));
+    if (i.checks) meta.append(setupChecksBlock(i.checks));
     if (i.name === "map-codebase" && !i.done) meta.append(el("span", { textContent: i.failed ? "Could not read the repository's files; it retries on the next refresh." : i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
     if (i.pr) meta.append(el("a", { href: i.pr.url, target: "_blank", rel: "noopener", textContent: `PR #${i.pr.number} open` }));
     const picks = i.name === "stack" ? ["Stack preset", i.options] : i.name === "sample" ? ["Sample", i.options] : i.name === "constitution" ? ["Constitution profile", stack?.profiles || []] : null;
@@ -821,6 +831,48 @@ function renderFoundations(main) {
   if (first.length) main.append(el("h3", { class: "fgroup", textContent: "Start here" }), el("div", { class: "flist fstart" }, ...first.map(row)));
   main.append(el("h3", { class: "fgroup", textContent: "Required" }), el("div", { class: "flist" }, ...required.map(row)));
   if (optional.length) main.append(el("h3", { class: "fgroup", textContent: "Optional" }), el("div", { class: "flist" }, ...optional.map(row)));
+}
+
+// Connect the factory: each check with why it fails, where to fix it and, for
+// what GitHub cannot report, a Confirm button; then the token fields.
+function setupChecksBlock(checks) {
+  const link = (c) => (c.link.startsWith("http") ? c.link : `https://github.com/${state.repo}/${c.link}`);
+  const list = el("ul", { class: "fchecks" }, ...checks.map((c) => {
+    const li = el("li", { class: c.ok ? "ok" : c.ok === false ? "gone" : "" },
+      el("span", { class: "cmark", textContent: c.ok ? "✓" : c.ok === false ? "✗" : "?", title: c.ok == null ? "Could not be read (needs admin rights)" : "" }),
+      el("span", { textContent: c.text }));
+    if (c.detail) li.append(el("span", { class: "cdetail", textContent: c.detail }));
+    if (c.link && !c.ok) li.append(el("a", { href: link(c), target: "_blank", rel: "noopener", textContent: "Open settings" }));
+    if (c.ok === false && (c.manual || c.confirmable) || c.confirmed) {
+      const b = el("button", { class: "btn ghost", type: "button", textContent: c.confirmed ? "Undo" : "Confirm", title: c.confirmed ? "Take the confirmation back" : "I did this (or skip it on purpose): stored in FACTORY_SETUP_CONFIRMED" });
+      b.onclick = () => act("confirm-setup", 0, b, "", { item: c.name, mode: c.confirmed ? "undo" : "on" });
+      li.append(b);
+    }
+    return li;
+  }));
+  const env = checks.find((c) => c.name === "environment");
+  const tokens = [["GH_AW_AGENT_TOKEN", "Agent token"], ...(state.projectUrl ? [["FACTORY_PROJECT_TOKEN", "Board token"]] : [])];
+  const box = el("div", { class: "fsecrets" });
+  if (env?.ok === false) box.append(el("span", { textContent: "Run setup first: it creates the copilot-agent environment the tokens go into." }));
+  else for (const [name, label] of tokens) {
+    const set = checks.find((c) => c.name === "token")?.ok && name === "GH_AW_AGENT_TOKEN";
+    const input = el("input", { type: "password", autocomplete: "off", spellcheck: false, placeholder: set ? `${label}: stored; paste to replace` : `${label}: paste it here`, "aria-label": `${label} (${name})` });
+    const save = el("button", { class: "btn", type: "button", textContent: "Save" });
+    const store = async () => {
+      if (!input.value) return;
+      save.disabled = true;
+      const r = await fetch(`${base}/api/secret`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, value: input.value.trim() }) })
+        .then(async (x) => ({ ok: x.ok, message: (await x.json().catch(() => ({}))).message || (x.ok ? "Stored" : "Failed") }), (e) => ({ ok: false, message: String(e) }));
+      input.value = "";
+      save.disabled = false;
+      toast(r.message, r.ok);
+      if (r.ok) setTimeout(() => load(true), 1000);
+    };
+    save.onclick = store;
+    input.onkeydown = (e) => { if (e.key === "Enter") store(); };
+    box.append(el("label", { title: `Stored with gh secret set ${name} --env copilot-agent; it never reaches the chat` }, el("span", { class: "mono", textContent: name }), input, save));
+  }
+  return el("div", { class: "fsetup" }, list, box);
 }
 
 // Every piece of work moves idea → shape → build → ship → done (threads.mjs).
@@ -1358,6 +1410,7 @@ function draw() {
     return main.append(el("div", { class: "error" }, el("strong", { textContent: "Could not load the factory." }), el("span", { textContent: state.error })));
   }
   renderHeader();
+  if (tabsLocked()) { lens = "foundations"; focus = null; }
   const t = focus != null ? threadByNumber(focus) : null;
   if (focus != null && !t) focus = null;
   $("#compose").hidden = Boolean(t || query.trim()) || lens === "foundations";
@@ -1383,8 +1436,14 @@ function renderHeader() {
   count("#c-shipped", `${shipped}${state.closed && state.closed.issues.length >= state.closed.limit ? "+" : ""}`, false);
   const gone = toSetUp();
   count("#c-foundations", state.foundations ? gone : "·", gone > 0, gone ? `${gone} to set up` : "");
-  $("#t-foundations").hidden = !gone && lens !== "foundations";
+  $("#t-foundations").hidden = !gone && lens !== "foundations" && !tabsLocked();
   $("#foundations").hidden = !state.foundations || gone > 0;
+  document.querySelectorAll(".tab").forEach((x) => {
+    const off = tabsLocked() && x.dataset.lens !== "foundations";
+    x.disabled = off;
+    if (off) { x.dataset.title ??= x.title; x.title = state.foundations.tabsReason; }
+    else if (x.dataset.title != null) { x.title = x.dataset.title; delete x.dataset.title; }
+  });
   renderScope();
   renderFactory();
   tick();
@@ -1467,7 +1526,10 @@ async function watchPulse() {
   }
 }
 
+// Until Foundations is done, every other tab (and any thread) stays closed.
+function tabsLocked() { return Boolean(state?.foundations?.tabsLocked); }
 function setLens(name) {
+  if (tabsLocked() && name !== "foundations") toast(state.foundations.tabsReason, false);
   lens = name;
   focus = null;
   setQuery("");

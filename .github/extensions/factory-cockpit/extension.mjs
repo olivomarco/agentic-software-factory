@@ -14,9 +14,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
-import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, lastUpdate, loadState, presetManifest } from "./github.mjs";
+import { ACTIONS, cloudTicketsInFlight, detectRepo, gh, lastUpdate, loadState, presetManifest, setAgentSecret, setConfirmed } from "./github.mjs";
 import { mapCodebasePrompt } from "./codebase.mjs";
-import { foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
+import { CONFIRMABLE, foundationsPrompt, landingTab, lockReason } from "./foundations.mjs";
 import { threadsOf } from "./threads.mjs";
 import { startSession } from "./sessions.mjs";
 
@@ -42,6 +42,8 @@ async function saveScope(repo, { epic, person }) {
 
 // Actions the agent may trigger. Gate actions (approving a spec, starting an
 // agent, approving a PR) stay with the human clicking in the canvas.
+// Secrets the cockpit's password fields may set, in the copilot-agent environment.
+const AGENT_SECRETS = ["GH_AW_AGENT_TOKEN", "FACTORY_PROJECT_TOKEN"];
 const AGENT_ACTIONS = ["spec", "retriage", "retriage-failed", "rerun-run", "gate-pr", "dispatch"];
 
 // Grilling can stall on a question words cannot settle (how a state model
@@ -154,6 +156,13 @@ async function perform(entry, action, number, text, extra = {}) {
     await session.send({ prompt: foundationsPrompt(entry.repo, item, String(choice), mode, manifest, checks) });
     return `Sent the ${mode} prompt for ${item} to the Copilot CLI chat`;
   }
+  if (action === "confirm-setup") {
+    const { item, mode } = extra;
+    if (!CONFIRMABLE.includes(item)) throw new CanvasError("bad_input", `${item} cannot be confirmed by hand`);
+    await setConfirmed(entry.repo, item, mode !== "undo");
+    entry.cache = null;
+    return mode === "undo" ? `${item}: confirmation removed` : `${item}: confirmed`;
+  }
   if (action === "capture" || action === "grill-new") {
     const n = await createIssue(entry.repo, text);
     entry.cache = null;
@@ -236,6 +245,16 @@ async function startServer(entry) {
         req.on("close", () => entry.clients.delete(res));
         return;
       }
+      // Only the panel posts here, never the agent: the token skips the chat.
+      if (req.method === "POST" && path === "/api/secret") {
+        if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
+        const { name, value } = JSON.parse(await readBody(req));
+        if (!AGENT_SECRETS.includes(name)) throw new CanvasError("bad_input", `${name} is not a factory secret`);
+        if (typeof value !== "string" || !/^\S{1,4096}$/.test(value)) throw new CanvasError("bad_input", "Paste the token alone: no spaces or line breaks");
+        await setAgentSecret(entry.repo, name, value);
+        entry.cache = null;
+        return send(200, { message: `${name} stored in the copilot-agent environment` });
+      }
       if (req.method === "POST" && path === "/api/action") {
         if (req.headers["content-type"] !== "application/json") return send(415, { message: "JSON only" });
         const { action, number, text, item, choice, mode } = JSON.parse(await readBody(req));
@@ -274,6 +293,8 @@ function summary(state) {
       on: state.foundations.on,
       locked: state.foundations.locked,
       reason: lockReason(state.foundations, "spec"),
+      tabsLocked: state.foundations.tabsLocked,
+      tabsReason: state.foundations.tabsReason,
       missing: state.foundations.missing,
       items: state.foundations.items,
     },
