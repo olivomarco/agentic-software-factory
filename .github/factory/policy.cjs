@@ -419,9 +419,23 @@ function copilotApproves(reviews, headSha) {
 // The repository's top-level folders a ticket's brief names (`frontend/app.js`,
 // `backend/`). Tickets that share one edit the same files, so the dispatcher
 // runs them one at a time instead of letting their pull requests conflict.
+// Dot folders (`.github`) are left out: briefs name them as background ("the
+// sample lives under .github/…", "do not edit .github/"), and the factory's
+// own files are not ticket work.
 function ticketAreas(text, roots) {
   const named = [...(text || "").matchAll(/(?<![\w.-])([\w.-]+)\//g)].map((m) => m[1]);
-  return [...new Set(named.filter((n) => roots.includes(n)))];
+  return [...new Set(named.filter((n) => !n.startsWith(".") && roots.includes(n)))];
+}
+
+// True when Copilot reviewed the head after the risk gate last judged it: the
+// gate writes its status on every run, so it has not seen that review. The
+// review's own event is not a reliable wake-up (it can wait for a workflow
+// approval, or start no run at all), so the dispatcher starts the gate.
+// statuses: the head's commit statuses; reviews: the PR's reviews.
+function gateMissedReview({ statuses = [], reviews = [], headSha, context = "factory/risk-gate" }) {
+  const last = statuses.filter((s) => s.context === context).map((s) => Date.parse(s.created_at)).sort((a, b) => b - a)[0];
+  if (!last) return false;
+  return reviews.some((r) => r.user?.type === "Bot" && isCopilotReviewerLogin(r.user.login) && r.commit_id === headSha && Date.parse(r.submitted_at) > last);
 }
 
 // Hidden marker the dispatcher puts in its fix-request comments.
@@ -894,6 +908,21 @@ const skippedSafeOutputs = (annotations) =>
 
 const alertMarker = (labels) => `<!-- factory:alert labels=${labels.join(",")} -->`;
 
+// Work whose next step can come from time passing rather than from an event:
+// an agent session (it can stall without a sound), an issue triage has not
+// labelled yet, `triage:agent` waiting out its veto window (unless auto-ready
+// is off), a factory pull request not yet merged or handed to a human, and
+// starts the daily session cap held back. While any exists the dispatcher
+// keeps the alarm (alarm.yml) armed; an idle factory runs nothing.
+function inFlight({ issues = [], prs = [], held = false, autoReady = true }) {
+  if (held) return true;
+  const names = (x) => (x.labels || []).map((l) => l.name || l);
+  const issueWaits = (l) =>
+    l.includes("status:in-progress") || (autoReady && l.includes("triage:agent") && !l.includes("hold")) || !l.some((x) => TRIAGED_LABELS.includes(x));
+  const prWaits = (p) => /^(copilot|integrate)\//.test(p.head?.ref || "") && !names(p).some((l) => ["needs-human", "hold", "risk:high"].includes(l));
+  return issues.some((i) => !i.pull_request && issueWaits(names(i))) || prs.some(prWaits);
+}
+
 // labels: names on the item; labeledAt: { label: ISO time it was last added };
 // alerts: [{ body, created_at }] written by the alerts workflow (comments, or
 // the body of an issue it opened). A label added within a minute after an
@@ -949,6 +978,7 @@ module.exports = {
   blockingThreads,
   copilotApproves,
   ticketAreas,
+  gateMissedReview,
   isAcceptanceThread,
   parseFixRequest,
   fixLoopAction,
@@ -988,6 +1018,7 @@ module.exports = {
   alertMarker,
   skippedSafeOutputs,
   alertDue,
+  inFlight,
   mentions,
   isTestFile,
   biteMode,

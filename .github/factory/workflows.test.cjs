@@ -12,7 +12,7 @@ const files = skip ? [] : fs.readdirSync(dir).filter((f) => f.endsWith(".yml"));
 
 test("every workflow_run trigger names a workflow that exists", { skip }, () => {
   const names = new Set(files.map((f) => /^name: "?([^"\n]+)"?$/m.exec(read(f))?.[1]));
-  names.add("Copilot cloud agent"); // the agent's dynamic workflow, not a file
+  for (const dynamic of ["Copilot cloud agent", "Copilot"]) names.add(dynamic); // the agent and code review: dynamic workflows, not files
   for (const f of files) {
     for (const [, list] of read(f).matchAll(/^\s+workflows: \[(.*)\]$/gm)) {
       for (const n of list.split(",").map((x) => x.trim().replace(/^"|"$/g, ""))) assert.ok(names.has(n), `${f}: no workflow named "${n}"`);

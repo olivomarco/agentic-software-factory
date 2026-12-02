@@ -16,10 +16,8 @@ on:
       pr:
         description: Pull request number (empty = all open PRs)
         required: false
-  # Also started by the external timer (docs/external-timer.md); the schedule
-  # stays as a fallback, since GitHub delays or drops scheduled runs under load.
-  schedule:
-    - cron: "4,19,34,49 * * * *"
+  # The alarm (alarm.yml) starts the all-PR sweep while factory work is in
+  # flight, and the dispatcher starts it for a Copilot review it missed.
 
 permissions:
   contents: write

@@ -63,6 +63,9 @@ if $reset; then
   for v in $(gh variable list -R "$repo" --json name -q '.[].name'); do gh variable delete "$v" -R "$repo"; done
   for s in $(gh secret list -R "$repo" --json name -q '.[].name'); do gh secret delete "$s" -R "$repo"; done
   for e in $(gh api "repos/$repo/environments" -q '.environments[].name' 2>/dev/null); do api -X DELETE "repos/$repo/environments/$e"; done
+  # On again before the push, so the pushed workflows (and their schedules)
+  # are registered like in a new repository.
+  api -X PUT "repos/$repo/actions/permissions" -F enabled=true
 else
   gh repo create "$repo" "$visibility" --description "Built with the agentic software factory" >/dev/null
   echo "Created https://$host/$repo"

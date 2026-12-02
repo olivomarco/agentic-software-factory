@@ -131,12 +131,12 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Scorecard | `.github/workflows/scorecard.yml`, `.github/factory/scorecard.cjs` | Weekly (Monday 06:17 UTC, or on demand): a `[factory] Scorecard` issue comparing the last 7 days with the 7 before — agent PRs merged and abandoned, success rate, merged by the factory vs handled by a human, fix rounds, acceptance reviews and the fix rounds they asked, retries, alerts, lead time, agent sessions, Copilot reviews, reverts, retro PRs opened, merged and closed. GitHub data only, no model; the previous scorecard is closed |
 | Retro | `.github/workflows/retro-trigger.yml`, `.github/factory/retro-trigger.cjs`, `.github/workflows/retro.md` | The risk gate starts the trigger when a PR merges or a `retro` PR closes. It turns a merged `copilot/*` PR's friction into keys (`frictionKeys` in `policy.cjs`; `ticket:oversized` when it needed 2+ fix rounds or the size gate held it, so a retro can sharpen ticket slicing in `docs/agents/issue-tracker.md`), counts them in `ledger.json` on the `factory-retro` branch, and starts the retro skill only for keys hit by 2+ PRs in 8 weeks: one `retro` PR per key (14-day expiry). A closed `retro` PR records the fix or the rejection; friction after a merged fix starts a recurrence retro that reverts or reworks it. A closed `risk:high` agent PR into the default branch adds a sample per gate rule that held it (`gate:size:lines`, `gate:path:<pattern>`), clean when a human approved it without changes; 90%+ clean over 10+ PRs in 90 days starts a retro proposing to loosen that rule |
 | Retro prune | `.github/workflows/retro-prune.md` | Weekly (or on demand): reads the ledger's `standard:<heading>` hits and opens up to 2 `retro` PRs deleting rules or steering that no longer earn their place |
-| Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent (one session for a fresh spec of up to `FACTORY_SPEC_SESSION_TICKETS` tickets; a ticket without an acceptance criteria list, in its body or a triage or maintainer brief comment, gets `needs-info` instead), closes merged tickets, opens integration PRs (or flags once a spec whose tickets are closed but whose branch is empty), syncs a spec branch from `main` right before a ticket starts on it, and only when `main` changed factory files (sensitive paths); the ticket waits for that sync PR to merge, starts the acceptance review. One ticket at a time per top-level folder: a ticket whose brief names a folder (`frontend/app.js`) that an in-progress ticket also names waits until that one is done, so their PRs do not conflict; a brief that names no folder never waits |
+| Dispatch | `.github/workflows/dispatch.yml`, `.github/factory/dispatch.cjs` | Assigns the cloud agent (one session for a fresh spec of up to `FACTORY_SPEC_SESSION_TICKETS` tickets; a ticket without an acceptance criteria list, in its body or a triage or maintainer brief comment, gets `needs-info` instead), closes merged tickets, opens integration PRs (or flags once a spec whose tickets are closed but whose branch is empty), starts the risk gate for a Copilot review it has not judged yet (the review's own event can wait for a workflow approval or start no run), syncs a spec branch from `main` right before a ticket starts on it, and only when `main` changed factory files (sensitive paths); the ticket waits for that sync PR to merge, starts the acceptance review. One ticket at a time per top-level folder: a ticket whose brief names a folder (`frontend/app.js`) that an in-progress ticket also names waits until that one is done, so their PRs do not conflict; a brief that names no folder never waits |
 | Acceptance review | `.github/workflows/acceptance.md` | Once per finished head of an agent, integration or local-lane PR, after the `test` check passes: reads the PR's own diff against its base as git data (never runs it) and judges each acceptance criterion met, partial, missing or wrong, then what a user would notice (empty and error states, bad input, reload, wording, accessibility, regressions). Blocking findings are `[Acceptance]` line comments; usability notes are "Possible" in the summary. Posts the `acceptance` check on the reviewed commit (never a later push): `failure` blocks, `neutral` is advisory. Re-started once if no verdict after 30 minutes, then `needs-human` |
 | Risk gate | `.github/workflows/risk-gate.yml`, `.github/factory/risk-gate.cjs` | Risk labels, `factory/risk-gate` status, automatic merge |
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
-| External timer | `scripts/factory-tick.sh`, `docs/external-timer.md` (+ Logic App definition) | Starts the dispatcher and gate sweeps every 10 minutes from a scheduler you trust; GitHub's own schedules stay as a fallback |
-| Alerts | `.github/workflows/dispatch.yml` (Alerts step), `.github/factory/alerts.cjs` | @-mentions `FACTORY_OWNERS` on items labelled `agent:failed`, `factory:failure` or `needs-human` (once per time the label is added); opens and closes `[factory] … is failing`, `[factory] … skipped safe outputs` (a gh-aw run ended green but could not apply an output, such as a token without access) and `[factory] Agent session cap reached` issues; optional webhook |
+| Alarm | `.github/workflows/alarm.yml`, `inFlight` in `.github/factory/policy.cjs` | The factory's only clock. The dispatcher arms it while work can stall or come due without an event (an agent session, an untriaged issue, the `triage:agent` veto window, a factory PR not yet merged or handed to a human, the daily cap holding starts); after the `factory-alarm` environment's wait timer (`FACTORY_ALARM_MINUTES`, 15) it starts the dispatcher and the risk gate's sweep. One alarm at a time; an idle or paused factory runs nothing. `FACTORY_ALARM=off` where the plan has no wait timers |
+| Alerts | `.github/workflows/dispatch.yml` (Alerts step), `.github/factory/alerts.cjs` | @-mentions `FACTORY_OWNERS` on items labelled `agent:failed`, `factory:failure` or `needs-human` (once per time the label is added); opens and closes `[factory] … is failing`, `[factory] … skipped safe outputs` (a gh-aw run ended green but could not apply an output, such as a token without access), and `[factory] Agent session cap reached` issues; optional webhook |
 | Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, acceptance reviews, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: the Standards axis (the acceptance review owns Spec on factory PRs); local reviews keep both axes |
@@ -236,8 +236,8 @@ gh-aw workflows themselves bill through `copilot-requests: write`.
 
 The Board sync step of `dispatch.yml` keeps it current: it adds every issue
 and pull request and sets the three fields from labels and state, on every
-Dispatch run (issue events, the agentic workflows finishing, every 5 minutes;
-the last catches the risk gate's and labeler's PR labels). It only writes what
+Dispatch run (issue events, the agentic workflows finishing, the alarm; the
+last catches the risk gate's and labeler's PR labels). It only writes what
 changed. Run `gh workflow run dispatch.yml -f backfill=true` to take the whole
 history.
 The project's built-in workflows (auto-add, item closed) are not needed; leave
@@ -370,7 +370,7 @@ does not check it.
   run, PR, review and gate.
 - **Stuck?** `gh workflow run dispatch.yml` and
   `gh workflow run risk-gate.yml -f pr=<n>` re-run the sweeps; both are
-  idempotent and also run on a schedule (see below).
+  idempotent (see below for what starts them).
 
 ## When things fail
 
@@ -388,15 +388,23 @@ hands the work to a human with a label; the cockpit gathers it all under
 | Any gh-aw workflow | gh-aw opens an `[aw] … failed` issue; the dispatcher labels it `factory:failure` |
 | The sweeps themselves | Each ticket, spec and PR is handled on its own: one error no longer stops the sweep, and the run fails at the end listing every error |
 
-The dispatcher's schedule runs every 5 minutes (edit the `cron` line in
-`dispatch.yml` to change it); the risk gate's every 15. Scheduled runs are best
-effort: GitHub delays them and may skip them, and on a
-quiet repository they may not run for hours. Events (labels, merges, CI) and the
-cockpit's **Dispatch** button drive the factory: a merged pull request starts
-the dispatcher at once (through the risk gate), and so does a finished cloud
-agent session when GitHub delivers that `workflow_run` event. For unattended
-operation add the external timer (`docs/external-timer.md`); the schedule is
-then the last safety net.
+Events drive the factory: labels, merges, CI, a finished cloud agent session,
+a Copilot review, a finished triage, and the cockpit's **Dispatch** button. A
+merged pull request starts the dispatcher at once (through the risk gate). What
+no event announces, such as a session that hangs or a grace period running
+out, the alarm covers: while such work is in flight the dispatcher arms
+`alarm.yml`, which starts both sweeps again after the `factory-alarm`
+environment's wait timer (`FACTORY_ALARM_MINUTES`, default 15). The factory
+uses no frequent schedule: GitHub drops most runs of frequent schedules on
+busy accounts (a 5-minute schedule here ran about every 6 hours). A daily
+`dispatch.yml` run sweeps up events GitHub never delivered; delete its
+`schedule` lines to run on events only. Weekly jobs (scorecard, architecture
+scout, retro prune, CodeQL) keep their schedules.
+
+Environment wait timers need a public repository or, for private ones, a
+GitHub Enterprise plan. Elsewhere `setup-repo.sh` sets `FACTORY_ALARM=off`: a
+hung session then waits for the next event or the daily sweep. After
+`scripts/factory-pause.sh off` the script starts the dispatcher itself.
 The cockpit also lists every workflow whose latest run in the last 24 hours
 failed, with **Re-run failed jobs**.
 
@@ -530,7 +538,7 @@ off for team repositories.
 - `tests-bite` reruns whole test files, not single tests: a changed file
   counts as biting when any of its tests fails on the base branch.
 - CodeQL reports its `CodeQL` check a little after the `analyze` run ends,
-  so the gate may merge on its next sweep (every 15 minutes) instead of
+  so the gate may merge on the next alarm (15 minutes) instead of
   right away. Without GitHub Code Security (private repositories) CodeQL and
   dependency review cannot pass, so the setup script leaves `code_scanning`,
   `analyze` and `dependency-review` out of the rulesets and `CodeQL` out of

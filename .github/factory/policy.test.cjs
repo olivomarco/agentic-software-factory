@@ -23,6 +23,7 @@ const {
   approvedUnchanged,
   alertMarker,
   alertDue,
+  inFlight,
   mentions,
   biteMode,
   biteVerdict,
@@ -42,6 +43,7 @@ const {
   blockingThreads,
   copilotApproves,
   ticketAreas,
+  gateMissedReview,
   isAcceptanceThread,
   skippedSafeOutputs,
   fixLoopAction,
@@ -705,4 +707,36 @@ test("ticketAreas: the top-level folders a brief names, once each", () => {
   assert.deepEqual(ticketAreas("Edit `frontend/app.js`, frontend/logic.js and backend/.", roots), ["frontend", "backend"]);
   assert.deepEqual(ticketAreas("Touch node_modules/x and my-frontend/y", roots), []);
   assert.deepEqual(ticketAreas(null, roots), []);
+  assert.deepEqual(ticketAreas("The app lives under `.github/factory/samples/`. Do not edit .github/.", [...roots, ".github"]), [], "dot folders are background");
+});
+
+test("gateMissedReview: a Copilot review of the head newer than the gate's last status", () => {
+  const head = "a".repeat(40);
+  const gate = (at) => ({ context: "factory/risk-gate", created_at: at });
+  const review = (at, commit_id = head, login = "copilot-pull-request-reviewer[bot]", type = "Bot") => ({ user: { login, type }, commit_id, submitted_at: at });
+  const statuses = [gate("2026-12-02T09:21:00Z"), gate("2026-12-02T08:00:00Z"), { context: "other", created_at: "2026-12-02T10:00:00Z" }];
+  assert.ok(gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z")], headSha: head }));
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:20:00Z")], headSha: head }), "the gate already saw it");
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z", "b".repeat(40))], headSha: head }), "another head");
+  assert.ok(!gateMissedReview({ statuses, reviews: [review("2026-12-02T09:25:14Z", head, "mallory", "User")], headSha: head }), "only Copilot's review");
+  assert.ok(!gateMissedReview({ statuses: [], reviews: [review("2026-12-02T09:25:14Z")], headSha: head }), "no gate status yet: its own events run it");
+});
+
+test("inFlight: the alarm stays armed only while something can stall or is due later", () => {
+  const issue = (...labels) => ({ labels: labels.map((name) => ({ name })) });
+  const pr = (ref, ...labels) => ({ head: { ref }, labels: labels.map((name) => ({ name })) });
+  assert.ok(!inFlight({}), "an idle factory");
+  assert.ok(inFlight({ issues: [issue("enhancement", "status:in-progress")] }), "an agent session");
+  assert.ok(inFlight({ issues: [issue()] }), "triage has not labelled it yet");
+  assert.ok(!inFlight({ issues: [issue("bug", "ready-for-human")] }), "waits for a person");
+  assert.ok(inFlight({ issues: [issue("enhancement", "triage:agent")] }), "the veto window");
+  assert.ok(!inFlight({ issues: [issue("enhancement", "triage:agent")], autoReady: false }), "auto-ready off");
+  assert.ok(!inFlight({ issues: [issue("enhancement", "triage:agent", "hold")] }));
+  assert.ok(inFlight({ prs: [pr("copilot/fix-x", "risk:low")] }), "an agent PR on its way to merge");
+  assert.ok(inFlight({ prs: [pr("integrate/spec-4")] }));
+  assert.ok(!inFlight({ prs: [pr("copilot/fix-x", "risk:high")] }), "a human's turn");
+  assert.ok(!inFlight({ prs: [pr("copilot/fix-x", "needs-human")] }));
+  assert.ok(!inFlight({ prs: [pr("feature/mine")] }), "people's own PRs");
+  assert.ok(inFlight({ held: true }), "the daily cap held starts back");
+  assert.ok(!inFlight({ issues: [{ ...issue(), pull_request: {} }] }), "PRs in the issue list are judged as PRs");
 });

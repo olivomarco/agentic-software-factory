@@ -9,7 +9,7 @@
 //     green anyway): one open "[factory] <name> skipped safe outputs" issue,
 //     closed when its latest run applies them all;
 //   - the daily agent session cap holds work back: one open
-//     "[factory] Agent session cap reached" issue, closed when there is room.
+//     "[factory] Agent session cap reached" issue, closed when there is room;
 // FACTORY_ALERT_WEBHOOK (optional secret) also gets each alert as
 // {"text": ...}: a Slack incoming webhook, or a Teams workflow that posts it.
 const { ATTENTION_LABELS, alertMarker, alertDue, mentions, skippedSafeOutputs } = require("./policy.cjs");
@@ -17,7 +17,7 @@ const { agentSessionsLastDay } = require("./sessions.cjs");
 
 const BOT = "github-actions[bot]";
 // Dispatch also runs the board sync and these alerts, so its failure covers theirs.
-const WATCHED = ["Dispatch", "Risk gate", "Evidence publish", "Acceptance review"];
+const WATCHED = ["Dispatch", "Risk gate", "Factory alarm", "Evidence publish", "Acceptance review"];
 // gh-aw workflows, by name.
 const AGENTIC = ["Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"];
 const CAP_TITLE = "[factory] Agent session cap reached";
