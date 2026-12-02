@@ -379,7 +379,7 @@ module.exports = async ({ github, context, core }) => {
     );
     if (threads) {
       // The dispatcher holds the token @copilot answers to: wake its fix loop
-      // when a review lands (its own schedule catches the rest).
+      // when a review lands (the Copilot review completion and the alarm catch the rest).
       if (context.eventName === "pull_request_review") {
         await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "dispatch.yml", ref: repoInfo.default_branch });
       }
@@ -419,7 +419,7 @@ module.exports = async ({ github, context, core }) => {
 
   // A merged pull request (by a human, or by this gate on an earlier run)
   // frees the next tickets: start the dispatcher now rather than at its next
-  // schedule. It runs with the agent token, which pull_request_target into a
+  // event. It runs with the agent token, which pull_request_target into a
   // factory/spec-* branch cannot reach, so it is dispatched on the default branch.
   if (context.eventName === "pull_request_target" && context.payload.action === "closed") {
     const closed = context.payload.pull_request;

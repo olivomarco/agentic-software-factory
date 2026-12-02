@@ -7,7 +7,7 @@ const dispatch = require("./dispatch.cjs");
 const SHA = "a".repeat(40);
 const SPEC_SHA = "b".repeat(40);
 const PARENT = "c".repeat(40);
-async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false, commit = {}, prior = null, basehead = () => [], statuses = [] }) {
+async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/x", base = "main", baseAlerts = [], mergeable = "clean", failedStep = false, tickets = [], ticketPrs = [], openPrs, missing = [], off = false, subIssues = [], labels = [], compare = { ahead_by: 1, files: [] }, parents = {}, syncPrs = [], refs = {}, integrationPrs = [], prComments = [], requireCopilot = false, commit = {}, prior = null, basehead = () => [], statuses = [], alarmRuns = [{ status: "waiting" }] }) {
   const pr = { number: 7, draft: false, title: "feat: x", labels: labels.map((name) => ({ name })), head: { ref: head, sha: SHA, repo: { full_name: "o/r" } }, base: { ref: base }, assignees: [] };
   const writes = [];
   const data = {
@@ -31,6 +31,7 @@ async function sweep({ checks = {}, reviews = [], threads = [], head = "copilot/
     },
     "actions.getJobForWorkflowRun": { steps: [{ conclusion: failedStep ? "failure" : "success" }] },
     "issues.create": { number: 50, id: 500 },
+    "actions.listWorkflowRuns": (a) => (a.workflow_id === "alarm.yml" ? { workflow_runs: alarmRuns } : []),
   };
   const lists = {
     "pulls.list": openPrs ?? (tickets.length ? [] : [pr]),
@@ -386,4 +387,13 @@ test("a fresh small spec is built in one session: the first ticket's agent build
   const done = await sweep({ tickets: [lead, t2], ticketPrs: [merged], subIssues: [lead, t2], parents: { 1: spec("lane:session"), 2: spec("lane:session") }, openPrs: [] });
   const closed = done.filter((w) => w.key === "issues.update" && w.state === "closed").map((w) => w.issue_number);
   assert.deepStrictEqual(closed.sort(), [1, 2], "the merge closes every ticket the PR lists");
+});
+
+test("the alarm is armed once while work is in flight, and never for an idle factory", async () => {
+  const armed = (writes) => writes.filter((w) => w.key === "actions.createWorkflowDispatch" && w.workflow_id === "alarm.yml").length;
+  assert.strictEqual(armed(await sweep({ alarmRuns: [] })), 1, "an agent PR on its way to merge");
+  assert.strictEqual(armed(await sweep({ alarmRuns: [{ status: "completed" }] })), 1, "the last alarm rang");
+  assert.strictEqual(armed(await sweep({})), 0, "already armed");
+  assert.strictEqual(armed(await sweep({ alarmRuns: [], openPrs: [] })), 0, "idle");
+  assert.strictEqual(armed(await sweep({ alarmRuns: [], labels: ["needs-human"] })), 0, "a human's turn");
 });

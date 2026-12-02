@@ -11,8 +11,9 @@
 #         the board, alerts, the retro ledger) keeps running, and sessions
 #         already running finish.
 # --hard  also disables every workflow that runs a model or acts on its own
-#         (dispatch, risk gate, triage, spec, plan, architecture scout, retro prune).
-# off     clears the variable and enables those workflows again.
+#         (dispatch, risk gate, alarm, triage, spec, plan, architecture scout, retro prune).
+# off     clears the variable, enables those workflows again and starts the
+#         dispatcher, since no timer resumes it.
 set -euo pipefail
 
 mode="${1:-status}"
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$repo" ] || repo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 
-workflows=(dispatch.yml risk-gate.yml triage.lock.yml spec.lock.yml plan.lock.yml architecture-scout.lock.yml retro-prune.lock.yml acceptance.lock.yml)
+workflows=(dispatch.yml risk-gate.yml alarm.yml triage.lock.yml spec.lock.yml plan.lock.yml architecture-scout.lock.yml retro-prune.lock.yml acceptance.lock.yml)
 
 case "$mode" in
   on)
@@ -45,13 +46,14 @@ case "$mode" in
     for w in "${workflows[@]}"; do
       gh workflow enable "$w" --repo "$repo" 2>/dev/null && echo "  enabled $w" || true
     done
+    gh workflow run dispatch.yml --repo "$repo" && echo "  dispatcher started"
     echo "factory running on $repo"
     ;;
   status)
     paused="$(gh variable get FACTORY_PAUSED --repo "$repo" 2>/dev/null || echo false)"
     echo "FACTORY_PAUSED=$paused"
     gh workflow list --all --repo "$repo" --json name,path,state \
-      -q '.[] | select(.path | test("dispatch|risk-gate|triage|spec|plan|architecture|retro|acceptance")) | "  \(.state)\t\(.name)"'
+      -q '.[] | select(.path | test("dispatch|risk-gate|alarm|triage|spec|plan|architecture|retro|acceptance")) | "  \(.state)\t\(.name)"'
     ;;
   *) echo "usage: $0 on [--hard] | off | status [--repo OWNER/REPO]" >&2; exit 2 ;;
 esac

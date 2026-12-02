@@ -23,7 +23,7 @@ const {
   approvedUnchanged,
   alertMarker,
   alertDue,
-  timerStalled,
+  inFlight,
   mentions,
   biteMode,
   biteVerdict,
@@ -722,13 +722,21 @@ test("gateMissedReview: a Copilot review of the head newer than the gate's last 
   assert.ok(!gateMissedReview({ statuses: [], reviews: [review("2026-12-02T09:25:14Z")], headSha: head }), "no gate status yet: its own events run it");
 });
 
-test("timerStalled: no scheduled or hand-started run of a sweep for two hours", () => {
-  const now = Date.parse("2026-12-02T12:00:00Z");
-  const old = "2026-12-01T17:08:00Z";
-  const run = (event, at, type = "User") => ({ event, created_at: at, actor: { type } });
-  assert.ok(timerStalled({ runs: [], workflowUpdatedAt: old, now }), "never started by a timer");
-  assert.ok(timerStalled({ runs: [run("workflow_dispatch", "2026-12-02T11:50:00Z", "Bot"), run("schedule", "2026-12-02T06:00:00Z")], workflowUpdatedAt: old, now }), "the dispatcher's own starts are events, not a timer");
-  assert.ok(!timerStalled({ runs: [run("schedule", "2026-12-02T11:30:00Z")], workflowUpdatedAt: old, now }));
-  assert.ok(!timerStalled({ runs: [run("workflow_dispatch", "2026-12-02T11:50:00Z")], workflowUpdatedAt: old, now }), "the external timer");
-  assert.ok(!timerStalled({ runs: [], workflowUpdatedAt: "2026-12-02T11:00:00Z", now }), "just pushed or re-enabled");
+test("inFlight: the alarm stays armed only while something can stall or is due later", () => {
+  const issue = (...labels) => ({ labels: labels.map((name) => ({ name })) });
+  const pr = (ref, ...labels) => ({ head: { ref }, labels: labels.map((name) => ({ name })) });
+  assert.ok(!inFlight({}), "an idle factory");
+  assert.ok(inFlight({ issues: [issue("enhancement", "status:in-progress")] }), "an agent session");
+  assert.ok(inFlight({ issues: [issue()] }), "triage has not labelled it yet");
+  assert.ok(!inFlight({ issues: [issue("bug", "ready-for-human")] }), "waits for a person");
+  assert.ok(inFlight({ issues: [issue("enhancement", "triage:agent")] }), "the veto window");
+  assert.ok(!inFlight({ issues: [issue("enhancement", "triage:agent")], autoReady: false }), "auto-ready off");
+  assert.ok(!inFlight({ issues: [issue("enhancement", "triage:agent", "hold")] }));
+  assert.ok(inFlight({ prs: [pr("copilot/fix-x", "risk:low")] }), "an agent PR on its way to merge");
+  assert.ok(inFlight({ prs: [pr("integrate/spec-4")] }));
+  assert.ok(!inFlight({ prs: [pr("copilot/fix-x", "risk:high")] }), "a human's turn");
+  assert.ok(!inFlight({ prs: [pr("copilot/fix-x", "needs-human")] }));
+  assert.ok(!inFlight({ prs: [pr("feature/mine")] }), "people's own PRs");
+  assert.ok(inFlight({ held: true }), "the daily cap held starts back");
+  assert.ok(!inFlight({ issues: [{ ...issue(), pull_request: {} }] }), "PRs in the issue list are judged as PRs");
 });

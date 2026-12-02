@@ -10,22 +10,17 @@
 //     closed when its latest run applies them all;
 //   - the daily agent session cap holds work back: one open
 //     "[factory] Agent session cap reached" issue, closed when there is room;
-//   - no timer (GitHub schedule or the external timer) has started the
-//     dispatcher or the risk gate for two hours: one open
-//     "[factory] No timer is running <name>" issue.
 // FACTORY_ALERT_WEBHOOK (optional secret) also gets each alert as
 // {"text": ...}: a Slack incoming webhook, or a Teams workflow that posts it.
-const { ATTENTION_LABELS, alertMarker, alertDue, mentions, skippedSafeOutputs, timerStalled } = require("./policy.cjs");
+const { ATTENTION_LABELS, alertMarker, alertDue, mentions, skippedSafeOutputs } = require("./policy.cjs");
 const { agentSessionsLastDay } = require("./sessions.cjs");
 
 const BOT = "github-actions[bot]";
 // Dispatch also runs the board sync and these alerts, so its failure covers theirs.
-const WATCHED = ["Dispatch", "Risk gate", "Evidence publish", "Acceptance review"];
+const WATCHED = ["Dispatch", "Risk gate", "Factory alarm", "Evidence publish", "Acceptance review"];
 // gh-aw workflows, by name.
 const AGENTIC = ["Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"];
 const CAP_TITLE = "[factory] Agent session cap reached";
-// The sweeps that recover from dropped events: their schedules must fire.
-const SCHEDULED = { Dispatch: "dispatch.yml", "Risk gate": "risk-gate.yml" };
 const HINTS = {
   "agent:failed": "The cloud agent could not finish this ticket, even after a retry. Take it over, or use **Retry** in the factory cockpit.",
   "factory:failure": "A factory workflow failed here; the comments and linked runs say where.",
@@ -123,20 +118,6 @@ module.exports = async ({ github, context, core }) => {
       used >= cap,
       `The cloud agent started ${used} sessions in the last 24 hours, the cap set by \`FACTORY_MAX_SESSIONS_PER_DAY\` (${cap}). The dispatcher holds new assignments, retries and review fix rounds until the 24-hour window has room; raise the variable to resume sooner. This issue closes itself then.`,
       `Below the cap again (${used} of ${cap} sessions in the last 24 hours); the dispatcher resumes.`,
-    );
-  }
-
-  // 2b. A sweep no timer starts (see timerStalled). Workflows turned off on
-  // purpose (`factory-pause.sh --hard`) are not active and skipped.
-  for (const [name, file] of Object.entries(SCHEDULED)) {
-    const { data: wf } = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: file }).catch(() => ({ data: null }));
-    if (wf?.state !== "active") continue;
-    const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: file, per_page: 100 });
-    await condition(
-      `[factory] No timer is running ${name}`,
-      timerStalled({ runs: data.workflow_runs, workflowUpdatedAt: wf.updated_at }),
-      `Nothing has started the **${name}** sweep on a timer for over two hours: its GitHub schedule did not fire, and no external timer started it. Events still start it, but only a timer recovers what events miss (a review whose run never started, a stalled agent session, a merge that was due), so work can sit still until the next event. GitHub drops most runs of frequent schedules on busy accounts. Set up the external timer: [docs/external-timer.md](../blob/${repoInfo.default_branch}/docs/external-timer.md). This issue closes itself after the next timed run.`,
-      `A timer started **${name}** again.`,
     );
   }
 

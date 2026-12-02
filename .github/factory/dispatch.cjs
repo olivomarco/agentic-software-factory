@@ -65,6 +65,7 @@ const {
   copilotApproves,
   ticketAreas,
   gateMissedReview,
+  inFlight,
   acceptancePasses,
   samePullDiff,
   isCopilotReviewerLogin,
@@ -291,11 +292,13 @@ module.exports = async ({ github, bot = github, context, core }) => {
     budget = Math.max(0, maxSessionsPerDay - used);
     core.info(`${used} agent session(s) in the last 24 h (cap ${maxSessionsPerDay})`);
   }
+  let held = false;
   function mayStart(what) {
     if (budget > 0) {
       budget -= 1;
       return true;
     }
+    held = !paused;
     core.info(`${what}: held (${paused ? "factory paused" : `daily cap of ${maxSessionsPerDay} agent sessions reached`})`);
     return false;
   }
@@ -980,7 +983,7 @@ module.exports = async ({ github, bot = github, context, core }) => {
   for (const pr of prs) await attempt(`PR #${pr.number}`, () => review(pr));
 
   // A Copilot review the risk gate has not seen: its review event can wait for
-  // a workflow approval or start no run, and the gate's schedule is best effort.
+  // a workflow approval or start no run.
   for (const pr of prs.filter((p) => !p.draft)) {
     await attempt(`PR #${pr.number} gate`, async () => {
       const [statuses, reviews] = await Promise.all([
@@ -992,6 +995,25 @@ module.exports = async ({ github, bot = github, context, core }) => {
       core.info(`#${pr.number}: started the risk gate for a Copilot review it has not seen`);
     });
   }
+
+  // The factory's only clock. Agent sessions can stall without an event, and
+  // some rules wait out time (the veto window, triage and acceptance grace,
+  // the daily cap): while such work exists, alarm.yml starts this sweep and
+  // the risk gate again after its environment's wait timer. One alarm at a
+  // time; an idle or paused factory arms none, so it runs nothing. FACTORY_ALARM=off
+  // (plans without environment wait timers) turns it off.
+  await attempt("alarm", async () => {
+    if (paused || process.env.ALARM === "off") return;
+    if (!inFlight({ issues: await openIssues(), prs, held, autoReady: autoReadyHours > 0 })) return core.info("alarm: nothing in flight, not armed");
+    const { data } = await bot.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: "alarm.yml", per_page: 10 }).catch((e) => {
+      if (e.status === 404) return { data: null };
+      throw e;
+    });
+    if (!data) return core.warning("alarm: .github/workflows/alarm.yml is missing; stalled work waits for the next event");
+    if (data.workflow_runs.some((r) => r.status !== "completed")) return core.info("alarm: already armed");
+    await bot.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "alarm.yml", ref: defaultBranch });
+    core.info("alarm: armed");
+  });
 
   if (errors.length) core.setFailed(`${errors.length} item(s) failed; the rest of the sweep completed:\n- ${errors.join("\n- ")}`);
 };

@@ -908,18 +908,19 @@ const skippedSafeOutputs = (annotations) =>
 
 const alertMarker = (labels) => `<!-- factory:alert labels=${labels.join(",")} -->`;
 
-// A sweep (dispatcher, risk gate) that no timer has started for `hours`:
-// GitHub drops most runs of frequent crons on busy accounts (a 5-minute cron
-// can run every few hours), so the external timer (docs/external-timer.md)
-// is what keeps time-based recovery going. A timer run is a scheduled run or
-// one a person or the external timer started by hand (workflow_dispatch by a
-// non-bot actor). runs: the workflow's recent runs, newest first.
-// workflowUpdatedAt gives a freshly pushed or re-enabled workflow time.
-function timerStalled({ runs = [], workflowUpdatedAt, now = Date.now(), hours = 2 }) {
-  const limit = hours * 60 * MINUTE;
-  if (!workflowUpdatedAt || now - Date.parse(workflowUpdatedAt) < limit) return false;
-  const timed = runs.find((r) => r.event === "schedule" || (r.event === "workflow_dispatch" && r.actor?.type !== "Bot"));
-  return !timed || now - Date.parse(timed.created_at) >= limit;
+// Work whose next step can come from time passing rather than from an event:
+// an agent session (it can stall without a sound), an issue triage has not
+// labelled yet, `triage:agent` waiting out its veto window (unless auto-ready
+// is off), a factory pull request not yet merged or handed to a human, and
+// starts the daily session cap held back. While any exists the dispatcher
+// keeps the alarm (alarm.yml) armed; an idle factory runs nothing.
+function inFlight({ issues = [], prs = [], held = false, autoReady = true }) {
+  if (held) return true;
+  const names = (x) => (x.labels || []).map((l) => l.name || l);
+  const issueWaits = (l) =>
+    l.includes("status:in-progress") || (autoReady && l.includes("triage:agent") && !l.includes("hold")) || !l.some((x) => TRIAGED_LABELS.includes(x));
+  const prWaits = (p) => /^(copilot|integrate)\//.test(p.head?.ref || "") && !names(p).some((l) => ["needs-human", "hold", "risk:high"].includes(l));
+  return issues.some((i) => !i.pull_request && issueWaits(names(i))) || prs.some(prWaits);
 }
 
 // labels: names on the item; labeledAt: { label: ISO time it was last added };
@@ -1017,7 +1018,7 @@ module.exports = {
   alertMarker,
   skippedSafeOutputs,
   alertDue,
-  timerStalled,
+  inFlight,
   mentions,
   isTestFile,
   biteMode,

@@ -20,25 +20,27 @@ name: Dispatch
 #     and the daily session cap, and an optional webhook
 #     (secrets.FACTORY_ALERT_WEBHOOK).
 # Every step is an idempotent sweep, so dropping a queued run (the concurrency
-# group keeps one) loses nothing. Labels added with GITHUB_TOKEN (gh-aw, the
-# gates) start no workflows, hence workflow_run after the workflows that add
-# them; a skipped upstream run changed nothing and starts nothing. Scheduled
-# runs are best effort (GitHub delays or drops them under load), so events
-# start the sweep too, as do the cockpit's Dispatch button, the risk gate after
-# a merge and an external timer (docs/external-timer.md). Off-peak minutes for
-# the fallback schedule, since the top of the hour is when schedules are
-# dropped most.
+# group keeps one) loses nothing. Events start it: issue labels, the workflows
+# below finishing, the risk gate after a merge, the cockpit's Dispatch button.
+# Labels added with GITHUB_TOKEN (gh-aw, the gates) start no workflows, hence
+# workflow_run after the workflows that add them; a skipped upstream run
+# changed nothing and starts nothing. What no event announces (a stalled agent
+# session, a grace period running out) the alarm covers: the dispatch step
+# arms alarm.yml while such work is in flight. No frequent schedule: GitHub
+# drops most of their runs on busy accounts.
 on:
   issues:
     types: [opened, reopened, closed, labeled, unlabeled]
   workflow_run:
-    # "Copilot cloud agent" is the agent's dynamic workflow: when GitHub
-    # delivers its completion, the watchdog sees a failed session at once.
+    # "Copilot cloud agent" and "Copilot" (code review) are dynamic workflows:
+    # a finished agent session is judged at once, and a landed review starts
+    # the fix loop and, if its own event did not, the risk gate.
     # CI finishing starts the acceptance review on that head without waiting
-    # for the schedule. The acceptance review runs on GITHUB_TOKEN, whose
-    # events start no workflow_run: it dispatches this workflow itself, and
-    # its completion only feeds the board and the alerts.
-    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI", "Triage the issue", "Write the spec", "Acceptance review", "Architecture scout", "Retro", "Retro prune"]
+    # for the alarm. Triage's labels start nothing (GITHUB_TOKEN), so its
+    # completion runs the sweep, which arms the alarm for the veto window. The
+    # acceptance review dispatches this workflow itself when it succeeds; a
+    # failed one runs the sweep through its completion.
+    workflows: ["Plan the approved spec", "Copilot cloud agent", "Copilot", "CI", "Triage the issue", "Write the spec", "Acceptance review", "Architecture scout", "Retro", "Retro prune"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -46,9 +48,10 @@ on:
         description: Sync every issue and pull request to the board, not only open and recent ones
         type: boolean
         default: false
+  # Optional daily cleanup sweep, for events GitHub never delivered while
+  # nothing was in flight. Delete these two lines to run on events only.
   schedule:
-    # Every 5 minutes, off the top of the hour. Edit this line to change the interval.
-    - cron: "3-58/5 * * * *"
+    - cron: "43 4 * * *"
 
 permissions:
   contents: read
@@ -86,7 +89,8 @@ jobs:
       - name: Dispatch
         if: >-
           (github.event_name != 'issues' || github.event.action == 'closed' || contains(fromJSON('["ready-for-agent","tickets:ready"]'), github.event.label.name))
-          && (github.event_name != 'workflow_run' || !contains(fromJSON('["Triage the issue","Write the spec","Acceptance review","Architecture scout","Retro","Retro prune"]'), github.event.workflow_run.name))
+          && (github.event_name != 'workflow_run' || !contains(fromJSON('["Write the spec","Architecture scout","Retro","Retro prune"]'), github.event.workflow_run.name))
+          && (github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Acceptance review' || github.event.workflow_run.conclusion != 'success')
         uses: actions/github-script@v9
         env:
           FACTORY_FOUNDATIONS: ${{ vars.FACTORY_FOUNDATIONS || 'on' }}
@@ -99,6 +103,7 @@ jobs:
           AGENT_NO_PR_MINUTES: ${{ vars.FACTORY_AGENT_NO_PR_MINUTES || '30' }}
           AGENT_SESSION_MINUTES: ${{ vars.FACTORY_AGENT_SESSION_MINUTES || '90' }}
           PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}
+          ALARM: ${{ vars.FACTORY_ALARM || 'on' }}
           MAX_SESSIONS_PER_DAY: ${{ vars.FACTORY_MAX_SESSIONS_PER_DAY || '120' }}
           BOT_TOKEN: ${{ github.token }}
         with:

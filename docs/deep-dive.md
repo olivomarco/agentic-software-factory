@@ -88,7 +88,7 @@ published, so no agent starts from a half-written plan.
 ## Dispatch
 
 The dispatcher is the factory's scheduler. It runs on every relevant event,
-and every few minutes from an optional external timer. Each run it:
+and on an alarm it arms itself while work can stall without one. Each run it:
 
 1. closes tickets whose pull requests merged;
 2. assigns ready, unblocked tickets to the cloud agent, oldest first;
@@ -301,8 +301,9 @@ high risk and goes through the same checks.
   problems show in the evidence screenshots, or in your review.
 - A ticket that turns out bigger than planned costs fix rounds. The retro
   records it as `ticket:oversized` and sharpens how future tickets are sliced.
-- Scheduled GitHub runs can be delayed or skipped on a quiet repository. The
-  factory relies on events, and an [external timer](external-timer.md) covers
-  unattended operation.
+- The factory runs on events. Its alarm, which catches hung agent sessions
+  and expired grace periods, needs environment wait timers: public
+  repositories, or a GitHub Enterprise plan for private ones. Elsewhere that
+  work waits for the next event or the daily sweep.
 
 The full list is in [Known limits](factory.md#known-limits).

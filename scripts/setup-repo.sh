@@ -24,6 +24,9 @@
 #                 it the factory's Status stages, Kind and Risk fields and views, and
 #                 backfill it (needs the 'project' scope: gh auth refresh -s project)
 # Environment:
+#   FACTORY_ALARM_MINUTES  the alarm's interval while work is in flight (default:
+#                      the repository variable, else 15); the factory-alarm
+#                      environment's wait timer
 #   GH_AW_AGENT_TOKEN  if set, stored as a secret of the copilot-agent environment
 #                      (a token allowed to assign the Copilot cloud agent)
 #   FACTORY_PROJECT_TOKEN  if set, stored as a secret of the copilot-agent environment
@@ -146,6 +149,35 @@ if ! gh api "repos/$repo/environments/$env_name/deployment-branch-policies" \
     -f name="$default_branch" -f type=branch >/dev/null
 fi
 echo "  $env_name (branch: $default_branch)"
+
+# The factory's only clock (alarm.yml) waits on this environment's wait timer.
+# GitHub offers none on private repositories of Free, Pro and Team plans: the
+# alarm is then off, and only events and the daily sweep move the factory.
+alarm_minutes="${FACTORY_ALARM_MINUTES:-$(gh variable get FACTORY_ALARM_MINUTES --repo "$repo" 2>/dev/null || echo 15)}"
+if gh api -X PUT "repos/$repo/environments/factory-alarm" --input - >/dev/null 2>&1 <<JSON
+{"wait_timer":$alarm_minutes,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+then
+  echo "  factory-alarm (wait timer: $alarm_minutes minutes)"
+  if [ "$(gh variable get FACTORY_ALARM --repo "$repo" 2>/dev/null || true)" = off ]; then
+    gh variable delete FACTORY_ALARM --repo "$repo" >/dev/null
+  fi
+else
+  gh api -X PUT "repos/$repo/environments/factory-alarm" --input - >/dev/null <<JSON
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+  gh variable set FACTORY_ALARM --repo "$repo" --body off >/dev/null
+  echo "  factory-alarm: no wait timers on this plan, so FACTORY_ALARM=off: a stalled"
+  echo "    agent session or an expired grace period waits for the next event or the daily sweep"
+fi
+if ! gh api "repos/$repo/environments/factory-alarm/deployment-branch-policies" \
+    --jq '.branch_policies[].name' | grep -qx "$default_branch"; then
+  gh api -X POST "repos/$repo/environments/factory-alarm/deployment-branch-policies" \
+    -f name="$default_branch" -f type=branch >/dev/null
+fi
+if [ -n "${FACTORY_ALARM_MINUTES:-}" ]; then
+  gh variable set FACTORY_ALARM_MINUTES --repo "$repo" --body "$alarm_minutes" >/dev/null
+fi
 
 if [ -n "${GH_AW_AGENT_TOKEN:-}" ]; then
   gh secret set GH_AW_AGENT_TOKEN --repo "$repo" --env "$env_name" --body "$GH_AW_AGENT_TOKEN" >/dev/null

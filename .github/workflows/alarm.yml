@@ -1,0 +1,43 @@
+name: Factory alarm
+
+# The factory's only clock. Events drive the loop; this covers what no event
+# announces: an agent session that stalls, and rules that wait out time (the
+# triage:agent veto window, triage and acceptance grace periods, the daily
+# session cap). The dispatcher arms it while such work is in flight (inFlight
+# in policy.cjs), one alarm at a time. It waits, then starts the dispatcher and
+# the risk gate's sweep, which arm it again if work is still in flight. An idle
+# or paused factory arms nothing and runs nothing.
+#
+# The wait is the factory-alarm environment's wait timer, set by setup-repo.sh
+# from FACTORY_ALARM_MINUTES; GitHub does not bill it. Private repositories on
+# Free, Pro and Team plans have no wait timers: setup-repo.sh then sets
+# FACTORY_ALARM=off, and the factory relies on events and the daily sweep. A
+# ring that did not wait fails instead of looping the dispatcher.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    environment: factory-alarm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          MINUTES: ${{ vars.FACTORY_ALARM_MINUTES || '15' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: context.runId });
+            const minutes = Number(process.env.MINUTES) || 15;
+            const waited = (Date.now() - Date.parse(run.created_at)) / 60000;
+            if (waited < minutes - 1) {
+              return core.setFailed(`The factory-alarm environment has no ${minutes}-minute wait timer (waited ${waited.toFixed(1)}): run scripts/setup-repo.sh, or set the variable FACTORY_ALARM=off on plans without wait timers.`);
+            }
+            const ref = context.payload.repository.default_branch;
+            for (const workflow_id of ["dispatch.yml", "risk-gate.yml"]) {
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref });
+            }
