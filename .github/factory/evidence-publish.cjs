@@ -77,7 +77,7 @@ module.exports = async ({ github, context, core, dir }) => {
     names,
     sha,
     runUrl: run.html_url,
-    url: (name) => `https://github.com/${owner}/${repo}/blob/${commit.sha}/${prefix}/${name}?raw=true`,
+    url: (name) => `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${owner}/${repo}/blob/${commit.sha}/${prefix}/${name}?raw=true`,
   });
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr, per_page: 100 });
   const mine = comments.find((c) => c.user?.login === "github-actions[bot]" && c.body?.startsWith(EVIDENCE_MARKER));

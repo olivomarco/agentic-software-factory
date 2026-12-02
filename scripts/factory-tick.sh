@@ -6,6 +6,7 @@
 # Usage: FACTORY_TICK_TOKEN=... scripts/factory-tick.sh OWNER/REPO [BRANCH]
 #   FACTORY_TICK_TOKEN  fine-grained token for this repository only, with
 #                       "Actions: Read and write" and nothing else
+#   GH_HOST             the GHE.com host (e.g. acme.ghe.com); default github.com
 set -euo pipefail
 repo="${1:?usage: factory-tick.sh OWNER/REPO [BRANCH]}"
 branch="${2:-main}"
@@ -15,7 +16,7 @@ for workflow in dispatch.yml risk-gate.yml; do
     -H "Authorization: Bearer $FACTORY_TICK_TOKEN" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" \
-    "https://api.github.com/repos/$repo/actions/workflows/$workflow/dispatches" \
+    "https://api.${GH_HOST:-github.com}/repos/$repo/actions/workflows/$workflow/dispatches" \
     -d "{\"ref\":\"$branch\"}"
   echo "started $workflow on $repo@$branch"
 done

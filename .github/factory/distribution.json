@@ -1,0 +1,20 @@
+{
+  "paths": [".github", ".devcontainer", "scripts", "docs"],
+  "hubOnly": [
+    ".github/workflows/factory-hub.yml",
+    ".github/ISSUE_TEMPLATE/factory-*",
+    ".github/factory/hub.cjs",
+    ".github/factory/hub.test.cjs",
+    "scripts/new-project.sh",
+    "scripts/setup-hub.sh",
+    "scripts/create-app.cjs",
+    "docs/hub.md",
+    "docs/getting-started.md"
+  ],
+  "seeded": [
+    ".github/CODEOWNERS",
+    ".github/factory/stack.json",
+    ".github/factory/models.json",
+    ".github/factory/version.json"
+  ]
+}

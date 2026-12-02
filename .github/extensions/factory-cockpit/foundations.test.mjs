@@ -302,3 +302,16 @@ test("RULESETS names match the rulesets setup-repo.sh applies", { skip: !existsS
   const name = (f) => JSON.parse(readFileSync(rulesetFile(f))).name;
   assert.deepEqual(RULESETS, { main: name("main"), factory: name("factory"), tags: name("tags"), workflows: name("workflows") });
 });
+
+test("a hub-created repo behind the hub's latest release gets an optional update item that never locks", () => {
+  const updateOf = (f) => f.items.find((i) => i.name === "factory-update");
+  const version = { source: "org/factory", host: "acme.ghe.com", ref: "v1.6.0", latest: "v1.7.0" };
+  const f = foundationsOf(facts({ version, repo: "org/shop" }));
+  const u = updateOf(f);
+  assert.equal(u.applies, true);
+  assert.equal(u.required, false);
+  assert.equal(f.tabsLocked, false);
+  assert.equal(u.link, "https://acme.ghe.com/org/factory/issues/new?template=factory-update-project.yml&title=Update%20projects%3A%20org%2Fshop&repos=org%2Fshop&version=v1.7.0");
+  assert.equal(updateOf(foundationsOf(facts({ version: { ...version, latest: "v1.6.0" } }))).applies, false);
+  assert.equal(updateOf(foundationsOf(facts({ version: null }))).applies, false);
+});

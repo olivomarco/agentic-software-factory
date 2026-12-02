@@ -55,6 +55,7 @@ while [ $# -gt 0 ]; do
 done
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+web="https://${GH_HOST:-github.com}"
 gh auth status >/dev/null 2>&1 || { echo "Run 'gh auth login' first." >&2; exit 1; }
 [ -n "$repo" ] || repo="$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner)"
 echo "Repository: $repo"
@@ -266,7 +267,7 @@ fi
 
 echo "== Copilot workflow approval"
 # GitHub only lets us read this setting (no write API), so report it loudly.
-approval_url="https://github.com/$repo/settings/copilot"
+approval_url="$web/$repo/settings/copilot"
 approval="$(gh api "repos/$repo/copilot/cloud-agent/configuration" \
   --jq .require_actions_workflow_approval 2>/dev/null || echo unknown)"
 case "$approval/$workflows_locked" in
@@ -378,18 +379,18 @@ Still manual:
 ${project_url:+  - Project default repository (no API for it): $project_url/settings: set the
     Default repository to $repo, so issues created on the board land there.
 }  - Enable the Copilot cloud agent and decide on "Require approval for workflow runs":
-    https://github.com/$repo/settings/copilot
+    $web/$repo/settings/copilot
     Turn it off only where the 'workflows: admins only' push ruleset applied above
     (organization repositories): otherwise an agent branch could edit a workflow and
     run it with write access. The agent token is out of reach either way: only
     $default_branch can use the $env_name environment.
   - Push the compiled workflows (.github/workflows/*.lock.yml) to the default branch.
-  - Copilot code review (https://github.com/$repo/settings/copilot): review effort
+  - Copilot code review ($web/$repo/settings/copilot): review effort
     "Adaptive", maximum review effort "Balanced" (Max averages about 7x the cost
     of Balanced, and the acceptance review already checks the spec). It reads .github/skills/code-review; open a test PR and check its
     [Spec] comments quote the ticket. If they do not, add the GitHub MCP server
     under Copilot > MCP servers so the review can read issues.
-  - Codespaces prebuilds (https://github.com/$repo/settings/codespaces): add a
+  - Codespaces prebuilds ($web/$repo/settings/codespaces): add a
     configuration for $default_branch with .devcontainer/devcontainer.json, and
     set an idle timeout and a 2-core machine limit in your codespaces policies.
   - Replace the placeholder owner in .github/CODEOWNERS if you did not pass --owner.

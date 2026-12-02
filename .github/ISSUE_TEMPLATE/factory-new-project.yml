@@ -1,0 +1,86 @@
+name: New factory project
+description: Ask for a new repository with the agentic software factory set up in it.
+title: "New project: "
+labels: ["factory:request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A factory approver reviews this request and adds the `provision:approved` label. The hub then creates the repository, runs `scripts/setup-repo.sh` in it and comments with what is left for you. Editing the issue after approval removes the label.
+  - type: input
+    id: name
+    attributes:
+      label: Repository name
+      description: Created in this organization. Letters, digits, `.`, `-` and `_`.
+      placeholder: shop
+    validations:
+      required: true
+  - type: input
+    id: description
+    attributes:
+      label: Description
+      description: One line, shown on the repository.
+  - type: dropdown
+    id: visibility
+    attributes:
+      label: Visibility
+      description: Enterprise Managed Users organizations cannot create public repositories.
+      options:
+        - private
+        - internal
+        - public
+      default: 0
+    validations:
+      required: true
+  - type: dropdown
+    id: stack
+    attributes:
+      label: Stack
+      description: The stack preset (CI, dev container, test command, coding standards). Pick none to choose later in the cockpit, or to start from a sample.
+      options:
+        - "none"
+        - dotnet
+        - go
+        - java-spring-boot
+        - node
+        - node-typescript
+        - python
+        - rust
+      default: 0
+  - type: dropdown
+    id: constitution
+    attributes:
+      label: Constitution
+      description: The principles agents fall back on. prototype moves fast; strict asks for more evidence. Pick none to write your own in the cockpit.
+      options:
+        - "none"
+        - prototype
+        - strict
+      default: 0
+  - type: dropdown
+    id: sample
+    attributes:
+      label: Sample
+      description: A sample app with its issues, to try the factory end to end. Leave none when you pick a stack.
+      options:
+        - "none"
+        - todo
+      default: 0
+  - type: input
+    id: maintainers
+    attributes:
+      label: Maintainers
+      description: "Code owners and admins besides you: @user or @org/team, space-separated. Teams get maintain, users admin."
+      placeholder: "@org/shop-team"
+  - type: checkboxes
+    id: options
+    attributes:
+      label: Options
+      options:
+        - label: Create a project board
+        - label: Let integration pull requests merge without a human
+  - type: textarea
+    id: idea
+    attributes:
+      label: First idea
+      description: Optional. Becomes the repository's first issue; its first line is the title.

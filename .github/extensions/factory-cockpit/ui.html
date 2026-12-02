@@ -402,6 +402,7 @@
 <script>
 const base = location.pathname.replace(/\/$/, "");
 let state = null;
+const web = () => state?.web || "https://github.com";
 let lens = "move"; // move | flight | shipped | foundations
 let focus = null; // the thread on screen, by its root issue number
 let query = "";
@@ -639,7 +640,7 @@ function card(item, { color, meta = [], right, actions = [], extra = [], open = 
 function avatars(logins) {
   if (!logins?.length) return null;
   return el("span", { class: "avatars", title: logins.join(", ") },
-    ...logins.slice(0, 3).map((l) => el("img", { src: `https://github.com/${encodeURIComponent(l.replace(/\[bot\]$/, ""))}.png?size=40`, alt: l, loading: "lazy", onerror() { this.style.visibility = "hidden"; } })));
+    ...logins.slice(0, 3).map((l) => el("img", { src: `${web()}/${encodeURIComponent(l.replace(/\[bot\]$/, ""))}.png?size=40`, alt: l, loading: "lazy", onerror() { this.style.visibility = "hidden"; } })));
 }
 
 function issueMeta(i, waiting = false) {
@@ -783,6 +784,7 @@ const FOUNDATION_COPY = {
   sample: ["Start from a sample", "Optional, while there is no app code: a sample app and its issues to try the factory end to end. Or capture your own first idea in Your move."],
   "map-codebase": ["Map codebase", "Draft the rule files from the code this repo already has, in one pass. The required items then start from your code."],
   deployment: ["Deployment", "Where the app runs, recorded as an accepted ADR."],
+  "factory-update": ["Factory update", "The factory hub has a newer release. Request it: the hub opens a pull request here that merges it onto this repo's own edits."],
 };
 function renderFoundations(main) {
   const f = state.foundations;
@@ -796,7 +798,7 @@ function renderFoundations(main) {
   main.append(el("p", { class: "fhead" }, ...(gone
     ? [el("b", { textContent: `${gone} of ${required.length} required missing.` }), f.on ? " Specs and agent work wait until they are merged." : " The lock is off, so work runs anyway."]
     : [el("b", { textContent: "All required foundations are in place." }), " The factory can build."])));
-  const blob = (path) => `https://github.com/${state.repo}/${path.endsWith("/") ? "tree" : "blob"}/HEAD/${path.replace(/\/$/, "")}`;
+  const blob = (path) => `${web()}/${state.repo}/${path.endsWith("/") ? "tree" : "blob"}/HEAD/${path.replace(/\/$/, "")}`;
   const row = (i) => {
     const [name, why] = FOUNDATION_COPY[i.name] || [i.name, ""];
     const mark = i.done ? ICON.check : i.required ? ICON.x : ICON.pending;
@@ -807,6 +809,7 @@ function renderFoundations(main) {
       meta.append(there && state.repo ? el("a", { class: "mono", href: blob(p), target: "_blank", rel: "noopener", textContent: p }) : el("span", { class: `mono${i.required ? " gone" : ""}`, textContent: p, title: "Not in the repository yet" }));
     }
     if (i.name === "stack" && i.done && i.chosen) meta.append(el("span", { class: "outcome", textContent: `Preset: ${i.chosen}` }));
+    if (i.name === "factory-update") meta.append(el("span", { class: "outcome", textContent: `${i.current} → ${i.latest}` }));
     if (i.name === "deployment" && i.outcome) meta.append(el("span", { class: "outcome", textContent: `Decision: ${i.outcome}` }));
     if (i.checks) meta.append(setupChecksBlock(i.checks));
     if (i.name === "map-codebase" && !i.done) meta.append(el("span", { textContent: i.failed ? "Could not read the repository's files; it retries on the next refresh." : i.preset ? `Detected: ${i.preset}, ${i.shape}` : "No preset detected: the agent will ask" }));
@@ -825,7 +828,7 @@ function renderFoundations(main) {
     return el("div", { class: "frow" },
       el("span", { class: "mark", html: first.includes(i) ? `<b>${first.indexOf(i) + 1}</b>` : mark, title: i.done ? "Done" : i.required ? "Missing" : "Not set up" }),
       el("div", {}, el("div", { class: "name", textContent: name }), el("div", { class: "why", textContent: why }), meta),
-      el("div", { class: "do" }, ...(choose ? [choose] : []), ...(i.failed || i.pr ? [] : [go])));
+      el("div", { class: "do" }, ...(choose ? [choose] : []), ...(i.link ? [el("a", { class: "btn", href: i.link, target: "_blank", rel: "noopener", textContent: "Request update" })] : i.failed || i.pr ? [] : [go])));
   };
   const optional = shown.filter((i) => !i.required);
   if (first.length) main.append(el("h3", { class: "fgroup", textContent: "Start here" }), el("div", { class: "flist fstart" }, ...first.map(row)));
@@ -836,7 +839,7 @@ function renderFoundations(main) {
 // Connect the factory: each check with why it fails, where to fix it and, for
 // what GitHub cannot report, a Confirm button; then the token fields.
 function setupChecksBlock(checks) {
-  const link = (c) => (c.link.startsWith("http") ? c.link : `https://github.com/${state.repo}/${c.link}`);
+  const link = (c) => (c.link.startsWith("http") ? c.link : `${web()}/${state.repo}/${c.link}`);
   const list = el("ul", { class: "fchecks" }, ...checks.map((c) => {
     const li = el("li", { class: c.ok ? "ok" : c.ok === false ? "gone" : "" },
       el("span", { class: "cmark", textContent: c.ok ? "✓" : c.ok === false ? "✗" : "?", title: c.ok == null ? "Could not be read (needs admin rights)" : "" }),
@@ -1425,7 +1428,7 @@ function draw() {
 
 function renderHeader() {
   $("#repo").textContent = state.repo || "…";
-  if (state.repo) $("#repo").href = `https://github.com/${state.repo}`;
+  if (state.repo) $("#repo").href = `${web()}/${state.repo}`;
   if (state.projectUrl) { $("#project").href = state.projectUrl; $("#project").hidden = false; }
   const threads = scopedThreads();
   const count = (id, n, alert, title = "") => { const c = $(id); c.textContent = n; c.classList.toggle("alert", alert); c.title = title; };

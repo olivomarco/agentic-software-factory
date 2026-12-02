@@ -49,6 +49,14 @@ export async function cloudTicketsInFlight(repo, number) {
     .map((t) => t.number);
 }
 
+// The web origin of a repo's host (https://github.com, or a GHE.com one), so
+// links work on either. One call per repo, cached.
+const webs = new Map();
+export async function webOf(repo) {
+  if (!webs.has(repo)) webs.set(repo, gh(["repo", "view", repo, "--json", "url", "--jq", ".url"]).then((u) => new URL(u.trim()).origin, () => `https://${process.env.GH_HOST || "github.com"}`));
+  return webs.get(repo);
+}
+
 export async function detectRepo(cwd) {
   return (await gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { cwd })).trim();
 }
@@ -283,6 +291,18 @@ export async function presetFacts(repo, api = ghJson) {
   };
 }
 
+// Which factory release the repo runs (.github/factory/version.json, written
+// by the hub) and the hub's latest one; null when the repo has no hub or the
+// hub cannot be read.
+export async function versionFacts(repo, api = ghJson) {
+  const file = await contents(repo, ".github/factory/version.json", api);
+  let v;
+  try { v = JSON.parse(Buffer.from(file.content, "base64").toString("utf8")); } catch { return null; }
+  if (!v?.source) return null;
+  const latest = await api(["api", `repos/${v.source}/releases/latest`]).catch(() => null);
+  return { source: v.source, host: v.host || "github.com", ref: v.ref, latest: latest?.tag_name || null };
+}
+
 // What scripts/setup-repo.sh sets up. Each fact is null when it cannot be read
 // (no admin rights), so only a known gap shows as missing.
 export async function setupFacts(repo, api = ghJson) {
@@ -322,12 +342,13 @@ export async function setConfirmed(repo, item, on) {
 }
 
 async function foundationFacts(repo, vars, prs) {
-  const [root, stackFile, catalogue, deployment, setup] = await Promise.all([
+  const [root, stackFile, catalogue, deployment, setup, version] = await Promise.all([
     contents(repo, ""),
     contents(repo, ".github/factory/stack.json"),
     presetFacts(repo),
     deploymentFacts(repo).catch(() => undefined),
     setupFacts(repo),
+    versionFacts(repo).catch(() => null),
   ]);
   if (!Array.isArray(root)) throw new Error("repository root unreadable");
   const names = root.map((f) => f.name);
@@ -344,6 +365,8 @@ async function foundationFacts(repo, vars, prs) {
     ...catalogue,
     deployment,
     setup,
+    version,
+    repo,
     pulls: prs.filter((p) => p.headRefName.startsWith("foundations/")).map((p) => ({ number: p.number, url: p.url, head: p.headRefName })),
   };
 }
@@ -384,7 +407,7 @@ export async function loadState(repo) {
   for (const p of pulls) if (running && p.head.startsWith("copilot/")) p.agentActive = running.has(p.head);
 
   return {
-    repo, projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
+    repo, web: await webOf(repo), projectUrl, fetchedAt: new Date().toISOString(), issues: openIssues, specs, pulls, closed,
     failedRuns: runs,
     foundations: foundations || undefined,
     factory: factoryOf(vars, openIssues, sessions?.length ?? null),
