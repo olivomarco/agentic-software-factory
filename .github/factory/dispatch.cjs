@@ -53,7 +53,7 @@
 // Spending limits: nothing that starts a cloud agent session (assignment,
 // retry, fix round) or a triage re-run happens while FACTORY_PAUSED is true,
 // and at most MAX_SESSIONS_PER_DAY agent sessions start in any 24 hours
-// (alerts.yml tells the owners when the cap holds work back).
+// (alerts.cjs tells the owners when the cap holds work back).
 const {
   specBranch,
   closingRefs,

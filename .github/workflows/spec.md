@@ -4,7 +4,9 @@ intent: Turn a settled discussion into a reviewable spec, so the human gate is t
 on:
   slash_command:
     name: spec
-    events: [issues, issue_comment]
+    # Comments only: issue events (every open and edit) would start a run that
+    # skips, and /spec is always a comment (cockpit, dispatcher, people).
+    events: [issue_comment]
   reaction: eyes
   status-comment: true
 permissions:

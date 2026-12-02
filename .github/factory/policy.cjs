@@ -738,6 +738,9 @@ function scorecard({ from, to, prs = [], comments = [], runs = [], commits = [] 
 // run costs O(keys of this PR) and never compares PRs with each other.
 // reviewComments: [{ body, path }] (Copilot's), failedRuns: [workflow name].
 const RETRO_LABEL = "retro";
+// Labels the risk gate's verdict reads: adding or removing one re-gates the PR
+// (risk-gate.yml filters label events to these).
+const GATE_LABELS = [...HOLD_LABELS, "human-approved", RETRO_LABEL];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRO_LIMITS = { threshold: 2, windowMs: 56 * DAY_MS, maxHits: 5, proposalMs: 14 * DAY_MS, maxDue: 3 };
 const STANDARDS_RE = /^(?:Possible\s+)?\[(Standards|Constitution)\]\s*(?:Possible\s+)?([^:\n]{1,60}?):/i;
@@ -878,7 +881,7 @@ function scorecardTable(current, previous) {
   ].join("\n");
 }
 
-// Alerts (alerts.yml): items carrying one of these labels wait for a human.
+// Alerts (alerts.cjs): items carrying one of these labels wait for a human.
 // Each label is announced once per time it is added; the alert comment
 // records which labels it covered.
 const ATTENTION_LABELS = ["agent:failed", "factory:failure", "needs-human"];
@@ -968,6 +971,7 @@ module.exports = {
   scorecard,
   scorecardTable,
   RETRO_LABEL,
+  GATE_LABELS,
   RETRO_LIMITS,
   frictionKeys,
   recordHits,
