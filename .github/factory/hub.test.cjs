@@ -26,9 +26,11 @@ test("the issue forms ask exactly what the hub reads", () => {
   }
   const c = hub.choices();
   const yml = forms("factory-new-project.yml");
-  assert.deepStrictEqual(dropdown(yml, "stack"), ["none", ...c.stacks]);
-  assert.deepStrictEqual(dropdown(yml, "constitution"), ["none", ...c.constitutions]);
-  assert.deepStrictEqual(dropdown(yml, "sample"), ["none", ...c.samples]);
+  assert.deepStrictEqual(dropdown(yml, "stack"), ["no stack", ...c.stacks]);
+  assert.deepStrictEqual(dropdown(yml, "constitution"), ["no constitution", ...c.constitutions]);
+  assert.deepStrictEqual(dropdown(yml, "sample"), ["no sample", ...c.samples]);
+  // GitHub hides a form whose dropdown offers "None" (reserved, any case).
+  for (const id of ["visibility", "stack", "constitution", "sample"]) assert.ok(!dropdown(yml, id).some((o) => /^none$/i.test(o)), id);
 });
 
 test("parseForm reads the issue-form markdown", () => {
@@ -37,7 +39,7 @@ test("parseForm reads the issue-form markdown", () => {
 });
 
 test("validate rejects bad names, unknown presets and a stack with a sample", () => {
-  assert.deepStrictEqual(hub.validate("new", { name: "shop", stack: "node", constitution: "strict", sample: "none", maintainers: "@me @org/team" }), []);
+  assert.deepStrictEqual(hub.validate("new", { name: "shop", stack: "node", constitution: "strict", sample: "no sample", maintainers: "@me @org/team" }), []);
   const errors = hub.validate("new", { name: "bad name", stack: "cobol", sample: "todo", maintainers: "@a b c!" });
   assert.match(errors.join("\n"), /Repository name/);
   assert.match(errors.join("\n"), /Stack\*\*: one of/);

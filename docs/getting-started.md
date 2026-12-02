@@ -12,11 +12,11 @@ Fill in:
 - **Visibility**: private or internal. Enterprise Managed Users organizations
   cannot create public repositories.
 - **Stack**: the preset for your language (CI, dev container, test command,
-  coding standards). Pick `none` to decide later in the cockpit.
+  coding standards). Pick `no stack` to decide later in the cockpit.
 - **Constitution**: `prototype` moves fast, `strict` asks for more evidence.
-  `none` lets you write your own in the cockpit.
+  `no constitution` lets you write your own in the cockpit.
 - **Sample**: `todo` gives you an app and its issues to try the factory end to
-  end. Leave the stack at `none` when you pick a sample.
+  end. Leave the stack at `no stack` when you pick a sample.
 - **Maintainers**: other people (`@user`) or teams (`@org/team`) who own the
   code with you.
 - **Options**: a Project board, and whether integration pull requests may

@@ -64,7 +64,7 @@ function choices(hubDir = ROOT) {
   };
 }
 
-const none = (v) => !v || /^(none|no|-)$/i.test(v.trim());
+const none = (v) => !v || /^(none|no|-|no \w+)$/i.test(v.trim());
 const handles = (s) => String(s || "").split(/[\s,]+/).map((h) => h.trim()).filter(Boolean).map((h) => (h.startsWith("@") ? h : `@${h}`));
 const repoList = (s, org) => String(s || "").split(/[\s,]+/).map((r) => r.trim().replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "")).filter(Boolean).map((r) => (r === "all" || r.includes("/") ? r : `${org}/${r}`));
 
@@ -75,9 +75,9 @@ function validate(kind, spec, hubDir = ROOT) {
     const c = choices(hubDir);
     if (!/^[A-Za-z0-9._-]{1,100}$/.test(spec.name || "") || /^\.+$/.test(spec.name)) errors.push("**Repository name**: letters, digits, `.`, `-` and `_` only, at most 100 characters.");
     if (!["private", "internal", "public"].includes((spec.visibility || "private").toLowerCase())) errors.push("**Visibility**: private, internal or public.");
-    if (!none(spec.stack) && !c.stacks.includes(spec.stack)) errors.push(`**Stack**: one of ${c.stacks.join(", ")} or none.`);
-    if (!none(spec.constitution) && !c.constitutions.includes(spec.constitution)) errors.push(`**Constitution**: one of ${c.constitutions.join(", ")} or none.`);
-    if (!none(spec.sample) && !c.samples.includes(spec.sample)) errors.push(`**Sample**: one of ${c.samples.join(", ")} or none.`);
+    if (!none(spec.stack) && !c.stacks.includes(spec.stack)) errors.push(`**Stack**: one of ${c.stacks.join(", ")} or no stack.`);
+    if (!none(spec.constitution) && !c.constitutions.includes(spec.constitution)) errors.push(`**Constitution**: one of ${c.constitutions.join(", ")} or no constitution.`);
+    if (!none(spec.sample) && !c.samples.includes(spec.sample)) errors.push(`**Sample**: one of ${c.samples.join(", ")} or no sample.`);
     if (!none(spec.sample) && !none(spec.stack)) errors.push("**Sample** and **Stack**: pick one. A sample brings its own stack.");
     for (const h of handles(spec.maintainers)) if (!/^@[A-Za-z0-9-]+(\/[A-Za-z0-9._-]+)?$/.test(h)) errors.push(`**Maintainers**: \`${h}\` is not a @user or @org/team handle.`);
   } else {

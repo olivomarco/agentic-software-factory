@@ -36,9 +36,9 @@ body:
     id: stack
     attributes:
       label: Stack
-      description: The stack preset (CI, dev container, test command, coding standards). Pick none to choose later in the cockpit, or to start from a sample.
+      description: The stack preset (CI, dev container, test command, coding standards). Pick no stack to choose later in the cockpit, or to start from a sample.
       options:
-        - "none"
+        - no stack
         - dotnet
         - go
         - java-spring-boot
@@ -51,9 +51,9 @@ body:
     id: constitution
     attributes:
       label: Constitution
-      description: The principles agents fall back on. prototype moves fast; strict asks for more evidence. Pick none to write your own in the cockpit.
+      description: The principles agents fall back on. prototype moves fast; strict asks for more evidence. Pick no constitution to write your own in the cockpit.
       options:
-        - "none"
+        - no constitution
         - prototype
         - strict
       default: 0
@@ -61,9 +61,9 @@ body:
     id: sample
     attributes:
       label: Sample
-      description: A sample app with its issues, to try the factory end to end. Leave none when you pick a stack.
+      description: A sample app with its issues, to try the factory end to end. Pick no sample when you pick a stack.
       options:
-        - "none"
+        - no sample
         - todo
       default: 0
   - type: input
