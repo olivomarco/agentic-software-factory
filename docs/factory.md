@@ -8,9 +8,9 @@ at **risky** changes; they no longer review every diff.
 Everything runs on GitHub primitives: gh-aw agentic workflows, native
 sub-issues and blocked-by dependencies, the Copilot cloud agent, Copilot code
 review (with a repository skill), rulesets, environments, Codespaces and a
-Project board. Three deterministic
-workflows (`dispatch.yml`, `risk-gate.yml`, `project-sync.yml`) do the
-bookkeeping without a model.
+Project board. Two deterministic
+workflows (`dispatch.yml`, which also syncs the board and sends the alerts, and
+`risk-gate.yml`) do the bookkeeping without a model.
 
 ```text
 issue opened
@@ -136,7 +136,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Risk gate | `.github/workflows/risk-gate.yml`, `.github/factory/risk-gate.cjs` | Risk labels, `factory/risk-gate` status, automatic merge |
 | PR labels | risk gate, `.github/labeler.yml` + `.github/workflows/labeler.yml`, `.github/release.yml` | Type labels from the linked ticket (or its spec) and the Conventional Commits title (`bug`, `enhancement`, `documentation`, `refactor`, `tests`, `ci`, `dependencies`), `door:one-way` from Merge Danger or a `!` title, path labels (`documentation`, `tests`, `ci`, `dependencies`, `factory`); release notes are grouped by them |
 | External timer | `scripts/factory-tick.sh`, `docs/external-timer.md` (+ Logic App definition) | Starts the dispatcher and gate sweeps every 10 minutes from a scheduler you trust; GitHub's own schedules stay as a fallback |
-| Alerts | `.github/workflows/alerts.yml`, `.github/factory/alerts.cjs` | @-mentions `FACTORY_OWNERS` on items labelled `agent:failed`, `factory:failure` or `needs-human` (once per time the label is added); opens and closes `[factory] … is failing`, `[factory] … skipped safe outputs` (a gh-aw run ended green but could not apply an output, such as a token without access) and `[factory] Agent session cap reached` issues; optional webhook |
+| Alerts | `.github/workflows/dispatch.yml` (Alerts step), `.github/factory/alerts.cjs` | @-mentions `FACTORY_OWNERS` on items labelled `agent:failed`, `factory:failure` or `needs-human` (once per time the label is added); opens and closes `[factory] … is failing`, `[factory] … skipped safe outputs` (a gh-aw run ended green but could not apply an output, such as a token without access) and `[factory] Agent session cap reached` issues; optional webhook |
 | Kill switch | `scripts/factory-pause.sh`, `vars.FACTORY_PAUSED` | `on`: no new agent sessions, fix rounds, acceptance reviews, triage re-runs, retros or automatic merges (the retro ledger keeps recording); `--hard` also disables the factory workflows; `off` resumes |
 | Policy | `.github/factory/policy.cjs` (+ tests) | Pure rules shared by both scripts |
 | Code review | `.github/skills/code-review/SKILL.md` | Copilot code review: the Standards axis (the acceptance review owns Spec on factory PRs); local reviews keep both axes |
@@ -153,7 +153,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Skill config | `docs/agents/*.md` | Issue tracker, label vocabulary, domain docs |
 | Rulesets | `docs/ruleset-main.json`, `docs/ruleset-factory.json` | Applied by the setup script |
 | Cockpit | `.github/extensions/factory-cockpit/` | Copilot CLI canvas: queue, grilling, specs, tickets, PR risk; filters open and recently closed work |
-| Project board | `.github/workflows/project-sync.yml`, `.github/factory/project-sync.cjs`, `scripts/setup-project.cjs` | Every issue and PR on the board, Status = factory stage (same rule as the cockpit), Kind, Risk |
+| Project board | `.github/workflows/dispatch.yml` (Board sync step), `.github/factory/project-sync.cjs`, `scripts/setup-project.cjs` | Every issue and PR on the board, Status = factory stage (same rule as the cockpit), Kind, Risk |
 
 ## Setup
 
@@ -224,11 +224,12 @@ gh-aw workflows themselves bill through `copilot-requests: write`.
   and is linked to it. Its **default repository**, where issues created on
   the board go, has no API: set it once under the project's Settings.
 
-`project-sync.yml` keeps it current: it adds every issue and pull request and
-sets the three fields from labels and state, after every issue event, after
-the dispatcher and the triage, spec and plan workflows finish, and every 15
-minutes (for the risk gate's and labeler's PR labels). It only writes what changed. Run
-`gh workflow run project-sync.yml -f backfill=true` to take the whole history.
+The Board sync step of `dispatch.yml` keeps it current: it adds every issue
+and pull request and sets the three fields from labels and state, on every
+Dispatch run (issue events, the agentic workflows finishing, every 5 minutes;
+the last catches the risk gate's and labeler's PR labels). It only writes what
+changed. Run `gh workflow run dispatch.yml -f backfill=true` to take the whole
+history.
 The project's built-in workflows (auto-add, item closed) are not needed; leave
 them off so they do not fight the sync over Status.
 
@@ -389,7 +390,7 @@ then the last safety net.
 The cockpit also lists every workflow whose latest run in the last 24 hours
 failed, with **Re-run failed jobs**.
 
-Nobody has to watch for these: the Alerts workflow @-mentions the owners on
+Nobody has to watch for these: the Alerts step of Dispatch @-mentions the owners on
 every item that ends up waiting for a human and opens an issue while a factory
 workflow keeps failing or the daily session cap holds work back. To stop
 everything at once (a runaway loop, a bad release of the agent, a budget
@@ -472,9 +473,15 @@ off for team repositories.
     workflow runs** on and approve the agent's runs by hand, after checking the
     diff touches nothing under `.github/workflows/`. This includes the
     `workflow_run` runs on the default branch chained after Copilot's runs
-    (Dispatch, Project sync, Alerts): they inherit actor `Copilot` and wait
-    too. `scripts/setup-repo.sh` reads the setting (GitHub has no API to
-    change it) and warns when it blocks runs or is unsafe.
+    (Dispatch): they inherit actor `Copilot` and wait too.
+    `scripts/setup-repo.sh` reads the setting (GitHub has no API to change
+    it) and warns when it blocks runs or is unsafe.
+  The same page has **Require approval for workflows on automation pull
+  requests**: it holds the runs on pull requests that automation opened (the
+  agent's PRs, which the agent token opens as you) even when the setting above
+  is off, so the factory stops until someone approves. It follows the same
+  rule: off only with the workflows push ruleset. GitHub does not report it,
+  so the cockpit and the script cannot check it.
   Runs triggered by Copilot code review's comments (`pull_request_review`,
   actor `Copilot`) also wait for approval; ignore them: the gate's status
   comes from its other runs.

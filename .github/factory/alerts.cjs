@@ -1,4 +1,4 @@
-// Alerts (alerts.yml): tells the factory's owners when something waits for a
+// Alerts (the alerts step of dispatch.yml): tells the factory's owners when something waits for a
 // human, so nobody has to watch the board.
 //   - an issue or PR gets agent:failed, factory:failure or needs-human: one
 //     comment @-mentioning FACTORY_OWNERS (GitHub notifies them by mail, web
@@ -16,7 +16,8 @@ const { ATTENTION_LABELS, alertMarker, alertDue, mentions, skippedSafeOutputs } 
 const { agentSessionsLastDay } = require("./sessions.cjs");
 
 const BOT = "github-actions[bot]";
-const WATCHED = ["Dispatch", "Risk gate", "Project sync", "Evidence publish", "Acceptance review"];
+// Dispatch also runs the board sync and these alerts, so its failure covers theirs.
+const WATCHED = ["Dispatch", "Risk gate", "Evidence publish", "Acceptance review"];
 // gh-aw workflows, by name.
 const AGENTIC = ["Acceptance review", "Triage the issue", "Write the spec", "Plan the approved spec", "Architecture scout", "Retro", "Retro prune"];
 const CAP_TITLE = "[factory] Agent session cap reached";
@@ -91,9 +92,14 @@ module.exports = async ({ github, context, core }) => {
     if (!run) continue;
     const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: run.id, per_page: 100 });
     const job = jobs.find((j) => j.name === "safe_outputs");
+    // GitHub sometimes refuses this read (403) for a while; skip this workflow
+    // until the next sweep rather than lose the rest of this one.
     const annotations = job
-      ? await github.paginate("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", { owner, repo, check_run_id: job.id, per_page: 100 })
+      ? await github
+          .paginate("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", { owner, repo, check_run_id: job.id, per_page: 100 })
+          .catch((e) => (core.warning(`${name}: annotations of run #${run.run_number} unreadable (${e.status || e.message}); checked next sweep`), null))
       : [];
+    if (!annotations) continue;
     const skipped = skippedSafeOutputs(annotations);
     await condition(
       `[factory] ${name} skipped safe outputs`,

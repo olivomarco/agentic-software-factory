@@ -1,31 +1,51 @@
 name: Dispatch
 
-# Hands unblocked ready-for-agent tickets to the Copilot cloud agent, opens
-# integration PRs for finished specs, starts the acceptance review and runs the
-# review fix loop on Copilot's PRs. Deterministic: no model runs here.
-# Every trigger runs the same idempotent sweep (.github/factory/dispatch.cjs),
-# which also recovers from failures: stuck or failed agent sessions are retried
-# once, then handed to a human; triage that never finished is re-run once.
-# Scheduled runs are best effort (GitHub delays or drops them under load), so
-# events start the sweep too: ticket labels and closes, a finished plan, a
-# finished cloud agent session, a merged pull request (the risk gate dispatches
-# it), the cockpit's Dispatch button and an external timer
-# (docs/external-timer.md). Off-peak minutes for the fallback schedule, since
-# the top of the hour is when schedules are dropped most.
-# Tickets of a spec start only after the whole plan run has finished
-# (workflow_run), never from inside it: see ticketGate in policy.cjs.
+# The factory's deterministic sweep, in one run so one event starts one run,
+# not three chained ones. Deterministic: no model runs here. Three steps:
+#   - dispatch (.github/factory/dispatch.cjs): hands unblocked ready-for-agent
+#     tickets to the Copilot cloud agent, opens integration PRs for finished
+#     specs, starts the acceptance review and runs the review fix loop on
+#     Copilot's PRs. It also recovers from failures: stuck or failed agent
+#     sessions are retried once, then handed to a human; triage that never
+#     finished is re-run once. Tickets of a spec start only after the whole plan
+#     run has finished (workflow_run), never from inside it: see ticketGate in
+#     policy.cjs.
+#   - board sync (.github/factory/project-sync.cjs), when vars.FACTORY_PROJECT_URL
+#     is set: adds every issue and pull request to the Project board and sets
+#     Status (the factory stage), Kind and Risk. Run by hand with backfill to
+#     take the whole history.
+#   - alerts (.github/factory/alerts.cjs): tells the factory's owners
+#     (vars.FACTORY_OWNERS, default: the repository owner) when something waits
+#     for a human: @-mentions on the item, issues for failing factory workflows
+#     and the daily session cap, and an optional webhook
+#     (secrets.FACTORY_ALERT_WEBHOOK).
+# Every step is an idempotent sweep, so dropping a queued run (the concurrency
+# group keeps one) loses nothing. Labels added with GITHUB_TOKEN (gh-aw, the
+# gates) start no workflows, hence workflow_run after the workflows that add
+# them; a skipped upstream run changed nothing and starts nothing. Scheduled
+# runs are best effort (GitHub delays or drops them under load), so events
+# start the sweep too, as do the cockpit's Dispatch button, the risk gate after
+# a merge and an external timer (docs/external-timer.md). Off-peak minutes for
+# the fallback schedule, since the top of the hour is when schedules are
+# dropped most.
 on:
   issues:
-    types: [labeled, closed]
+    types: [opened, reopened, closed, labeled, unlabeled]
   workflow_run:
     # "Copilot cloud agent" is the agent's dynamic workflow: when GitHub
     # delivers its completion, the watchdog sees a failed session at once.
     # CI finishing starts the acceptance review on that head without waiting
     # for the schedule. The acceptance review runs on GITHUB_TOKEN, whose
-    # events start no workflow_run: it dispatches this workflow itself.
-    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI"]
+    # events start no workflow_run: it dispatches this workflow itself, and
+    # its completion only feeds the board and the alerts.
+    workflows: ["Plan the approved spec", "Copilot cloud agent", "CI", "Triage the issue", "Write the spec", "Acceptance review", "Architecture scout", "Retro", "Retro prune"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      backfill:
+        description: Sync every issue and pull request to the board, not only open and recent ones
+        type: boolean
+        default: false
   schedule:
     # Every 5 minutes, off the top of the hour. Edit this line to change the interval.
     - cron: "3-58/5 * * * *"
@@ -37,6 +57,9 @@ permissions:
   actions: write
   security-events: read
   checks: write
+  # Alerts: @-mention comments and the [factory] issues.
+  issues: write
+  pull-requests: write
 
 concurrency:
   group: factory-dispatch
@@ -44,15 +67,25 @@ concurrency:
 
 jobs:
   dispatch:
-    if: github.event_name != 'issues' || github.event.action == 'closed' || github.event.label.name == 'ready-for-agent' || github.event.label.name == 'tickets:ready'
+    # Some step has work: see each step's if.
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped')
+      && (github.event_name != 'issues' || vars.FACTORY_PROJECT_URL != '' || github.event.action == 'closed'
+        || contains(fromJSON('["ready-for-agent","tickets:ready","agent:failed","factory:failure","needs-human"]'), github.event.label.name))
     runs-on: ubuntu-latest
-    # Holds GH_AW_AGENT_TOKEN; usable from the default branch only.
+    # Holds GH_AW_AGENT_TOKEN and the board token; usable from the default branch only.
     environment: copilot-agent
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/factory
-      - uses: actions/github-script@v9
+          persist-credentials: false
+      - name: Dispatch
+        if: >-
+          (github.event_name != 'issues' || github.event.action == 'closed' || contains(fromJSON('["ready-for-agent","tickets:ready"]'), github.event.label.name))
+          && (github.event_name != 'workflow_run' || !contains(fromJSON('["Triage the issue","Write the spec","Acceptance review","Architecture scout","Retro","Retro prune"]'), github.event.workflow_run.name))
+        uses: actions/github-script@v9
         env:
           FACTORY_FOUNDATIONS: ${{ vars.FACTORY_FOUNDATIONS || 'on' }}
           MAX_ACTIVE: ${{ vars.FACTORY_MAX_ACTIVE || '10' }}
@@ -71,3 +104,30 @@ jobs:
           script: |
             const dispatch = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/dispatch.cjs`);
             await dispatch({ github, bot: getOctokit(process.env.BOT_TOKEN), context, core });
+      - name: Board sync
+        # After the dispatch, so the board shows what it just changed; also when it failed.
+        if: ${{ !cancelled() && vars.FACTORY_PROJECT_URL != '' }}
+        uses: actions/github-script@v9
+        env:
+          PROJECT_URL: ${{ vars.FACTORY_PROJECT_URL }}
+          # A user-owned board needs a classic token; an organization's accepts the agent token.
+          PROJECT_TOKEN: ${{ secrets.FACTORY_PROJECT_TOKEN || secrets.GH_AW_AGENT_TOKEN }}
+          BACKFILL: ${{ inputs.backfill || 'false' }}
+        with:
+          script: |
+            if (!process.env.PROJECT_TOKEN) return core.setFailed("No board token in the copilot-agent environment: FACTORY_PROJECT_TOKEN (classic, project scope) or GH_AW_AGENT_TOKEN for an organization's board. See docs/factory.md.");
+            const sync = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/project-sync.cjs`);
+            await sync({ github, project: getOctokit(process.env.PROJECT_TOKEN), context, core });
+      - name: Alerts
+        # Labels the dispatch step adds are seen here, in the same run.
+        if: ${{ !cancelled() && (github.event_name != 'issues' || contains(fromJSON('["agent:failed","factory:failure","needs-human"]'), github.event.label.name)) }}
+        uses: actions/github-script@v9
+        env:
+          OWNERS: ${{ vars.FACTORY_OWNERS }}
+          WEBHOOK: ${{ secrets.FACTORY_ALERT_WEBHOOK }}
+          PAUSED: ${{ vars.FACTORY_PAUSED || 'false' }}
+          MAX_SESSIONS_PER_DAY: ${{ vars.FACTORY_MAX_SESSIONS_PER_DAY || '120' }}
+        with:
+          script: |
+            const alerts = require(`${process.env.GITHUB_WORKSPACE}/.github/factory/alerts.cjs`);
+            await alerts({ github, context, core });

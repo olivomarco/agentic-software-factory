@@ -27,7 +27,7 @@
 #   GH_AW_AGENT_TOKEN  if set, stored as a secret of the copilot-agent environment
 #                      (a token allowed to assign the Copilot cloud agent)
 #   FACTORY_PROJECT_TOKEN  if set, stored as a secret of the copilot-agent environment
-#                      (classic token with the project scope; project-sync.yml writes a user-owned
+#                      (classic token with the project scope; dispatch.yml syncs a user-owned
 #                      board with it; an organization's board can use the agent token instead)
 # Needs: gh (logged in, admin on the repository), python3, node (for --project).
 set -euo pipefail
@@ -272,14 +272,14 @@ approval="$(gh api "repos/$repo/copilot/cloud-agent/configuration" \
 case "$approval/$workflows_locked" in
   true/true)
     echo "  !! 'Require approval for workflow runs' is ON. Every run Copilot triggers waits for a"
-    echo "     human click: CI and gates on its PRs, and Dispatch, Project sync and Alerts on"
+    echo "     human click: CI and gates on its PRs, and Dispatch on"
     echo "     $default_branch (chained after its runs). The factory stalls until approved."
     echo "     The workflows push ruleset applied, so turning it off is safe: $approval_url" ;;
   true/*)
     echo "  !! 'Require approval for workflow runs' is ON and must stay ON here: no push ruleset"
     echo "     stops the agent from editing a workflow (personal repository or --no-ruleset)."
     echo "     Expect every run Copilot triggers to wait for 'Approve and run workflows': CI and"
-    echo "     gates on its PRs, and Dispatch, Project sync and Alerts on $default_branch."
+    echo "     gates on its PRs, and Dispatch on $default_branch."
     echo "     Approve them after checking the diff leaves .github/workflows/ alone." ;;
   false/true)
     echo "  'Require approval for workflow runs' is off: Copilot-triggered runs start on their own" ;;
@@ -291,6 +291,14 @@ case "$approval/$workflows_locked" in
     echo "  could not read the setting (needs the Copilot cloud agent enabled); check it at"
     echo "  $approval_url (see 'Still manual' below)" ;;
 esac
+# Not in the API at all: same page, same rule as the setting above.
+if [ "$workflows_locked" = true ]; then
+  echo "  Also turn off 'Require approval for workflows on automation pull requests' (GitHub"
+  echo "  does not report it): otherwise every agent PR's checks wait for a click. $approval_url"
+else
+  echo "  Keep 'Require approval for workflows on automation pull requests' on (no workflows"
+  echo "  ruleset): agent PRs' checks wait for 'Approve and run workflows'. $approval_url"
+fi
 
 echo "== Variables"
 # Every tunable gets a visible value; one that already exists is never overwritten.
@@ -357,10 +365,10 @@ if [ -n "$project" ]; then
     echo "  board token missing: a user-owned board needs FACTORY_PROJECT_TOKEN, a classic token with the"
     echo "  'project' scope ('repo' too for a private repository); then run"
     echo "    gh secret set FACTORY_PROJECT_TOKEN --repo $repo --env $env_name"
-  elif gh workflow run project-sync.yml --repo "$repo" -f backfill=true >/dev/null 2>&1; then
-    echo "  backfill started (Project sync workflow)"
+  elif gh workflow run dispatch.yml --repo "$repo" -f backfill=true >/dev/null 2>&1; then
+    echo "  backfill started (Dispatch workflow, Board sync step)"
   else
-    echo "  run 'gh workflow run project-sync.yml --repo $repo -f backfill=true' once the workflow is on the default branch"
+    echo "  run 'gh workflow run dispatch.yml --repo $repo -f backfill=true' once the workflow is on the default branch"
   fi
 fi
 
