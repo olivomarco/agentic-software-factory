@@ -147,7 +147,7 @@ tests next to them (`policy.test.cjs`, run by the `factory` CI job).
 | Dependency review | `.github/workflows/dependency-review.yml` | `dependency-review` check: fails a PR that adds a dependency with a known high or critical vulnerability |
 | Evidence | `.github/workflows/evidence.yml` + `evidence-publish.yml`, `.github/factory/evidence*.cjs` | For PRs touching `frontend/` or `backend/`: Playwright screenshots of the base branch and the PR (phone and desktop, light and dark), stored on the `factory-evidence` branch and posted as one Before/After comment. Taken by CI, not by the agent |
 | Implementer | `.github/agents/factory-implementer.agent.md` | Cloud agent: implement, tdd, code-review and pr skills, `Fixes #n` |
-| Models | `.github/factory/models.json`, `engine.model` in each gh-aw workflow | `implement` is the model the cloud agent is assigned with (`agent_assignment.model`); fix rounds are `@copilot` comments and keep it. Triage runs on Sonnet, spec, plan, the acceptance review, the architecture scout, retro and retro prune on Opus (pinned in their frontmatter; recompile with `gh aw compile`). Copilot code review has no model setting, only its effort level in the repository settings |
+| Models | `.github/factory/models.json`, `engine.model` in each gh-aw workflow | `implement` is the model the cloud agent is assigned with (`agent_assignment.model`); fix rounds are `@copilot` comments and keep it. Triage runs on Sonnet, spec, plan, the acceptance review, the architecture scout, retro and retro prune on Opus (pinned in their frontmatter; recompile with `gh aw compile`). Their threat detection runs on Haiku (`safe-outputs.threat-detection.model`): it only classifies the outputs, and on the workflow's model it cost about as much as the agent. Copilot code review has no model setting, only its effort level in the repository settings |
 | Environment | `scripts/bootstrap.sh`, `.devcontainer/devcontainer.json` | One setup for Codespaces, the cloud agent (`copilot-setup-steps.yml`) and CI |
 | Skills | `.github/skills/` | Matt Pocock's skills (MIT), see `.github/skills/README.md` |
 | Skill config | `docs/agents/*.md` | Issue tracker, label vocabulary, domain docs |
@@ -187,7 +187,10 @@ By hand, in an existing repository:
    ruleset (organization repositories). Otherwise leave it on and click
    **Approve and run workflows** on each agent push, after a look at the diff;
    until you do, CI does not run and nothing merges. See "Security" below.
-5. Settings > Copilot > Code review: set the review effort to **Adaptive**.
+5. Settings > Copilot > Code review: set the review effort to **Adaptive** and
+   the maximum review effort to **Balanced**. Max runs several high-reasoning
+   passes at about 7x the cost of Balanced; on factory PRs the review only
+   checks the coding standards, and the acceptance review owns the spec.
    Open a test PR and check that the comments start with `[Standards]` and a
    heading; if they do not, add the GitHub MCP server under Copilot > MCP
    servers so the review can read the repository docs (it is shared with the

@@ -385,7 +385,8 @@ ${project_url:+  - Project default repository (no API for it): $project_url/sett
     $default_branch can use the $env_name environment.
   - Push the compiled workflows (.github/workflows/*.lock.yml) to the default branch.
   - Copilot code review (https://github.com/$repo/settings/copilot): review effort
-    "Adaptive". It reads .github/skills/code-review; open a test PR and check its
+    "Adaptive", maximum review effort "Balanced" (Max averages about 7x the cost
+    of Balanced, and the acceptance review already checks the spec). It reads .github/skills/code-review; open a test PR and check its
     [Spec] comments quote the ticket. If they do not, add the GitHub MCP server
     under Copilot > MCP servers so the review can read issues.
   - Codespaces prebuilds (https://github.com/$repo/settings/codespaces): add a
